@@ -124,7 +124,10 @@ def resolve_public_target(
             type=socket.SOCK_STREAM,
             proto=socket.IPPROTO_TCP,
         )
-    except (OSError, socket.gaierror) as exc:
+    # UnicodeError — IDNA-отказ реального getaddrinfo (метка длиннее 63
+    # символов и т.п.): без него URL с такой меткой отвечал 500 вместо 400.
+    # gaierror — подкласс OSError, оставлен в записи для читаемости.
+    except (OSError, socket.gaierror, UnicodeError) as exc:
         raise WebhookURLValidationError("dns_failed") from exc
     if not address_info:
         raise WebhookURLValidationError("dns_failed")

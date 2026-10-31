@@ -592,14 +592,9 @@ def test_idn_hostname_is_handed_to_resolver_unchanged():
     assert target.ip == PUBLIC_IP
 
 
-@pytest.mark.known_bug
-@pytest.mark.xfail(
-    strict=False,
-    reason="resolve_public_target ловит только OSError/socket.gaierror, но реальный "
-           "socket.getaddrinfo для IDNA-метки длиннее 63 символов бросает "
-           "UnicodeError (подкласс ValueError) — он уходит наружу сырым, и "
-           "POST /webhooks/ отвечает 500 вместо 400",
-)
+# Фикс 31.10 (аудит): resolve_public_target ловит и UnicodeError — IDNA-отказ
+# реального getaddrinfo (метка длиннее 63 символов) теперь dns_failed, а не 500.
+# Маркеры known_bug/xfail сняты, тест зелёный.
 def test_idna_failure_of_resolver_is_reported_as_dns_failed():
     """IDNA-ошибка резолвера обязана становиться dns_failed, а не 500."""
     with pytest.raises(WebhookURLValidationError) as caught:
