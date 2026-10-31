@@ -36,7 +36,7 @@ def _get_own_entry(entry_id: int, db: Session, current_user) -> models.ActivityL
     накладные) неизменяемы: правится только action='Комментарий'.
     """
     entry = get_tenant_object(
-        db, models.ActivityLog, entry_id, current_user, detail="Запись не найден"
+        db, models.ActivityLog, entry_id, current_user, detail="Запись не найдена"
     )
     if entry.action != "Комментарий":
         raise HTTPException(status_code=400, detail="Эту запись нельзя изменять")

@@ -296,7 +296,7 @@ def test_patch_activity_entry_of_foreign_tenant_returns_404(
     )
 
     assert response.status_code == 404
-    assert response.json()["detail"] == "Запись не найден"
+    assert response.json()["detail"] == "Запись не найдена"
 
 
 def test_author_deletes_own_comment(client, db, make_user, make_card):
@@ -382,7 +382,7 @@ def test_delete_activity_entry_of_foreign_tenant_returns_404(
     response = client.delete(f"/activity/{foreign_entry.id}", headers=admin_headers)
 
     assert response.status_code == 404
-    assert response.json()["detail"] == "Запись не найден"
+    assert response.json()["detail"] == "Запись не найдена"
     db.expire_all()
     assert db.get(models.ActivityLog, foreign_entry.id) is not None
 
