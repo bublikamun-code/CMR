@@ -21,6 +21,8 @@
     var timer = 0;
     var results = [];   // плоский список строк панели — для стрелок и Enter
     var activeIndex = -1;
+    var seq = 0;        // номер запроса: ответы приходят не по порядку —
+                        // рисует панель только самый свежий (аудит 31.10)
 
     function connected() {
         return Boolean(window.V2Api && window.V2Api.token());
@@ -63,9 +65,15 @@
         var promise = connected()
             ? window.V2Api.api('/search?q=' + encodeURIComponent(q))
             : localSearch(q);
+        // Аудит 31.10: без гварды медленный ответ на ранний запрос
+        // перезаписывал панель для уже исправленного текста (debounce
+        // сужает окно, но не закрывает). Рисует только последний запрос.
+        var my = ++seq;
         return promise.then(function (data) {
+            if (my !== seq) return;
             render(q, data || {});
         }).catch(function () {
+            if (my !== seq) return;
             render(q, null);
         });
     }
