@@ -410,7 +410,7 @@
         var dealsHtml = deals.slice(0, 5).map(function (c) {
             var cl = c.checklist.filter(function (i) { return i.ordered; }).length;
             return '<div class="trow"><span class="grow"><span class="t">' + esc(c.title) + '</span>' +
-                '<div class="sub">заказано ' + cl + '/' + c.checklist.length + ' · срок ' + esc(c.deadline) + '</div></span>' +
+                '<div class="sub">заказано ' + cl + '/' + c.checklist.length + (c.deadline ? ' · срок ' + esc(c.deadline) : '') + '</div></span>' +
                 '<span class="pill' + (c.stage === 'writeoff' ? ' warn' : '') + '">' + esc(statusName(c.stage)) + '</span>' +
                 '<span class="num num-strong">' + money(c.amount) + '</span>' +
                 '<button class="btn btn-ghost btn-sm" data-open-card="' + esc(c.id) + '">Открыть</button></div>';

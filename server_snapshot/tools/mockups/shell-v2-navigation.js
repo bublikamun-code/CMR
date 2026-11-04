@@ -20,11 +20,23 @@
     // Тема помнится между сессиями; на file:// localStorage может быть
     // недоступен — молча работаем без сохранения.
     const THEME_KEY = 'kb-theme';
+    // У1 (аудит 04.11): подпись кнопки темы = действие, которое сделает клик.
+    // В тёмной теме кнопка должна предлагать «Светлую тему», а не повторять
+    // текущее состояние.
+    function syncThemeButtonLabel(btn, dark) {
+        const label = dark ? 'Светлая тема' : 'Тёмная тема';
+        btn.setAttribute('aria-label', label);
+        btn.setAttribute('title', label);
+        const fly = btn.querySelector('.flyout');
+        if (fly) fly.textContent = label;
+    }
     try {
         const savedTheme = localStorage.getItem(THEME_KEY);
         if (savedTheme === 'dark' || savedTheme === 'light') {
             document.documentElement.dataset.theme = savedTheme;
-            document.getElementById('theme-btn').setAttribute('aria-pressed', String(savedTheme === 'dark'));
+            const themeBtn = document.getElementById('theme-btn');
+            themeBtn.setAttribute('aria-pressed', String(savedTheme === 'dark'));
+            syncThemeButtonLabel(themeBtn, savedTheme === 'dark');
         }
     } catch (e) { /* нет хранилища — тема сессионная */ }
 
@@ -96,6 +108,7 @@
         root.classList.add('theme-switching');
         root.dataset.theme = dark ? 'dark' : 'light';
         theme.setAttribute('aria-pressed', String(dark));
+        syncThemeButtonLabel(theme, dark);
         requestAnimationFrame(() => requestAnimationFrame(() => root.classList.remove('theme-switching')));
         try { localStorage.setItem(THEME_KEY, dark ? 'dark' : 'light'); } catch (e) { /* сессионная тема */ }
     });
