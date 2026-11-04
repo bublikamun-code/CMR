@@ -471,25 +471,36 @@ def test_annul_of_never_issued_group_is_400(client, make_user, manager, db, make
 
 
 @pytest.mark.integrity
-def test_annul_unwinds_group_whose_document_was_already_deleted(client, make_user,
-                                                               manager, db, make_card):
-    """Последствие дефекта 2: документ группы уже снесли общим роутом.
+def test_group_document_direct_delete_is_blocked_and_annul_unwinds(client, make_user,
+                                                                   manager, db, make_card):
+    """Дефект 2 (последствие) закрыт с двух сторон.
 
-    written_off при этом остался, карточки — в «Закрыто». annul обязан
-    доразмотать состояние группы, а не упасть в 500 из-за отсутствующего
-    документа.
+    1. Снести документ группы общим роутом больше нельзя: DELETE вернёт 400
+       с указанием на /annul — состояние «written_off без документа» через
+       API больше не создаётся (контракт «документ один на номер», 04.11).
+    2. annul по-прежнему разматывает группу, у которой документ отсутствует
+       (расхождение могло возникнуть до этого гейта) — без 500.
     """
     _, mh = manager
     group_id, cards, body = _mk_issued_group(client, db, make_card, mh)
     doc_id = body["invoice_transaction_id"]
 
     admin_h = _headers(make_user, "admin")
-    deleted = client.delete(f"/payments/transactions/{doc_id}", headers=admin_h)
-    assert deleted.status_code == 200, deleted.text
+    blocked = client.delete(f"/payments/transactions/{doc_id}", headers=admin_h)
+    assert blocked.status_code == 400, blocked.text
+    assert "annul" in blocked.json()["detail"]
+
     _reload(db)
     g = db.query(models.WriteoffGroup).filter(
         models.WriteoffGroup.id == group_id).first()
-    assert g.written_off is True, "предусловие: одиночная отмена группу не разматывает"
+    assert g.written_off is True
+
+    # Предусловие старого дефекта — документ отсутствует при written_off —
+    # воспроизводим напрямую в БД (в обход API-гейта).
+    doc = db.query(models.Transaction).filter(
+        models.Transaction.id == doc_id).first()
+    db.delete(doc)
+    db.commit()
 
     r = client.post(f"/writeoffs/groups/{group_id}/annul", headers=admin_h)
     assert r.status_code == 200, r.text
