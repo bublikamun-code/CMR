@@ -695,6 +695,13 @@ html[data-theme="dark"] #view-fin { --fin-muted: #b1b8b1; color-scheme: dark; }
 #view-fin .fin-total { padding-top: var(--s4); margin-top: var(--s3); border-top: 1px solid var(--border); font-weight: 700; }
 /* У6 (WORKPLAN-2026-11-05): кнопка окна пагинации под реестрами */
 #view-fin .fin-more { margin-top: var(--s3); }
+/* У7 (WORKPLAN-2026-11-05 §5): невидимое расширение тач-таргетов мелких
+   кнопок до ~44px без изменения визуальных размеров (канон: плотность
+   приоритетнее воздуха). Фин-чекбоксы не трогаем: их label с текстом уже
+   81×44 — замер 04.11. */
+.kb-card-del::after { content: ''; position: absolute; inset: -6px; border-radius: inherit; }
+.icon-btn::after, .icon-action::after, .v2-bell::after { content: ''; position: absolute; inset: -5px; border-radius: inherit; }
+.icon-action { position: relative; }
 #view-fin summary { cursor: pointer; padding: 8px 0; font-weight: 700; }
 #view-fin details p { margin: 8px 0; }
 #view-fin .fin-table details { min-width: 150px; max-width: 290px; }
