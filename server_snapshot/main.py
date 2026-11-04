@@ -46,6 +46,7 @@ from routers import (
     custom_objects_router,
     dictionaries_router,
     email_parser_router,
+    events_router,
     kanban_router,
     nakladnye_router,
     notifications_router,
@@ -281,6 +282,7 @@ app.include_router(activity_router.router)
 app.include_router(tasks_router.router)
 app.include_router(notifications_router.router)
 app.include_router(email_parser_router.router)
+app.include_router(events_router.router)
 # Cron-only routes (/email-parser/sync-all). This router was defined but never
 # registered, so scheduled email sync silently did nothing. It is guarded by
 # require_cron_token, not by a user JWT.

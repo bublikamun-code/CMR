@@ -711,6 +711,35 @@
             console.error('Ленивые модули не загрузились:', err);
         });
         announceRole();
+        connectEvents();
+    }
+
+    // ── Живые обновления (SSE, routers/events_router.py) ────────────────
+    // Жалоба 04.11: «изменения появляются только после обновления страницы
+    // у других пользователей». Сервер держит открытый поток /events и шлёт
+    // событие change, когда в tenant-БД кто угодно что-то записал. Клиенту
+    // остаётся перечитать данные: вся механика обновления без F5 уже есть
+    // (KBData.reload → kb:reloaded), причём она не ломает открытый дровер.
+    var eventsSource = null;
+    var eventsDebounce = null;
+    function connectEvents() {
+        if (eventsSource || typeof EventSource === 'undefined') return;
+        try { eventsSource = new EventSource('/events'); } catch (e) { return; }
+        // Шквал правок схлопываем в одну перезагрузку: первое событие
+        // планирует перечит через 1.5с, события в ожидании ничего не делают.
+        eventsSource.addEventListener('change', function () { scheduleReload(1500); });
+        // onerror без действий: EventSource сам пере-подключается.
+    }
+    function scheduleReload(delay) {
+        if (eventsDebounce) return;
+        eventsDebounce = setTimeout(function () {
+            eventsDebounce = null;
+            // Пока открыт диалог карточки, перечитывать нельзя: kb:reloaded
+            // перерисовывает дровер и затирает несохранённый ввод. Отложенный
+            // цикл догонит сразу после закрытия диалога.
+            if (document.getElementById('kb-dialog').open) { scheduleReload(2000); return; }
+            if (window.KBData && window.KBData.reload) window.KBData.reload();
+        }, delay);
     }
 
     // Загрузка и применение всех коллекций (вынесено для переиспользования

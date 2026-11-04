@@ -1232,6 +1232,23 @@
     }
     // Esc закрывает через тот же выход: гасим нативный cancel и идём сами.
     dialog.addEventListener('cancel', function (e) { e.preventDefault(); closeDialog(); });
+    // Клик по подложке закрывает карточку так же, как Esc и крестик (фидбек
+    // 04.11: «нажав слева на пустоту, карточка не скрывается»). Клик по
+    // ::backdrop у <dialog> приходит с target === dialog, но тот же target
+    // даёт и клик по padding самой панели — поэтому координатная проверка по
+    // boundingRect: клик внутри панели закрытия не запускает. mousedown-флаг
+    // отсекает жест, начатый на карточке и завершённый на подложке (выделение
+    // текста, дроп drag-n-drop): без него такой жест закрывал бы дровер.
+    var backdropDown = false;
+    dialog.addEventListener('mousedown', function (e) { backdropDown = (e.target === dialog); });
+    dialog.addEventListener('click', function (e) {
+        if (e.target !== dialog || !backdropDown) return;
+        backdropDown = false;
+        var rect = dialog.getBoundingClientRect();
+        if (e.clientX >= rect.left && e.clientX <= rect.right
+                && e.clientY >= rect.top && e.clientY <= rect.bottom) return;
+        closeDialog();
+    });
     // Рассылка данных соседним разделам. События дорогие: kb:documents тянет
     // renderDay() + renderCalendar() (insights.js) и перестройку строк ТН
     // (финансовый блок прототипа), kb:groups — перестройку строк групп.
