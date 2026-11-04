@@ -693,6 +693,8 @@ html[data-theme="dark"] #view-fin { --fin-muted: #b1b8b1; color-scheme: dark; }
   }
 }
 #view-fin .fin-total { padding-top: var(--s4); margin-top: var(--s3); border-top: 1px solid var(--border); font-weight: 700; }
+/* У6 (WORKPLAN-2026-11-05): кнопка окна пагинации под реестрами */
+#view-fin .fin-more { margin-top: var(--s3); }
 #view-fin summary { cursor: pointer; padding: 8px 0; font-weight: 700; }
 #view-fin details p { margin: 8px 0; }
 #view-fin .fin-table details { min-width: 150px; max-width: 290px; }

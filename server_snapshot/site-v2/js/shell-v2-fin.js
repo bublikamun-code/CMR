@@ -1024,13 +1024,38 @@
     function checkboxElement(r, field, title) {
         return makeRow(`<td>${checkbox(r, field, title)}</td>`);
     }
-    function visibleRows(selector, predicate, keepFocused) {
+    // У6 (WORKPLAN-2026-11-05): окно пагинации реестров. Строки создаются
+    // один раз и не пересоздаются, поэтому пагинация — окно видимости:
+    // за его пределами строки скрываются. Итоги, счётчики и экспорт считают
+    // ВЕСЬ отфильтрованный набор — семантика «Итого видимых» и экспорта
+    // не меняется, окно влияет только на отображение.
+    const FIN_PAGE_SIZE = 50;
+    const finWindow = { payments: FIN_PAGE_SIZE, documents: FIN_PAGE_SIZE, journal: FIN_PAGE_SIZE };
+    const finWindowSig = { payments: '', documents: '', journal: '' };
+    const finResetWindow = (key, sig) => {
+        if (finWindowSig[key] !== sig) { finWindowSig[key] = sig; finWindow[key] = FIN_PAGE_SIZE; }
+    };
+    function finMoreButton(key, shown, totalCount) {
+        const btn = document.querySelector('.fin-more[data-fin-more="' + key + '"]');
+        if (!btn) return;
+        btn.hidden = shown >= totalCount;
+        btn.textContent = 'Показать ещё ' + Math.min(FIN_PAGE_SIZE, totalCount - shown);
+        btn.setAttribute('aria-label', 'Показать ещё до ' + FIN_PAGE_SIZE + ' строк из ' + (totalCount - shown));
+    }
+    function visibleRows(selector, predicate, keepFocused, windowCount) {
         const visible = [];
+        let shown = 0;
         $$(selector + ' tr').forEach((row) => {
             const r = byId.get(row.dataset.record);
+            if (!r) return;
             // Не скрываем элемент под клавиатурным фокусом после отметки.
-            row.hidden = !(predicate(r) || (keepFocused && row.contains(document.activeElement)));
-            if (!row.hidden) visible.push(r);
+            const matched = predicate(r) || (keepFocused && row.contains(document.activeElement));
+            row.hidden = !matched;
+            if (matched) visible.push(r);
+            // Окно: за пределами скрываем; строка под фокусом остаётся видимой.
+            if (matched && windowCount != null && shown >= windowCount &&
+                !(keepFocused && row.contains(document.activeElement))) row.hidden = true;
+            if (!row.hidden) shown++;
         });
         return visible;
     }
@@ -1040,12 +1065,15 @@
     }
     let lastVisibleRows = [];
     function updatePayments(keepFocused = false) {
+        finResetWindow('payments', $('#fin-payment-search').value + '|' + paymentFilter + '|' + finMonth);
         const rows = visibleRows('#fin-payment-rows', (r) => matches(r, $('#fin-payment-search').value) &&
             (paymentFilter === 'all' || (paymentFilter === 'debt' ? r.paid < r.amount : !r.posted)) &&
-            (finMonth === 'all' || r.date.slice(6, 10) + '-' + r.date.slice(3, 5) === finMonth), keepFocused);
+            (finMonth === 'all' || r.date.slice(6, 10) + '-' + r.date.slice(3, 5) === finMonth), keepFocused, finWindow.payments);
         lastVisibleRows = rows;
-        $('#fin-payment-total').textContent = total(rows);
+        const shown = $$('#fin-payment-rows tr:not([hidden])').length;
+        $('#fin-payment-total').textContent = total(rows) + (rows.length > shown ? ` · Показано ${shown} из ${rows.length}` : '');
         $('#fin-payment-empty').hidden = rows.length !== 0;
+        finMoreButton('payments', shown, rows.length);
     }
     // Правка даты оплаты и примечания — те же поля записи, что в рабочей
     // версии (PATCH /payments/transactions/{id}); дата меняется только
@@ -1181,20 +1209,38 @@
     // экспорт отдаёт ровно то, что сейчас показывает фильтр.
     let lastVisibleDocs = [];
     function updateDocuments(keepFocused = false) {
+        finResetWindow('documents', $('#fin-document-search').value + '|' + documentFilter + '|' + docMonth + '|' + docSort);
         sortDocRows();
         const rows = visibleRows('#fin-document-rows', (r) => (documentFilter === 'all' ||
             (documentFilter === 'returned' ? r.tnHere && (r.billHere || r.billRequired === false) : !r.tnHere || (!r.billHere && r.billRequired !== false))) &&
             matches(r, $('#fin-document-search').value) &&
-            (docMonth === 'all' || (r.tn && /^\d{2}\.\d{2}\.\d{4}$/.test(r.tn.date) && r.tn.date.slice(6, 10) + '-' + r.tn.date.slice(3, 5) === docMonth)), keepFocused);
+            (docMonth === 'all' || (r.tn && /^\d{2}\.\d{2}\.\d{4}$/.test(r.tn.date) && r.tn.date.slice(6, 10) + '-' + r.tn.date.slice(3, 5) === docMonth)), keepFocused, finWindow.documents);
         lastVisibleDocs = rows;
-        $('#fin-document-count').textContent = `Видимых документов: ${rows.length} · Все оформленные оригиналы у нас: ${rows.filter((r) => r.tnHere && (r.billHere || r.billRequired === false)).length}`;
+        const shown = $$('#fin-document-rows tr:not([hidden])').length;
+        $('#fin-document-count').textContent = `Видимых документов: ${rows.length} · Все оформленные оригиналы у нас: ${rows.filter((r) => r.tnHere && (r.billHere || r.billRequired === false)).length}` + (rows.length > shown ? ` · Показано ${shown} из ${rows.length}` : '');
         $('#fin-document-empty').hidden = rows.length !== 0;
+        finMoreButton('documents', shown, rows.length);
     }
     function updateJournal() {
-        const rows = visibleRows('#fin-journal-rows', (r) => matches(r, $('#fin-journal-search').value), false);
-        $('#fin-journal-total').textContent = `Исходящих ТН: ${rows.length} · Сумма ${money(rows.reduce((sum, r) => sum + r.amount, 0))} BYN`;
+        finResetWindow('journal', $('#fin-journal-search').value);
+        const rows = visibleRows('#fin-journal-rows', (r) => matches(r, $('#fin-journal-search').value), false, finWindow.journal);
+        const shown = $$('#fin-journal-rows tr:not([hidden])').length;
+        $('#fin-journal-total').textContent = `Исходящих ТН: ${rows.length} · Сумма ${money(rows.reduce((sum, r) => sum + r.amount, 0))} BYN` + (rows.length > shown ? ` · Показано ${shown} из ${rows.length}` : '');
         $('#fin-journal-empty').hidden = rows.length !== 0;
+        finMoreButton('journal', shown, rows.length);
     }
+    // «Показать ещё»: расширяет окно видимости и пересчитывает реестры.
+    // Пересчёт всех трёх — дёшево (функции идемпотентны).
+    document.addEventListener('click', (event) => {
+        const btn = event.target.closest('.fin-more');
+        if (!btn) return;
+        const key = btn.dataset.finMore;
+        if (!key || finWindow[key] == null) return;
+        finWindow[key] += FIN_PAGE_SIZE;
+        updatePayments();
+        updateDocuments();
+        updateJournal();
+    });
     // Месяцы выписки — по всем строкам документов, а не только по строкам
     // реестра: месяц групповой накладной или второй ТН карточки иначе просто
     // не появляется в фильтре. Выбранный месяц сохраняем, если он остался.
