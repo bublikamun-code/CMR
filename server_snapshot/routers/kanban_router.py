@@ -460,7 +460,8 @@ def permanent_delete_card(card_id: int, force: bool = False, db: Session = Depen
     # flush, а не commit: карточка уходит из сессии в БД, чтобы group.cards
     # ниже отразил её отсутствие, но транзакция оставалась атомарной.
     db.flush()
-    # Тотальная сумма группы — агрегат сумм карточек-участников; после удаления
+    # Сумма группы — агрегат ОСТАТКОВ карточек-участников (см.
+    # recompute_group_total); после удаления
     # последнего участника группа стала бы плиткой-призраком (такие уже чистит
     # POST /payments/repair-writeoffs — здесь то же правило на месте события).
     if group_id is not None:
@@ -469,7 +470,7 @@ def permanent_delete_card(card_id: int, force: bool = False, db: Session = Depen
             models.WriteoffGroup.id == group_id
         ).first()
         if group is not None:
-            recompute_group_total(group)
+            recompute_group_total(db, group)
             if not group.cards:
                 db.delete(group)
     # FIX 2026-09-30 (аудит, Д-1), часть 2: ЗАПИСЬ ОБ УДАЛЕНИИ.

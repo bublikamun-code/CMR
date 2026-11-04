@@ -662,7 +662,8 @@ def _update_card_locked(db, card, card_update, current_user):
             from services.writeoffs import writeoff_status_for
             card.status = writeoff_status_for(card, ledger)
         # FIX 2026-09-12 (Фаза 2, дефект 9): writeoff_groups.total_amount —
-        # агрегат сумм входящих в группу сделок, но пересчитывался он только
+        # агрегат ОСТАТКОВ входящих в группу сделок (правка суммы меняет
+        # и остаток карточки), но пересчитывался он только
         # в эндпоинтах самой группы (создание, добавление/вывод карточки,
         # выписка накладной по группе). Правка суммы сделки через
         # PATCH /cards/{id} группу не трогала, и итог группы расходился
@@ -678,7 +679,7 @@ def _update_card_locked(db, card, card_update, current_user):
                 # autoflush=False: фиксируем новую сумму сделки, чтобы
                 # group.cards считался от актуальных значений
                 db.flush()
-                recompute_group_total(group)
+                recompute_group_total(db, group)
     if 'store_location' in card_update.model_fields_set:
         # Н4 (решение владельца, 06.09): правило «склад сделки единый» —
         # СОЗНАТЕЛЬНОЕ. Смена склада сделки синхронно обновляет склад у
