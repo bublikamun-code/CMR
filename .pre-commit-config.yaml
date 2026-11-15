@@ -1,0 +1,43 @@
+# Локальный гейт качества — п.10 схемы модернизации: «pre-commit + CI
+# с первого дня». CI (.github/workflows/build-deploy.yml) остаётся источником
+# истины для pytest/Trivy/deploy; здесь — быстрые проверки до коммита.
+# scripts/check.sh продолжает работать как полный локальный гейт.
+#
+# Первый запуск:  pip install -r requirements-dev.txt && pre-commit install
+# Проверить всё:  pre-commit run --all-files
+repos:
+  # Стандартная гигиена файлов. Фикстуры тестов не трогаем: DDL-дамп прода
+  # должен оставаться байт-в-байт как снят с сервера.
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v4.6.0
+    hooks:
+      - id: trailing-whitespace
+        exclude: ^server_snapshot/tests/fixtures/
+      - id: end-of-file-fixer
+        exclude: ^server_snapshot/tests/fixtures/
+      - id: check-yaml
+      - id: check-added-large-files
+
+  # Линт Python. Набор правил оставлен дефолтным (ошибки уровня E/F):
+  # переформатирование легаси-кода в этот этап не входит.
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.6.9
+    hooks:
+      - id: ruff
+        args: ["--fix"]
+
+  # Секреты в индексе — тот же скан, что gitleaks-action в CI.
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.21.2
+    hooks:
+      - id: gitleaks
+
+  # Статический поиск опасных конструкций только в коде бэкенда: в scripts/
+  # легитимно живут shell-вызовы и генерация ключей. B101 (assert) — обычное
+  # дело в тестах, в CI этот скан настроен так же мягко.
+  - repo: https://github.com/PyCQA/bandit
+    rev: 1.7.10
+    hooks:
+      - id: bandit
+        files: ^server_snapshot/
+        args: ["-s", "B101", "-q"]

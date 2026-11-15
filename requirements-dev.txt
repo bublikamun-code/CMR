@@ -1,0 +1,12 @@
+# Инструменты разработки и тестирования. Продовый рантайм — requirements.txt.
+# Установка: pip install -r requirements-dev.txt
+-r server_snapshot/requirements.txt
+
+pytest==8.3.3
+httpx==0.27.2
+
+# Прекоммит-гейт (.pre-commit-config.yaml) и его зависимости.
+pre-commit==3.8.0
+
+# In-memory Redis для тестов Redis-слоя без docker compose up.
+fakeredis==2.24.1
