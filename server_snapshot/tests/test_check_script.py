@@ -10,7 +10,6 @@ import pytest
 
 
 ROOT = Path(__file__).resolve().parents[2]
-JSC = Path('/System/Library/Frameworks/JavaScriptCore.framework/Versions/Current/Helpers/jsc')
 
 
 @pytest.fixture()
@@ -39,6 +38,12 @@ def gate_sandbox(tmp_path):
                     'printf "total handlers: 49 unresolved: %s\\n" "${UNRESOLVED:-0}"\n'
                     'exit "${NODE_EXIT:-0}"\n')
     node.chmod(0o755)
+    # Заглушка JavaScriptCore: гейт требует наличия jsc в preflight, а на
+    # Linux настоящего JSC нет. Путь передаётся через CRM_JSC (scripts/check.sh),
+    # поэтому проверки гейта идут на любом раннере, а не только на macOS.
+    jsc = root / 'bin/jsc'
+    jsc.write_text('#!/bin/bash\nexit 0\n')
+    jsc.chmod(0o755)
     python = root / 'server_snapshot/.venv/bin/python'
     python.write_text('#!' + sys.executable + '\n' + '''
 import json
@@ -69,7 +74,7 @@ raise SystemExit(int(os.environ.get(step.upper() + '_EXIT', '0')))
     python.chmod(0o755)
     log = root / 'calls.jsonl'
     env = {key: value for key, value in os.environ.items() if key != 'PYTHON'}
-    env.update(PATH=str(root / 'bin'), GATE_LOG=str(log))
+    env.update(PATH=str(root / 'bin'), GATE_LOG=str(log), CRM_JSC=str(jsc))
 
     def run(**overrides):
         result = subprocess.run(
@@ -82,7 +87,6 @@ raise SystemExit(int(os.environ.get(step.upper() + '_EXIT', '0')))
     return root, run
 
 
-@pytest.mark.skipif(not os.access(JSC, os.X_OK), reason='Gate явно требует macOS JavaScriptCore')
 @pytest.mark.parametrize(('overrides', 'code'), [
     ({}, 0),
     ({'JS_EXIT': '7'}, 7),
@@ -127,7 +131,6 @@ def test_missing_node_is_not_silently_skipped(gate_sandbox):
     assert calls == []
 
 
-@pytest.mark.skipif(not os.access(JSC, os.X_OK), reason='Gate явно требует macOS JavaScriptCore')
 def test_python_override_and_missing_dependencies(gate_sandbox):
     root, run = gate_sandbox
     override = root / 'custom python'
@@ -138,7 +141,6 @@ def test_python_override_and_missing_dependencies(gate_sandbox):
     assert calls == []
 
 
-@pytest.mark.skipif(not os.access(JSC, os.X_OK), reason='Gate явно требует macOS JavaScriptCore')
 def test_shell_syntax_failure_is_reported_without_execution(gate_sandbox):
     root, run = gate_sandbox
     (root / 'scripts/broken.sh').write_text('if then\n')
@@ -150,7 +152,6 @@ def test_shell_syntax_failure_is_reported_without_execution(gate_sandbox):
     ]
 
 
-@pytest.mark.skipif(not os.access(JSC, os.X_OK), reason='Gate явно требует macOS JavaScriptCore')
 @pytest.mark.parametrize('missing', [
     'server_snapshot/tools/build_site_v2.py',
     'server_snapshot/tools/check_site_v2_fresh.py',

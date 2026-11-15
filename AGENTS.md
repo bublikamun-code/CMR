@@ -98,6 +98,11 @@ v2 (основной фронт):
 Legacy (по договорённости):
 - JS: `bash tools/check_js.sh` (после правок site/js). Покрывает только
   `site/js/*.js` и использует JavaScriptCore из macOS — v2 им не проверяется.
+- Локальный гейт `scripts/check.sh` требует этот же JavaScriptCore. Путь к
+  нему переопределяется переменной `CRM_JSC` — в песочнице тестов гейта
+  (`server_snapshot/tests/test_check_script.py`) туда подставляется заглушка,
+  поэтому проверки гейта идут на любом раннере, а не только на macOS. Без
+  `CRM_JSC` поведение прежнее: гейт падает с тем же сообщением.
 - CSS: избыточные `!important` оценивает `tools/css_cascade.py report` —
   самостоятельное снятие `!important` вне отдельной кампании не делать.
 - Кэш: после правки site/css|js — `python3 tools/stamp_assets.py` (корневой).

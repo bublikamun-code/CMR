@@ -8,7 +8,10 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PYTHON="${PYTHON-$ROOT/server_snapshot/.venv/bin/python}"
-JSC=/System/Library/Frameworks/JavaScriptCore.framework/Versions/Current/Helpers/jsc
+# JavaScriptCore нужен гейту для проверки синтаксиса legacy-фронта (tools/check_js.sh).
+# Путь переопределяется переменной CRM_JSC — так гейт можно прогнать на любом
+# раннере (в песочнице тестов туда подставляется заглушка), а не только на macOS.
+JSC="${CRM_JSC:-/System/Library/Frameworks/JavaScriptCore.framework/Versions/Current/Helpers/jsc}"
 
 fail() {
     printf 'Предпосылка не выполнена: %s\n' "$*" >&2
