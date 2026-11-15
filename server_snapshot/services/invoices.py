@@ -4,8 +4,12 @@
 со списками/сессией tx, модели не меняют, только читают атрибуты.
 """
 
+import logging
+
 import models
 from constants import MONEY_EPSILON
+
+logger = logging.getLogger(__name__)
 
 
 def norm_invoice_number(v):
@@ -94,7 +98,34 @@ def invoice_parts(session, tenant_id, number, exclude_id=None):
                 result.append(t)
         elif (t.invoice_number or "").strip() == raw:
             result.append(t)
+    if result:
+        _warn_on_date_mismatch(number, result)
     return result
+
+
+def _warn_on_date_mismatch(number, parts):
+    """Одна физическая накладная, записанная по карточкам с РАЗНЫМИ датами.
+
+    Контракт владельца 04.11: «в документах должна появляться только одна
+    строчка, так как накладная только одна» — поэтому копия склеивается ПО
+    НОМЕРУ, и дата в ключ не входит. Но если один и тот же номер встречается
+    в разные даты (нумерация повторяется по периодам либо доли накладной
+    вносили в разные дни), склейка объединит разные физические накладные, а
+    удаление одной снесёт все части.
+
+    На боевых данных (проверено 15.11.2026) ни одного номера в разные даты
+    нет, поэтому поведение НЕ меняем: предупреждаем в лог, чтобы риск был
+    виден до того, как такие данные появятся. Смена ключа на «номер+дата»
+    — решение владельца, и оно требует отдельной правки здесь и в
+    find_invoice_document.
+    """
+    dates = sorted({p.invoice_date for p in parts if p.invoice_date})
+    if len(dates) > 1:
+        logger.warning(
+            "Накладная %s: части записаны с разными датами (%s) — документ "
+            "склеивается по номеру; проверьте, что это одна физическая накладная",
+            number, ", ".join(str(d) for d in dates),
+        )
 
 
 def find_invoice_twins(session, tx):
