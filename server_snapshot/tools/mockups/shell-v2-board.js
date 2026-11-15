@@ -1232,6 +1232,23 @@
     }
     // Esc закрывает через тот же выход: гасим нативный cancel и идём сами.
     dialog.addEventListener('cancel', function (e) { e.preventDefault(); closeDialog(); });
+    // Клик по подложке закрывает карточку так же, как Esc и крестик (фидбек
+    // 04.11: «нажав слева на пустоту, карточка не скрывается»). Клик по
+    // ::backdrop у <dialog> приходит с target === dialog, но тот же target
+    // даёт и клик по padding самой панели — поэтому координатная проверка по
+    // boundingRect: клик внутри панели закрытия не запускает. mousedown-флаг
+    // отсекает жест, начатый на карточке и завершённый на подложке (выделение
+    // текста, дроп drag-n-drop): без него такой жест закрывал бы дровер.
+    var backdropDown = false;
+    dialog.addEventListener('mousedown', function (e) { backdropDown = (e.target === dialog); });
+    dialog.addEventListener('click', function (e) {
+        if (e.target !== dialog || !backdropDown) return;
+        backdropDown = false;
+        var rect = dialog.getBoundingClientRect();
+        if (e.clientX >= rect.left && e.clientX <= rect.right
+                && e.clientY >= rect.top && e.clientY <= rect.bottom) return;
+        closeDialog();
+    });
     // Рассылка данных соседним разделам. События дорогие: kb:documents тянет
     // renderDay() + renderCalendar() (insights.js) и перестройку строк ТН
     // (финансовый блок прототипа), kb:groups — перестройку строк групп.
@@ -4402,8 +4419,23 @@
     function openGroupIssue() {
         var picks = groupPick.map(function (id) { return cards.find(function (c) { return c.id === id; }); }).filter(Boolean);
         if (picks.length < 2) return;
-        // Item #3: сервер требует Σ total_amount карточек, не сумму остатков.
-        var totalAmount = picks.reduce(function (a, c) { return a + c.amount; }, 0);
+        // Сервер считает сумму группы как Σ ОСТАТКОВ карточек
+        // (recompute_group_total в services/writeoffs.py): карточка, по
+        // которой уже выписана часть суммы, входит группой только остатком
+        // (кейс ВТФ/АВКО 04.11 — раньше подтягивалась полная сумма карточки
+        // и выписывалась повторно). cardRemaining отдаёт копейки с сервера;
+        // без серверных данных (null) честный остаток взять неоткуда —
+        // выписку блокируем вместо подмены полной суммой.
+        var noRemainder = picks.filter(function (c) { return cardRemaining(c) === null; });
+        if (noRemainder.length) {
+            notify('Сервер не отдал остаток по ' + noRemainder[0].id + ' — перечитайте данные.', true);
+            return;
+        }
+        var totalAmount = picks.reduce(function (a, c) { return a + cardRemaining(c); }, 0);
+        if (totalAmount <= 0) {
+            notify('У выбранных карточек нет остатка к выписке.', true);
+            return;
+        }
         var clients = picks.map(function (c) { return c.client; }).filter(function (v, i, arr) { return arr.indexOf(v) === i; });
         var stores = picks.map(function (c) { return KBData.storeName(c.store); }).filter(function (v, i, arr) { return arr.indexOf(v) === i; });
         window.KBSelect.close();
@@ -4411,7 +4443,7 @@
             '<dl class="kb-kv kb-group-kv"><dt>Карточки</dt><dd>' + picks.map(function (c) { return esc(c.id + ' · ' + moneyOrDash(cardRemaining(c)) + ' BYN'); }).join('<br>') + '</dd>' +
             '<dt>Клиент</dt><dd>' + esc(clients.length === 1 ? (clients[0] || 'Не указан') : 'Разные клиенты') + '</dd>' +
             '<dt>Магазин</dt><dd>' + esc(stores.length === 1 ? (stores[0] || 'Не указан') : 'Разные магазины') + '</dd></dl>' +
-            '<p class="kb-detail-hint">Одна накладная на всю группу — как «группы списаний» на проде. Сумма: ' + money(totalAmount) + ' BYN (Σ сумм карточек, как требует сервер).</p>' +
+            '<p class="kb-detail-hint">Одна накладная на всю группу — как «группы списаний» на проде. Сумма: ' + money(totalAmount) + ' BYN (Σ остатков карточек — уже выписанное по ним не учитывается).</p>' +
             '<form id="kb-group-form" class="kb-form"><div class="kb-field"><label for="kb-g-date">Дата выписки</label><input id="kb-g-date" type="date" required></div>' +
             '<div class="kb-field"><label for="kb-g-number">Номер накладной</label><input id="kb-g-number" maxlength="50" required></div>' +
             '<div class="kb-field"><label for="kb-g-amount">Сумма, BYN</label><input id="kb-g-amount" value="' + money(totalAmount) + '" disabled></div>' +
