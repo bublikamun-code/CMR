@@ -11,7 +11,12 @@ import contextlib
 from fastapi import HTTPException
 
 import models
-from services.invoices import find_duplicate_invoice, find_invoice_twins
+from services.invoices import (
+    find_duplicate_invoice,
+    find_invoice_document,
+    find_invoice_twins,
+    invoice_parts,
+)
 from services.sqlite_writer import reserve_model_rows
 from services.writeoffs import (
     ensure_registry_remainder,
@@ -148,73 +153,118 @@ def _delete_transaction(session, transaction_id, actor):
     number = (tx.invoice_number or "").strip()
     amount = float(tx.amount or 0)
     store = tx.store_location
+    was_doc = bool(tx.is_document)
     was_invoice = bool(tx.is_warehouse_writeoff or number)
 
-    # Накладная и её копия в «Документах» — ОДНА сущность.
-    # Удаление с любой стороны должно снести обе, иначе разъезжается:
-    # из «Документов» удаляли копию, а накладная оставалась в карточке.
-    twins = find_invoice_twins(session, tx)
+    # Накладная и её копия в «Документах» — ОДНА сущность, и документ один
+    # НА НОМЕР (контракт владельца 04.11): части одной физической накладной
+    # могут лежать на нескольких карточках («2 карточки — 1 накладная»).
+    #   удаление ЧАСТИ (строка реестра с номером): документ остаётся, его
+    #   сумма пересчитывается по оставшимся частям; частей больше нет —
+    #   документ уходит вместе с последней частью;
+    #   удаление ДОКУМЕНТА: сносится накладная целиком — все части по всем
+    #   карточкам, каждая возвращает сумму в остаток СВОЕЙ сделки.
+    returns = []  # (card_id, amount, store) — что вернуть в остатки
 
-    for t in twins:
-        session.delete(t)
-    session.delete(tx)
+    if was_doc and number:
+        for part in invoice_parts(session, tx.tenant_id, number):
+            returns.append((part.card_id, float(part.amount or 0), part.store_location))
+            session.delete(part)
+        session.delete(tx)
+        twins = [tx]
+    elif number and not was_doc:
+        doc = find_invoice_document(session, tx.tenant_id, number)
+        parts = invoice_parts(session, tx.tenant_id, number, exclude_id=tx.id)
+        if doc is not None:
+            if parts:
+                doc.amount = round(sum(float(p.amount or 0) for p in parts), 2)
+                # Показ документа перевязывается на старейшую оставшуюся
+                # часть: название сделки и склад в строке «Документов».
+                oldest = min(parts, key=lambda p: p.id)
+                doc.card_id = oldest.card_id
+                doc.company_name = oldest.company_name
+                doc.store_location = oldest.store_location or doc.store_location
+            else:
+                session.delete(doc)
+        session.delete(tx)
+        twins = []
+        if was_invoice:
+            returns.append((card_id, amount, store))
+    else:
+        # Записи без номера (остатки, складские списания без накладной) —
+        # прежняя логика пар внутри одной карточки.
+        twins = find_invoice_twins(session, tx)
+        for t in twins:
+            session.delete(t)
+        session.delete(tx)
+        if was_invoice:
+            returns.append((card_id, amount, store))
     session.flush()
 
-    # Сумма удалённой накладной возвращается в остаток по сделке
-    if card_id is not None and was_invoice:
-        card = _tenant_card(session, card_id, actor)
-        if card:
-            left = session.query(models.Transaction).filter(
-                models.Transaction.card_id == card_id,
-                models.Transaction.is_document == False,
-            ).order_by(models.Transaction.id.asc()).all()
+    # Суммы удалённых частей возвращаются в остатки СВОИХ сделок
+    for ret_card_id, ret_amount, ret_store in returns:
+        if ret_card_id is None:
+            continue
+        card = _tenant_card(session, ret_card_id, actor)
+        if not card:
+            continue
+        left = session.query(models.Transaction).filter(
+            models.Transaction.card_id == ret_card_id,
+            models.Transaction.is_document == False,
+        ).order_by(models.Transaction.id.asc()).all()
 
-            rest_rows = [t for t in left
-                         if not t.is_warehouse_writeoff and not (t.invoice_number or "").strip()]
-            if rest_rows:
-                # FIX 2026-09-26 (накопление float): сложение остатка и
-                # возвращаемой суммы округляем на границе ЗАПИСИ. Внутри
-                # цикла округлять нечего — цикла нет, а копейки должны
-                # уехать в базу ровно, иначе ошибка растёт с каждой отменой
-                # накладной и дрейфует в остатке сделки.
-                rest_rows[0].amount = round(float(rest_rows[0].amount or 0) + amount, 2)
-            else:
-                session.add(models.Transaction(
-                    company_name=card.title, amount=round(amount, 2),
-                    store_location=store, card_id=card_id,
-                    tenant_id=card.tenant_id,
-                ))
-            # По сделке снова есть что списывать -> она не может быть закрыта.
-            if card.status == "Закрыто":
-                card.status = "На списание"
+        rest_rows = [t for t in left
+                     if not t.is_warehouse_writeoff and not (t.invoice_number or "").strip()]
+        if rest_rows:
+            # FIX 2026-09-26 (накопление float): сложение остатка и
+            # возвращаемой суммы округляем на границе ЗАПИСИ, иначе копейки
+            # дрейфуют в остатке с каждой отменой.
+            rest_rows[0].amount = round(float(rest_rows[0].amount or 0) + ret_amount, 2)
+        else:
+            session.add(models.Transaction(
+                company_name=card.title, amount=round(ret_amount, 2),
+                store_location=ret_store, card_id=ret_card_id,
+                tenant_id=card.tenant_id,
+            ))
+        # По сделке снова есть что списывать -> она не может быть закрыта.
+        if card.status == "Закрыто":
+            card.status = "На списание"
 
-    # Статус пересчитываем по факту (остаток к выписке), но только в
-    # зонах списания: при переносе «Сборка → В работе/Ждет оплаты» фронт
-    # меняет статус до удаления записи, и безусловный пересчёт возвращал
-    # карточку обратно в «Сборку» поверх только что выставленного статуса.
+    # Статус пересчитываем по факту (остаток к выписке) для КАЖДОЙ затронутой
+    # карточки — включая карточку самой удаляемой записи (остаток без номера
+    # тоже меняет картину списания), но только в зонах списания: при переносе
+    # «Сборка → В работе/Ждет оплаты» фронт меняет статус до удаления записи,
+    # и безусловный пересчёт возвращал карточку обратно в «Сборку» поверх
+    # только что выставленного статуса.
+    touched_ids = {ret[0] for ret in returns if ret[0] is not None}
     if card_id is not None:
-        card = _tenant_card(session, card_id, actor)
-        if card:
-            left = session.query(models.Transaction).filter(
-                models.Transaction.card_id == card_id,
-                models.Transaction.is_document == False,
-            ).all()
-            if card.status in ("На списание", "Закрыто"):
-                card.status = writeoff_status_for(card, left)
-            # Сделка в «Сборке» без записи реестра пропадала бы из
-            # «Реестра оплат» до первой ручной «пинки» (В Сборку туда-обратно).
-            if card.status == "Сборка":
-                ensure_registry_remainder(session, card)
+        touched_ids.add(card_id)
+    for touched_id in touched_ids:
+        card = _tenant_card(session, touched_id, actor)
+        if not card:
+            continue
+        left = session.query(models.Transaction).filter(
+            models.Transaction.card_id == card.id,
+            models.Transaction.is_document == False,
+        ).all()
+        if card.status in ("На списание", "Закрыто"):
+            card.status = writeoff_status_for(card, left)
+        # Сделка в «Сборке» без записи реестра пропадала бы из
+        # «Реестра оплат» до первой ручной «пинки» (В Сборку туда-обратно).
+        if card.status == "Сборка":
+            ensure_registry_remainder(session, card)
 
-    # Журнал: помечаем, что накладная отменена. Прошлая запись
+    # Журнал: помечаем, что накладная (или её часть) отменена. Прошлая запись
     # «Выписана накладная» остаётся, но в карточке будет зачёркнута —
     # видно, что информация уже неактуальна.
-    if card_id is not None and was_invoice:
+    for ret_card_id, ret_amount, _ret_store in returns:
+        if ret_card_id is None:
+            continue
         session.add(models.ActivityLog(
-            user_id=actor.id, card_id=card_id,
+            user_id=actor.id, card_id=ret_card_id,
             tenant_id=actor.tenant_id,
             action="Накладная отменена",
-            details=(f"{number} на {amount:.2f} BYN" if number else f"запись на {amount:.2f} BYN")
+            details=(f"{number} на {ret_amount:.2f} BYN" if number else f"запись на {ret_amount:.2f} BYN")
                     + " — удалена, сумма возвращена в остаток",
         ))
 

@@ -17,7 +17,13 @@ from auth import get_current_user, require_role
 from constants import MONEY_EPSILON
 from database import get_db
 from db_utils import PAGE_MAX_SIZE, resolve_page, set_page_headers
-from services.invoices import find_duplicate_invoice, find_invoice_twins, norm_invoice_number
+from services.invoices import (
+    find_duplicate_invoice,
+    find_invoice_document,
+    find_invoice_twins,
+    invoice_parts,
+    norm_invoice_number,
+)
 from services.payments import add_invoice as add_invoice_svc
 from services.payments import delete_transaction as delete_transaction_svc
 from services.payments import issue_invoice as issue_invoice_svc
@@ -783,16 +789,29 @@ class IssueInvoiceRequest(BaseModel):
 
 
 def _issue_document(session, tx):
-    """Копия накладной в раздел «Документы» (одна на каждый номер накладной)."""
-    existing = None
+    """Копия накладной в раздел «Документы» — ОДНА строка на номер накладной.
+
+    Контракт владельца 04.11: «в документах должна появляться только одна
+    строчка с одной записью, так как накладная только одна», и «в документах
+    отображается сумма именно накладной, а не всей карточки». Раньше копия
+    искалась по паре (карточка, номер), поэтому штатный сценарий «2 карточки —
+    1 накладная» рисовал в документах строку на каждую карточку. Теперь копия
+    одна на номер в пределах tenant, а сумма строки = сумма НАКЛАДНОЙ
+    (Σ всех её частей по карточкам). Групповые документы (card_id IS NULL)
+    создаются своей веткой в writeoff_groups_router и сюда не попадают.
+    """
     if tx.card_id is not None and tx.invoice_number:
-        existing = session.query(models.Transaction).filter(
-            models.Transaction.is_document == True,
-            models.Transaction.card_id == tx.card_id,
-            models.Transaction.invoice_number == tx.invoice_number,
-        ).first()
-    if existing:
-        return existing
+        doc = find_invoice_document(session, tx.tenant_id, tx.invoice_number)
+        if doc is not None:
+            parts = invoice_parts(session, tx.tenant_id, tx.invoice_number)
+            doc.amount = round(sum(float(t.amount or 0) for t in parts), 2)
+            # Дата и магазин части, выписанной раньше, приоритетны: документ
+            # описывает физическую накладную с её реквизитами.
+            if parts:
+                oldest = min(parts, key=lambda t: t.id)
+                doc.invoice_date = oldest.invoice_date or doc.invoice_date
+                doc.store_location = oldest.store_location or doc.store_location
+            return doc
     doc = models.Transaction(
         company_name=tx.company_name, amount=tx.amount, store_location=tx.store_location,
         invoice_number=tx.invoice_number, invoice_date=tx.invoice_date,

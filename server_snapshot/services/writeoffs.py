@@ -109,7 +109,41 @@ def card_group_key(card: models.Card):
     return (card.client_id, card.store_location)
 
 
-def recompute_group_total(group: models.WriteoffGroup):
-    group.total_amount = round(
-        sum(float(c.total_amount or 0) for c in group.cards), 2
+def card_issued_total(session, card: models.Card) -> float:
+    """Сумма уже выписанных документов сделки (та же формула, что у доски).
+
+    «Выписано» = записи реестра с номером накладной ИЛИ складским флагом
+    (_is_issued_row в services/card_money.py); записи-документы-копии
+    (is_document) не считаются. Совпадение формул обязательно: иначе сумма
+    группы разойдётся с остатками, которые видит менеджер на доске списания.
+    """
+    rows = session.query(models.Transaction).filter(
+        models.Transaction.card_id == card.id,
+        models.Transaction.is_document == False,  # noqa: E712
+    ).all()
+    issued = sum(
+        float(t.amount or 0) for t in rows
+        if t.is_warehouse_writeoff or (t.invoice_number or "").strip()
     )
+    return round(issued, 2)
+
+
+def card_remaining_amount(session, card: models.Card) -> float:
+    """Остаток сделки к выписке: сумма сделки минус выписанное, не меньше 0."""
+    total = round(float(card.total_amount or 0), 2)
+    return max(0.0, round(total - card_issued_total(session, card), 2))
+
+
+def recompute_group_total(session, group: models.WriteoffGroup):
+    """Сумма группы = Σ ОСТАТКОВ карточек, а не их полных сумм.
+
+    Жалоба 04.11 (кейс ВТФ/АВКО): по карточке выписана часть суммы одной
+    накладной, остаток собирается в группу — и групповая накладная тянула
+    полную сумму карточки, переоформляя уже выписанное второй раз. Группа
+    закрывает только то, что ещё не выписано; карточка с полностью
+    выписанной суммой добавляет в группу 0.
+    """
+    group.total_amount = round(
+        sum(card_remaining_amount(session, c) for c in group.cards), 2
+    )
+    return group.total_amount

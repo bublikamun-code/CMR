@@ -12,7 +12,7 @@ from constants import MONEY_EPSILON
 from database import get_db
 from services.payments import annul_group_writeoff
 from services.sqlite_writer import reserve_model_rows, sqlite_write_transaction
-from services.writeoffs import card_group_key, recompute_group_total
+from services.writeoffs import card_group_key, card_remaining_amount, recompute_group_total
 from tenant_policy import assign_tenant, get_tenant_object, tenant_query
 
 router = APIRouter(
@@ -155,7 +155,16 @@ def create_group(payload: GroupCreateRequest, db: Session = Depends(get_db), cur
         for c in cards:
             c.writeoff_group_id = group.id
 
-        group.total_amount = round(sum(float(c.total_amount or 0) for c in cards), 2)
+        # Сумма группы — Σ остатков карточек, а не их полных сумм: карточка
+        # с частично выписанной накладной входит группой только остатком
+        # (жалоба 04.11, кейс ВТФ/АВКО). Группа из полностью выписанных
+        # карточек бессмысленна — выписывать нечего.
+        group.total_amount = round(sum(card_remaining_amount(db, c) for c in cards), 2)
+        if group.total_amount <= 0:
+            raise HTTPException(
+                status_code=400,
+                detail="У выбранных карточек нет остатка к выписке — группировать нечего",
+            )
         db.commit()
     db.refresh(group)
     return group
@@ -203,7 +212,7 @@ def add_card_to_group(group_id: int, card_id: int, db: Session = Depends(get_db)
         # обе стороны, иначе второй последовательный add посчитает только первую
         # добавленную карточку и закрепит устаревший total_amount.
         group.cards.append(card)
-        recompute_group_total(group)
+        recompute_group_total(db, group)
         db.commit()
     db.refresh(group)
     return group
@@ -234,7 +243,7 @@ def remove_card_from_group(group_id: int, card_id: int, db: Session = Depends(ge
         # а «последняя карточка» не распускала группу. remove() обновляет
         # обе стороны back_populates (FK уйдёт в NULL сам).
         group.cards.remove(card)
-        recompute_group_total(group)
+        recompute_group_total(db, group)
 
         # Ветки взаимоисключающие, но commit один на обеих (Фаза 4): удаление
         # пустой группы и обычный выход карточки уходят в БД одним commit'ом.
@@ -263,14 +272,24 @@ def issue_group_invoice(group_id: int, payload: IssueGroupInvoiceRequest, db: Se
         if not number:
             raise HTTPException(status_code=400, detail="Укажите номер накладной")
 
-        group_total = round(float(group.total_amount or 0), 2)
+        # Сумма группы пересчитывается из остатков карточек НА МОМЕНТ выписки:
+        # total_amount мог записаться до того, как по карточке выписали часть
+        # суммы одиночной накладной (кейс ВТФ/АВКО), и доверять устаревшему
+        # полю нельзя — выписка должна закрыть именно остаток группы.
+        group_total = recompute_group_total(db, group)
+        if group_total <= 0:
+            raise HTTPException(
+                status_code=400,
+                detail="У карточек группы нет остатка к выписке — накладная не нужна",
+            )
         amount = round(float(payload.amount or group_total), 2)
         if amount <= 0:
             raise HTTPException(status_code=400, detail="Сумма накладной должна быть больше нуля")
         if abs(amount - group_total) > MONEY_EPSILON:
             raise HTTPException(
                 status_code=400,
-                detail=f"Групповая накладная пока выписывается только на полную сумму группы: {group_total:.2f} BYN"
+                detail=f"Групповая накладная выписывается на остаток группы целиком: {group_total:.2f} BYN "
+                       "(частичную выписку делайте одиночной накладной до объединения в группу)"
             )
 
         # Единственное условное изменение состояния: только один запрос может

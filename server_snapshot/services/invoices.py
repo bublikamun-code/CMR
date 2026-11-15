@@ -47,6 +47,56 @@ def find_duplicate_invoice(txs, number):
     return None
 
 
+def find_invoice_document(session, tenant_id, number):
+    """Копия накладной в «Документах» ПО НОМЕРУ, без привязки к карточке.
+
+    Контракт владельца 04.11: «в документах должна появляться только одна
+    строчка, так как накладная только одна». Штатный сценарий «2 карточки —
+    1 накладная» (доли одной физической накладной) раньше рисовал строку на
+    каждую карточку. Копия теперь одна на номер в пределах tenant; групповые
+    документы (card_id IS NULL) сюда не попадают — у них своя ветка.
+    Сравнение номеров — по цифрам (см. norm_invoice_number).
+    """
+    key = norm_invoice_number(number)
+    raw = (number or "").strip()
+    docs = session.query(models.Transaction).filter(
+        models.Transaction.tenant_id == tenant_id,
+        models.Transaction.is_document == True,  # noqa: E712
+        models.Transaction.card_id.isnot(None),
+    ).all()
+    for d in docs:
+        if key:
+            if norm_invoice_number(d.invoice_number) == key:
+                return d
+        elif (d.invoice_number or "").strip() == raw:
+            return d
+    return None
+
+
+def invoice_parts(session, tenant_id, number, exclude_id=None):
+    """Записи реестра (не-документы) tenant с этим номером накладной.
+
+    Части одной физической накладной, разложенные по карточкам. Сумма
+    документа = Σ частей (сумма именно накладной, а не одной карточки).
+    """
+    key = norm_invoice_number(number)
+    raw = (number or "").strip()
+    rows = session.query(models.Transaction).filter(
+        models.Transaction.tenant_id == tenant_id,
+        models.Transaction.is_document == False,  # noqa: E712
+    ).all()
+    result = []
+    for t in rows:
+        if exclude_id is not None and t.id == exclude_id:
+            continue
+        if key:
+            if norm_invoice_number(t.invoice_number) == key:
+                result.append(t)
+        elif (t.invoice_number or "").strip() == raw:
+            result.append(t)
+    return result
+
+
 def find_invoice_twins(session, tx):
     """Пара накладной: её копия в «Документах» (или исходник, если правят копию).
 
