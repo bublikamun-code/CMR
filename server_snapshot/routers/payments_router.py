@@ -458,31 +458,31 @@ def duplicate_as_document(transaction_id: int, db: Session = Depends(get_db), cu
         # («2 сделки — 1 накладная»), и копия должна быть одна на накладную
         # (контракт владельца 04.11). FIX 2026-11-24: поиск по паре создавал
         # вторую копию той же накладной на второй сделке.
+        result = None
         if original.card_id is not None and original.invoice_number:
             existing_doc = repoint_invoice_document(
                 db, original.tenant_id, original.invoice_number
             )
             if existing_doc is not None:
-                db.commit()
-                db.refresh(existing_doc)
-                return tx_dict(existing_doc)
-            # Копии нет — создаём её тем же помощником, что и выписка: одна
-            # копия на номер, сумма = Σ долей накладной.
-            doc = _issue_document(db, original)
-            db.commit()
-            db.refresh(doc)
-            return tx_dict(doc)
-        duplicate = assign_tenant(models.Transaction(
-            company_name=original.company_name, amount=original.amount, store_location=original.store_location,
-            invoice_number=original.invoice_number, invoice_date=original.invoice_date,
-            is_calculated=original.is_calculated, is_invoice_issued=original.is_invoice_issued,
-            is_written_off=True, print_status=original.print_status, note=original.note,
-            is_document=True, card_id=original.card_id,
-        ), current_user)
-        db.add(duplicate)
+                result = existing_doc
+            else:
+                # Копии нет — создаём её тем же помощником, что и выписка:
+                # одна копия на номер, сумма = Σ долей накладной.
+                result = _issue_document(db, original)
+        else:
+            result = assign_tenant(models.Transaction(
+                company_name=original.company_name, amount=original.amount, store_location=original.store_location,
+                invoice_number=original.invoice_number, invoice_date=original.invoice_date,
+                is_calculated=original.is_calculated, is_invoice_issued=original.is_invoice_issued,
+                is_written_off=True, print_status=original.print_status, note=original.note,
+                is_document=True, card_id=original.card_id,
+            ), current_user)
+            db.add(result)
+        # Один commit на хендлер (гейт атомарности): и перенос копии, и её
+        # создание фиксируются одной записью.
         db.commit()
-        db.refresh(duplicate)
-        return tx_dict(duplicate)
+        db.refresh(result)
+        return tx_dict(result)
     finally:
         db.close()
 

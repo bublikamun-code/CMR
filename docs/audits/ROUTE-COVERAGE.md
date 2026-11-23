@@ -99,9 +99,9 @@
 | `GET /kanban/cards` | 37 | 25 |
 | `POST /kanban/cards` | 19 | 10 |
 | `PATCH /kanban/cards/reorder` | 9 | 7 |
-| `DELETE /kanban/cards/{card_id}` | 3 | 3 |
+| `DELETE /kanban/cards/{card_id}` | 4 | 4 |
 | `GET /kanban/cards/{card_id}` | 23 | 20 |
-| `DELETE /kanban/cards/{card_id}/permanent` | 23 | 14 |
+| `DELETE /kanban/cards/{card_id}/permanent` | 24 | 15 |
 | `PATCH /kanban/cards/{card_id}/restore` | 2 | 2 |
 | `PATCH /kanban/cards/{card_id}/status` | 18 | 16 |
 | `GET /kanban/cards/{card_id}/versions` | 6 | 4 |
@@ -131,8 +131,8 @@
 | `DELETE /notifications/{notification_id}` | 3 | 1 |
 | `GET /openapi.json` | 5 | 2 |
 | `GET /payments/cards/{card_id}/invoices` | 2 | 1 |
-| `POST /payments/cards/{card_id}/invoices` | 5 | 2 |
-| `POST /payments/cards/{card_id}/issue-invoice` | 66 | 51 |
+| `POST /payments/cards/{card_id}/invoices` | 6 | 2 |
+| `POST /payments/cards/{card_id}/issue-invoice` | 72 | 58 |
 | `POST /payments/cards/{card_id}/sync-writeoff-status` | 12 | 11 |
 | `DELETE /payments/cards/{card_id}/writeoff` | 8 | 4 |
 | `GET /payments/cards/{card_id}/writeoff-status` | 4 | 3 |
