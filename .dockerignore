@@ -97,5 +97,6 @@ server_snapshot/**/*.bak_*
 server_snapshot/restart_trigger.php
 
 # Node/PM2 (if present)
+ecosystem.config.cjs
 ecosystem.config.js
 node_modules/

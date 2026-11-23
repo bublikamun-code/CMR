@@ -16,10 +16,18 @@ export NVM_DIR="$HOME/.nvm"
 [ -s "$NVM_DIR/nvm.sh" ] && \. "$NVM_DIR/nvm.sh"
 
 pm2_status() {
+    # FIX 2026-11-24: pm2 печатает служебный баннер («In-memory PM2 is
+    # out-of-date») в stdout ПЕРЕД JSON. Раньше вывод целиком скармливался
+    # json.load(), он падал, и CRM считалась упавшей — из-за этого с 19.11
+    # watchdog НЕ вызывал синк почты (письма в канбан не приходили 4 дня).
+    # Теперь JSON вырезается из вывода целиком, баннер не мешает.
     pm2 jlist 2>/dev/null | python3 -c "
 import sys, json
+raw = sys.stdin.read()
+start = raw.find('[')
+end = raw.rfind(']')
 try:
-    apps = json.load(sys.stdin)
+    apps = json.loads(raw[start:end + 1]) if start >= 0 and end > start else []
     crm = next((a for a in apps if a.get('name') == 'crm'), None)
     print(crm['pm2_env']['status'] if crm else 'stopped')
 except Exception:
@@ -41,22 +49,26 @@ LIVE_CODE=$(health_code "health/live")
 # FIX 2026-09-04 (аудит отказоустойчивости): после перезагрузки сервера
 # демон PM2 мёртв, и «pm2 restart crm» на пустом демоне приложение не
 # поднимал — CRM молча лежала до ручного вмешательства. Сначала resurrect,
-# при неудаче — start из ecosystem.config.js.
-if [ "$PM2_STATUS" != "online" ]; then
-    echo "$(date '+%F %T') CRM stopped, restoring via PM2" >> "$LOG_FILE"
+# при неудаче — start из ecosystem.config.cjs.
+#
+# FIX 2026-11-24: восстановление запускается по ЖИЗНЕСТИ ПРИЛОЖЕНИЯ, а не по
+# мнению pm2 о нём. Раньше условием был «pm2 говорит online»: при
+# рассинхроне демона и процесса (pm2 не видит живой процесс) watchdog считал
+# CRM упавшей, а синк почты не запускал — почта в канбан не приходила днями.
+# При живом приложении восстановление не нужно и опасно (второй процесс
+# занял бы порт) — только отметка рассинхрона в журнале.
+if [ "$LIVE_CODE" != "200" ]; then
+    echo "$(date '+%F %T') CRM process liveness failed, restoring via PM2" >> "$LOG_FILE"
     if pm2 resurrect 2>>"$LOG_FILE"; then
         if [ "$(pm2_status)" != "online" ]; then
             echo "$(date '+%F %T') PM2 resurrect completed without online CRM, starting from config" >> "$LOG_FILE"
-            cd "$APP_DIR" && pm2 start ecosystem.config.js 2>&1 | head -5 >> "$LOG_FILE"
+            cd "$APP_DIR" && pm2 start ecosystem.config.cjs 2>&1 | head -5 >> "$LOG_FILE"
         fi
     else
-        cd "$APP_DIR" && pm2 start ecosystem.config.js 2>&1 | head -5 >> "$LOG_FILE"
+        cd "$APP_DIR" && pm2 start ecosystem.config.cjs 2>&1 | head -5 >> "$LOG_FILE"
     fi
-elif [ "$LIVE_CODE" != "200" ]; then
-    # Наружу процесс жив, но liveness не отвечает: это process failure, а не
-    # проблема БД/uploads, поэтому проверяем readiness только после рестарта.
-    echo "$(date '+%F %T') CRM process liveness failed, restarting" >> "$LOG_FILE"
-    pm2 restart crm --update-env >> "$LOG_FILE" 2>&1
+elif [ "$PM2_STATUS" != "online" ]; then
+    echo "$(date '+%F %T') CRM is alive but PM2 does not list it — restore skipped" >> "$LOG_FILE"
 fi
 
 sleep 6
@@ -123,7 +135,11 @@ cron_token() {
     printf ''
 }
 
-if [ "$PM2_STATUS" = "online" ] && [ "$LIVE_CODE" = "200" ] && [ "$READY_CODE" = "200" ]; then
+if [ "$LIVE_CODE" = "200" ] && [ "$READY_CODE" = "200" ]; then
+    # Синк почты — по состоянию ПРИЛОЖЕНИЯ (health/live + health/ready), а не
+    # по статусу pm2. FIX 2026-11-24: условие «pm2 говорит online» глушило
+    # синк на все дни, пока рассинхрон демона и процесса держался, — письма в
+    # канбан не приходили.
     CRON_TOKEN=$(cron_token)
     if [ -z "$CRON_TOKEN" ]; then
         echo "$(date '+%F %T') skipping email sync: no cron token in env, .pm2.env or .cron_token" >> "$LOG_FILE"
@@ -135,7 +151,7 @@ if [ "$PM2_STATUS" = "online" ] && [ "$LIVE_CODE" = "200" ] && [ "$READY_CODE" =
             "http://127.0.0.1:$APP_PORT/email-parser/sync-all" \
             >> "$LOG_FILE" 2>&1 || echo "$(date '+%F %T') email sync request failed" >> "$LOG_FILE"
     fi
-elif [ "$PM2_STATUS" = "online" ] && [ "$READY_CODE" != "200" ]; then
+elif [ "$LIVE_CODE" = "200" ]; then
     echo "$(date '+%F %T') skipping email sync: application not ready" >> "$LOG_FILE"
 fi
 

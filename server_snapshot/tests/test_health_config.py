@@ -128,7 +128,7 @@ def test_watchdog_restarts_immediately_if_resurrect_leaves_crm_stopped():
         'if [ "$(pm2_status)" != "online" ]', resurrect_at
     )
     start_at = watchdog.index(
-        'cd "$APP_DIR" && pm2 start ecosystem.config.js', recheck_at
+        'cd "$APP_DIR" && pm2 start ecosystem.config.cjs', recheck_at
     )
 
     assert resurrect_at < recheck_at < start_at

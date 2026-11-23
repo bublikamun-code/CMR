@@ -6,7 +6,7 @@ import json
 import logging
 import os
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from email.header import decode_header, make_header
 from email.utils import parseaddr
 from pathlib import Path
@@ -358,13 +358,42 @@ def update_settings(data: EmailSettingsSchema, current_user: models.User = Depen
 # вернётся следующий прогон.
 MAX_UNSEEN_PER_RUN = 300
 
-def _search_unseen(mail, today: str) -> list:
-    """Ищет непрочитанные письма за сегодня (UTC) и возвращает их id.
+# FIX 2026-11-24: окно поиска писем. Раньше выборка шла по «UNSEEN SINCE
+# <сегодня>» — то есть письма, пришедшие в дни, когда синк не отработал
+# (сбой cron, падение PM2, рассинхрон демона), НИКОГДА не импортировались:
+# за пределами сегодняшнего дня синк их не видел. На проде синк молчал с
+# 19.11 — письма за четыре дня пропали безвозвратно.
+#
+# Теперь окно — последние MAIL_LOOKBACK_DAYS дней. Повторно импортированные
+# письма не мешают: дедупликация по Message-ID (см. _find_already_imported)
+# отсекает их ДО создания карточки, а флаг \Seen убирает письмо из выборки
+# вовсе. Непрочитанное письмо, которое не удалось разобрать, попадает в
+# выборку снова — это и нужно: попытка повторяется.
+MAIL_LOOKBACK_DAYS = 7
+
+# Месяцы для IMAP-поиска — латиницей и без локали: формат SINCE требует
+# "%d-%b-%Y", а strftime("%b") зависит от локали сервера и на хостинге
+# с другой локалью дал бы нечитаемый для IMAP запрос.
+_IMAP_MONTHS = (
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+    "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+)
+
+
+def _imap_since_date(moment: datetime) -> str:
+    """Дата для IMAP SINCE в формате "%d-%b-%Y" (без зависимости от локали)."""
+    return "%02d-%s-%04d" % (
+        moment.day, _IMAP_MONTHS[moment.month - 1], moment.year,
+    )
+
+
+def _search_unseen(mail, since: str) -> list:
+    """Ищет непрочитанные письма начиная с указанной даты и возвращает их id.
 
     Raise вынесен из try-блока синка в helper: статус != OK поднимает 500
     здесь (TRY301), снаружи он по-прежнему ловится общим except Exception.
     """
-    status, messages = mail.search(None, f'(UNSEEN SINCE "{today}")')
+    status, messages = mail.search(None, f'(UNSEEN SINCE "{since}")')
     if status != "OK":
         raise HTTPException(status_code=500, detail="Не удалось получить список писем с почтового сервера")
     ids = messages[0].split()
@@ -852,8 +881,13 @@ def _sync_tenant_emails(tenant_id: int | None, settings: dict, db: Session):
         # 0003). date.today() давал локальную дату сервера: ночью фильтр
         # уходил на сутки вперёд относительно UTC и отрезал письма последних
         # часов, то есть часть входящих не импортировалась.
-        today = datetime.now(timezone.utc).strftime("%d-%b-%Y")
-        email_ids = _search_unseen(mail, today)
+        #
+        # FIX 2026-11-24: не «сегодня», а окно в MAIL_LOOKBACK_DAYS дней —
+        # иначе письма, пропущенные в дни сбоя синка, не импортировались
+        # никогда (см. константу).
+        now = datetime.now(timezone.utc)
+        since = _imap_since_date(now - timedelta(days=MAIL_LOOKBACK_DAYS))
+        email_ids = _search_unseen(mail, since)
 
         # FIX 2026-09-30 (аудит, Ф-1): счётчик отказов. Раньше упавшее письмо
         # молча уходило в warning, цикл продолжался, а ответ был
