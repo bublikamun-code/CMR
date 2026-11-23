@@ -370,11 +370,15 @@ def test_concurrent_invoice_writes_are_serialized(
     ]
     assert len(normalized_numbers) == len(set(normalized_numbers))
 
-    successful_issue_count = sum(
-        1 for request, response in zip(invoice_requests, responses)
-        if request[0] == "issue" and response.status_code == 200
+    # FIX 2026-11-24: копия накладной в «Документах» появляется и при
+    # добавлении накладной в сделку вручную (раньше — только при выписке):
+    # накладная без копии в «Документах» не видна вообще, и её нельзя
+    # отметить как «ТН у нас». Поэтому счёт копий равен числу УСПЕШНЫХ
+    # записей (выписка или добавление), а не только выписок.
+    successful_writes = sum(
+        1 for response in responses if response.status_code == 200
     )
-    assert len(documents) == successful_issue_count
+    assert len(documents) == successful_writes
 
     db.refresh(card)
     successful_action = next(

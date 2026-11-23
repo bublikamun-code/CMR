@@ -23,6 +23,7 @@ from services.invoices import (
     find_invoice_twins,
     invoice_parts,
     norm_invoice_number,
+    repoint_invoice_document,
 )
 from services.payments import add_invoice as add_invoice_svc
 from services.payments import delete_transaction as delete_transaction_svc
@@ -452,16 +453,25 @@ def get_documents(db: Session = Depends(get_db), current_user: models.User = Dep
 def duplicate_as_document(transaction_id: int, db: Session = Depends(get_db), current_user: models.User = Depends(get_current_user)):
     try:
         original = get_tenant_object(db, models.Transaction, transaction_id, current_user, detail="Транзакция не найдена")
-        # Документ ищем по КОНКРЕТНОЙ накладной, а не по карточке: у одной сделки
-        # может быть несколько накладных, и каждая должна попасть в «Документы» отдельно.
+        # Документ ищем по НОМЕРУ накладной, а не по паре (сделка, номер):
+        # накладная — физический документ, её доли лежат на разных сделках
+        # («2 сделки — 1 накладная»), и копия должна быть одна на накладную
+        # (контракт владельца 04.11). FIX 2026-11-24: поиск по паре создавал
+        # вторую копию той же накладной на второй сделке.
         if original.card_id is not None and original.invoice_number:
-            existing_doc = tenant_query(db, models.Transaction, current_user).filter(
-                models.Transaction.is_document == True,
-                models.Transaction.card_id == original.card_id,
-                models.Transaction.invoice_number == original.invoice_number
-            ).first()
-            if existing_doc:
+            existing_doc = repoint_invoice_document(
+                db, original.tenant_id, original.invoice_number
+            )
+            if existing_doc is not None:
+                db.commit()
+                db.refresh(existing_doc)
                 return tx_dict(existing_doc)
+            # Копии нет — создаём её тем же помощником, что и выписка: одна
+            # копия на номер, сумма = Σ долей накладной.
+            doc = _issue_document(db, original)
+            db.commit()
+            db.refresh(doc)
+            return tx_dict(doc)
         duplicate = assign_tenant(models.Transaction(
             company_name=original.company_name, amount=original.amount, store_location=original.store_location,
             invoice_number=original.invoice_number, invoice_date=original.invoice_date,
@@ -801,7 +811,7 @@ def _issue_document(session, tx):
     создаются своей веткой в writeoff_groups_router и сюда не попадают.
     """
     if tx.card_id is not None and tx.invoice_number:
-        doc = find_invoice_document(session, tx.tenant_id, tx.invoice_number)
+        doc = repoint_invoice_document(session, tx.tenant_id, tx.invoice_number)
         if doc is not None:
             parts = invoice_parts(session, tx.tenant_id, tx.invoice_number)
             doc.amount = round(sum(float(t.amount or 0) for t in parts), 2)

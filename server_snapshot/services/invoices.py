@@ -27,6 +27,22 @@ def norm_invoice_number(v):
     return "".join(ch for ch in (v or "") if ch.isdigit())
 
 
+def _same_number(candidate, searched) -> bool:
+    """Один и тот же номер накладной.
+
+    Сравнение по цифрам (номера пишут по-разному: «ТТН4881006», «ТТН 4881006»,
+    «4881006» — это одна накладная). Если цифр нет вовсе («б/н»), сравниваем
+    строки после strip — иначе две разные записи без номера сочлись бы
+    дублями друг друга.
+
+    Аргумент searched — тот номер, по которому ищем; candidate — проверяемый.
+    """
+    key = norm_invoice_number(searched)
+    if key:
+        return norm_invoice_number(candidate) == key
+    return (candidate or "").strip() == (searched or "").strip()
+
+
 def find_duplicate_invoice(txs, number):
     """Запись реестра ЭТОЙ ЖЕ сделки с тем же номером — настоящий дубль.
 
@@ -40,13 +56,8 @@ def find_duplicate_invoice(txs, number):
     («б/н»), сравниваем строку после strip — иначе две содержательно разные
     записи без номера выглядели бы дублями друг друга.
     """
-    key = norm_invoice_number(number)
-    raw = (number or "").strip()
     for t in txs:
-        if key:
-            if norm_invoice_number(t.invoice_number) == key:
-                return t
-        elif (t.invoice_number or "").strip() == raw:
+        if _same_number(t.invoice_number, number):
             return t
     return None
 
@@ -61,30 +72,27 @@ def find_invoice_document(session, tenant_id, number):
     документы (card_id IS NULL) сюда не попадают — у них своя ветка.
     Сравнение номеров — по цифрам (см. norm_invoice_number).
     """
-    key = norm_invoice_number(number)
-    raw = (number or "").strip()
     docs = session.query(models.Transaction).filter(
         models.Transaction.tenant_id == tenant_id,
         models.Transaction.is_document == True,  # noqa: E712
         models.Transaction.card_id.isnot(None),
     ).all()
     for d in docs:
-        if key:
-            if norm_invoice_number(d.invoice_number) == key:
-                return d
-        elif (d.invoice_number or "").strip() == raw:
+        if _same_number(d.invoice_number, number):
             return d
     return None
 
 
-def invoice_parts(session, tenant_id, number, exclude_id=None):
-    """Записи реестра (не-документы) tenant с этим номером накладной.
+def live_invoice_parts(session, tenant_id, number, exclude_id=None):
+    """Части накладной, привязанные к ЖИВЫМ карточкам (не из корзины).
 
-    Части одной физической накладной, разложенные по карточкам. Сумма
-    документа = Σ частей (сумма именно накладной, а не одной карточки).
+    FIX 2026-11-24 (прод-баг «накладная пропала из Документов»). Физическая
+    накладная одна, а её доли лежат на нескольких сделках. Если копия
+    накладной в «Документах» висит на сделке, которую убрали в корзину, то
+    строка реестра этой сделки из реестра исключена, а фронт показывает
+    документ только в строке реестра — накладная исчезает из «Документов»
+    целиком. Живая часть — та, на которой накладную ещё видно.
     """
-    key = norm_invoice_number(number)
-    raw = (number or "").strip()
     rows = session.query(models.Transaction).filter(
         models.Transaction.tenant_id == tenant_id,
         models.Transaction.is_document == False,  # noqa: E712
@@ -93,10 +101,76 @@ def invoice_parts(session, tenant_id, number, exclude_id=None):
     for t in rows:
         if exclude_id is not None and t.id == exclude_id:
             continue
-        if key:
-            if norm_invoice_number(t.invoice_number) == key:
-                result.append(t)
-        elif (t.invoice_number or "").strip() == raw:
+        if not _same_number(t.invoice_number, number):
+            continue
+        if not _card_is_live(session, t.card_id):
+            continue
+        result.append(t)
+    return result
+
+
+def _card_is_live(session, card_id) -> bool:
+    """Карточка существует и не убрана в корзину."""
+    if card_id is None:
+        return False
+    row = session.query(models.Card.is_deleted).filter(
+        models.Card.id == card_id
+    ).first()
+    if row is None:
+        return False
+    return not bool(row[0])
+
+
+def repoint_invoice_document(session, tenant_id, number):
+    """Переприцелить копию накладной на живую сделку.
+
+    FIX 2026-11-24 (прод-баг «накладная пропала из Документов»). Копия
+    накладной (is_document=True) привязана к карточке. Если эту карточку
+    убрали в корзину — накладная исчезает из «Документов», даже когда есть
+    ЖИВАЯ доля той же физической накладной на другой сделке (кейс прода:
+    накладная 0002458 — доли на «Цинконтех» (в корзине) и «Онлайн
+    Маршрутки» (живая)).
+
+    Правило переноса: документ показывается на первой ЖИВОЙ доле
+    накладной (самая ранняя из них). Если живых долей нет — документ
+    остаётся как есть: накладная целиком принадлежит сделке из корзины,
+    показывать её негде и незачем.
+
+    Возвращает документ (исходный или переприцеленный) либо None.
+    """
+    doc = find_invoice_document(session, tenant_id, number)
+    if doc is None:
+        return None
+    parts = invoice_parts(session, tenant_id, number)
+    if parts:
+        doc.amount = round(sum(float(t.amount or 0) for t in parts), 2)
+    if doc.card_id is not None and _card_is_live(session, doc.card_id):
+        return doc
+    live_parts = live_invoice_parts(session, tenant_id, number)
+    if not live_parts:
+        return doc
+    target = min(live_parts, key=lambda t: t.id)
+    doc.card_id = target.card_id
+    doc.company_name = target.company_name or doc.company_name
+    doc.store_location = target.store_location or doc.store_location
+    return doc
+
+
+def invoice_parts(session, tenant_id, number, exclude_id=None):
+    """Записи реестра (не-документы) tenant с этим номером накладной.
+
+    Части одной физической накладной, разложенные по карточкам. Сумма
+    документа = Σ частей (сумма именно накладной, а не одной карточки).
+    """
+    rows = session.query(models.Transaction).filter(
+        models.Transaction.tenant_id == tenant_id,
+        models.Transaction.is_document == False,  # noqa: E712
+    ).all()
+    result = []
+    for t in rows:
+        if exclude_id is not None and t.id == exclude_id:
+            continue
+        if _same_number(t.invoice_number, number):
             result.append(t)
     if result:
         _warn_on_date_mismatch(number, result)

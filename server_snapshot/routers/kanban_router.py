@@ -287,6 +287,29 @@ def restore_card(card_id: int, db: Session = Depends(get_db), current_user: mode
     return card
 
 
+def _repoint_invoice_documents_of_card(db, card, current_user):
+    """Перенести копии накладных сделки на живые доли тех же накладных.
+
+    FIX 2026-11-24 (прод-баг «накладная пропала из Документов»). Копия
+    накладной в «Документах» привязана к карточке; карточка из корзины в
+    реестре не видна, поэтому накладная с такой привязкой исчезает из
+    «Документов» целиком. Если у той же физической накладной есть живая
+    доля на другой сделке — копия переезжает на неё.
+    """
+    from services.invoices import repoint_invoice_document
+
+    numbers: list[str] = []
+    for doc in tenant_query(db, models.Transaction, current_user).filter(
+        models.Transaction.card_id == card.id,
+        models.Transaction.is_document == True,  # noqa: E712
+    ).all():
+        number = (doc.invoice_number or "").strip()
+        if number and number not in numbers:
+            numbers.append(number)
+    for number in numbers:
+        repoint_invoice_document(db, card.tenant_id, number)
+
+
 @router.delete("/cards/{card_id}")
 def delete_card(card_id: int, db: Session = Depends(get_db), current_user: models.User = Depends(get_current_user)):
     card = get_tenant_object(
@@ -295,6 +318,18 @@ def delete_card(card_id: int, db: Session = Depends(get_db), current_user: model
     if not card:
         raise HTTPException(status_code=404, detail="Карточка не найдена")
     card.is_deleted = True
+    # flush: сессия создана с autoflush=False, поэтому без него запросы ниже
+    # видели бы сделку ещё живой — и копия накладной осталась бы на ней.
+    db.flush()
+    # FIX 2026-11-24 (прод-баг «накладная пропала из Документов»).
+    #
+    # Копия накладной в «Документах» привязана к карточке. Убранная в корзину
+    # карточка исключается из реестра оплат, а «Документы» показывают только
+    # строки реестра — поэтому накладная, чья копия осталась на этой сделке,
+    # исчезала из «Документов» целиком. Для накладной, у которой есть ЖИВАЯ
+    # доля на другой сделке («2 сделки — 1 накладная»), копия переезжает на
+    # эту долю, и накладная остаётся видимой.
+    _repoint_invoice_documents_of_card(db, card, current_user)
     db.commit()
     # Волна D: card.deleted для архива (постоянное удаление шлёт своё событие
     # с permanent=true — подписчику важно отличать «в корзине» от «сгорело»).
@@ -413,10 +448,47 @@ def permanent_delete_card(card_id: int, force: bool = False, db: Session = Depen
     # Снимок содержимого — до того, как что-либо разрушено.
     backup_path = _snapshot_deleted_card(db, card, rows)
 
+    # FIX 2026-11-24 (прод-баг «накладная пропала из Документов»): копия
+    # накладной может быть общей — доли одной физической накладной лежат на
+    # нескольких сделках («2 сделки — 1 накладная»). Удаление сделки навсегда
+    # не должно уносить такую накладную целиком: если есть живая доля на
+    # другой сделке, копия остаётся и переезжает на неё. Иначе накладная
+    # исчезла бы из «Документов» вместе со сделкой, на которой её доля была
+    # записана.
+    from services.invoices import live_invoice_parts, repoint_invoice_document
+
+    shared_numbers: list[str] = []
+    for doc in tenant_query(db, models.Transaction, current_user).filter(
+        models.Transaction.card_id == card_id,
+        models.Transaction.is_document == True,  # noqa: E712
+    ).all():
+        number = (doc.invoice_number or "").strip()
+        if not number:
+            continue
+        others = [
+            p for p in live_invoice_parts(db, doc.tenant_id, number)
+            if p.card_id != card_id
+        ]
+        if not others:
+            continue
+        target = min(others, key=lambda p: p.id)
+        doc.card_id = target.card_id
+        doc.company_name = target.company_name or doc.company_name
+        doc.store_location = target.store_location or doc.store_location
+        if number not in shared_numbers:
+            shared_numbers.append(number)
+    if shared_numbers:
+        # Перенос должен попасть в БД ДО массового DELETE по card_id, иначе
+        # удаление снесёт и перенесённую копию.
+        db.flush()
+
     tx_ids = [t.id for t in rows]
     tenant_query(db, models.Transaction, current_user).filter(
         models.Transaction.card_id == card_id
     ).delete(synchronize_session=False)
+    # Сумма общей накладной после удаления доли — по уцелевшим долям.
+    for number in shared_numbers:
+        repoint_invoice_document(db, card.tenant_id, number)
     # FIX 2026-08-29 (FK ON) + V3 (аудит прода 19.09): карточка удалена навсегда —
     # её собственность удаляется вместе с ней, а не остаётся сиротой. Ленту
     # (activity_log) раньше зануляли: сироты без card_id были источником редких

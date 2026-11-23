@@ -16,6 +16,7 @@ from services.invoices import (
     find_invoice_document,
     find_invoice_twins,
     invoice_parts,
+    live_invoice_parts,
 )
 from services.sqlite_writer import reserve_model_rows
 from services.writeoffs import (
@@ -180,7 +181,17 @@ def _delete_transaction(session, transaction_id, actor):
                 doc.amount = round(sum(float(p.amount or 0) for p in parts), 2)
                 # Показ документа перевязывается на старейшую оставшуюся
                 # часть: название сделки и склад в строке «Документов».
-                oldest = min(parts, key=lambda p: p.id)
+                #
+                # FIX 2026-11-24 (прод-баг «накладная пропала из Документов»):
+                # берём ЖИВУЮ часть. Если перевесить документ на сделку из
+                # корзины, строка реестра этой сделки из реестра исключена, и
+                # накладная исчезает из «Документов» целиком — при том, что
+                # живая доля той же физической накладной есть.
+                live_parts = live_invoice_parts(
+                    session, tx.tenant_id, number, exclude_id=tx.id
+                )
+                visible = live_parts or parts
+                oldest = min(visible, key=lambda p: p.id)
                 doc.card_id = oldest.card_id
                 doc.company_name = oldest.company_name
                 doc.store_location = oldest.store_location or doc.store_location
@@ -587,6 +598,19 @@ def _add_invoice(session, card_id, payload, actor=None):
         ))
     if card.status in ("На списание", "Закрыто"):
         card.status = writeoff_status_for(card, ledger)
+
+    # FIX 2026-11-24 (прод-баг «накладная не видна в Документах»).
+    #
+    # Накладная, добавленная в сделку вручную, — тоже выписанная накладная:
+    # у неё есть номер и дата. Но копии в «Документах» у неё не было
+    # (копию создаёт только выписка), поэтому в «Документах» она не
+    # показывалась вовсе — вкладку нельзя было открыть для отметки
+    # «ТН у нас». Копия создаётся тем же помощником, что и при выписке:
+    # одна копия на НОМЕР накладной, общая для всех её долей.
+    from routers.payments_router import _issue_document
+
+    _issue_document(session, new_tx)
+
     session.commit()
     session.refresh(new_tx)
     return tx_dict(new_tx)
