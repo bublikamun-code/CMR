@@ -1082,21 +1082,51 @@
         const cardById = {};
         (cards || []).forEach(function (c) { cardById[c.id] = c; });
         const docsByCard = {};
+        // FIX 2026-11-24 (прод-баг «накладная пропала из Документов»).
+        //
+        // Копия накладной привязана к карточке, а накладная — физический
+        // документ, доли которого лежат на НЕСКОЛЬКИХ сделках («2 сделки —
+        // 1 накладная»). Привязка только по card_id теряла такую накладную:
+        // копия висела на сделке, убранной в корзину (её строка исключена из
+        // реестра), и накладная исчезала из «Документов» целиком.
+        //
+        // Поэтому документ ищем и по НОМЕРУ накладной — так же, как это
+        // делает сервер (services/invoices.py: find_invoice_document).
+        const docsByNumber = {};
+        function normInvoiceNumber(v) { return String(v || '').replace(/\D/g, ''); }
         (documents || []).forEach(function (d) {
-            if (d.card_id == null) return;
-            (docsByCard[d.card_id] = docsByCard[d.card_id] || []).push(d);
+            if (d.card_id != null) {
+                (docsByCard[d.card_id] = docsByCard[d.card_id] || []).push(d);
+            }
+            const num = normInvoiceNumber(d.invoice_number);
+            if (num) (docsByNumber[num] = docsByNumber[num] || []).push(d);
         });
+        function docsByDate(a, b) {
+            return new Date(b.invoice_date || b.date || 0) - new Date(a.invoice_date || a.date || 0);
+        }
         const outgoing = (transactions || []).filter(function (t) { return !t.is_document; }).map(function (t) {
             const card = t.card_id != null ? cardById[String(t.card_id)] : null;
-            const docs = (docsByCard[t.card_id] || []).slice().sort(function (a, b) {
-                return new Date(b.invoice_date || b.date || 0) - new Date(a.invoice_date || a.date || 0);
-            });
-            const latest = docs[0] || null;
+            const docs = (docsByCard[t.card_id] || []).slice().sort(docsByDate);
+            let latest = docs[0] || null;
+            if (!latest) {
+                // Копии на этой сделке нет — ищем ту же накладную по номеру.
+                const sameNumber = (docsByNumber[normInvoiceNumber(t.invoice_number)] || []).slice().sort(docsByDate);
+                latest = sameNumber[0] || null;
+            }
             // См. комментарий в buildKbData: у сгруппированной строки amount —
             // вся сумма сделки; честная сумма выписки — invoiced_amount.
             const issued = (t.invoiced_amount !== undefined && t.invoiced_amount !== null)
                 ? kopecks(t.invoiced_amount)
                 : docs.reduce(function (a, d) { return a + kopecks(d.amount); }, 0);
+            // ТН строки реестра, когда копии накладной в «Документах» нет
+            // (накладная выписана до появления копий). Без этого номер
+            // накладной из реестра не попадал в «Документы» вообще, и
+            // старую выписанную накладную нельзя было отметить как
+            // «ТН у нас».
+            const tnNumber = (latest && latest.invoice_number) || t.invoice_number || '';
+            const tnDate = latest
+                ? isoToRu(latest.invoice_date || latest.date)
+                : isoToRu(t.invoice_date || t.date);
             return {
                 id: 't' + t.id,
                 txId: t.id,
@@ -1109,7 +1139,7 @@
                 paid: card ? Math.min(card.amount, card.paidAmount) : Math.min(kopecks(t.amount), kopecks(t.paid_amount || 0)),
                 store: t.store_location || (card ? window.KBData.storeName(card.store) : ''),
                 estimate: '',
-                tn: latest ? { number: latest.invoice_number || '', date: isoToRu(latest.invoice_date || latest.date), bill: '' } : null,
+                tn: tnNumber ? { number: tnNumber, date: tnDate, bill: '' } : null,
                 calculated: Boolean(t.is_calculated),
                 posted: Boolean(t.is_written_off),
                 partIds: (Array.isArray(t.part_ids) && t.part_ids.length) ? t.part_ids : [t.id],

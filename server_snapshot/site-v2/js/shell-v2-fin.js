@@ -137,14 +137,20 @@
     // дублями, то есть счётчик «Видимых документов» оказывался завышен вдвое.
     // Дубли бывают и внутри самого реестра: у сделки с двумя не-документными
     // записями обе строки ссылаются на одну и ту же последнюю ТН.
-    const registryDocTxIds = new Set();
+    //
+    // FIX 2026-11-24: ключом строки теперь НОМЕР накладной (цифры), а не id
+    // копии-документа. Накладная — физический документ, доли которого лежат
+    // на нескольких сделках, а копия может отсутствовать (накладная выписана
+    // до появления копий) или висеть на сделке из корзины. По id копии такие
+    // накладные показывались двумя строками или не показывались вовсе.
+    const registryDocKeys = new Set();
     const issued = outgoing.filter((r) => {
-        if (!r.tn) return false;
+        const key = issuedDocKey(r);
         // Строки без ссылки на документ (демо-каркас прототипа) сопоставить
         // не с чем — они проходят как есть.
-        if (r.docTxId === null || r.docTxId === undefined) return true;
-        if (registryDocTxIds.has(r.docTxId)) return false;
-        registryDocTxIds.add(r.docTxId);
+        if (key === null) return true;
+        if (registryDocKeys.has(key)) return false;
+        registryDocKeys.add(key);
         return true;
     });
     // Месяцы выписки ТН для фильтра документов собирает syncDocMonths() —
@@ -602,14 +608,35 @@
     let lastKanbanDocumentsSignature = null;
     let lastGroupsSignature = null;
     let registryIds = new Set(outgoing.map((r) => r.id));
+    // Копии накладных, уже показанные строкой реестра, и номера этих
+    // накладных: по ним строки с доски не добавляют вторую строку той же
+    // накладной (FIX 2026-11-24 — накладная опознаётся по номеру).
+    const registryDocTxIds = new Set();
+    const registryDocNumbers = new Set();
 
+    // Ключ строки «Документов» — сама накладная: по номеру (цифры), а если
+    // номера нет — по id копии-документа.
+    //
+    // FIX 2026-11-24: накладная — физический документ, доли которого лежат на
+    // нескольких сделках, а копия может отсутствовать (накладная выписана до
+    // появления копий) или висеть на сделке из корзины. Ключ по id копии в
+    // этих случаях давал либо две строки на одну накладную, либо ни одной.
+    function issuedDocKey(r) {
+        if (!r || !r.tn) return null;
+        const num = String(r.tn.number || '').replace(/\D/g, '');
+        if (num) return 'n' + num;
+        if (r.docTxId !== null && r.docTxId !== undefined) return 't' + r.docTxId;
+        return null;
+    }
     function currentIssuedRows() {
         const seen = new Set();
         return outgoing.filter((r) => {
-            if (!r.tn) return false;
-            if (r.docTxId === null || r.docTxId === undefined) return true;
-            if (seen.has(r.docTxId)) return false;
-            seen.add(r.docTxId);
+            const key = issuedDocKey(r);
+            // Строки без номера и без документа (демо-каркас прототипа)
+            // сопоставить не с чем — они проходят как есть.
+            if (key === null) return true;
+            if (seen.has(key)) return false;
+            seen.add(key);
             return true;
         });
     }
@@ -820,13 +847,17 @@
         lastOutgoingSourceSignature = signature;
         const issued = currentIssuedRows();
         registryDocTxIds.clear();
+        registryDocNumbers.clear();
         const nextRegistryIds = new Set();
         outgoing.forEach((r) => { byId.set(r.id, r); nextRegistryIds.add(String(r.id)); });
         issued.forEach((r) => { byId.set(r.id, r); nextRegistryIds.add(String(r.id)); });
         registryIds.forEach((id) => { if (!nextRegistryIds.has(id)) byId.delete(id); });
         registryIds = nextRegistryIds;
-        registryDocTxIds.forEach((id) => { if (!issued.some((r) => String(r.docTxId) === String(id))) registryDocTxIds.delete(id); });
-        issued.forEach((r) => { if (r.docTxId !== null && r.docTxId !== undefined) registryDocTxIds.add(r.docTxId); });
+        issued.forEach((r) => {
+            if (r.docTxId !== null && r.docTxId !== undefined) registryDocTxIds.add(r.docTxId);
+            const num = String((r.tn && r.tn.number) || '').replace(/\D/g, '');
+            if (num) registryDocNumbers.add(num);
+        });
         const payments = $('#fin-payment-rows');
         const paymentFragment = document.createDocumentFragment();
         outgoing.forEach((r) => {
@@ -897,7 +928,13 @@
     function reconcileKanbanDocuments(detail) {
         const records = [];
         const listedDocs = new Set(registryDocTxIds);
+        const listedNumbers = new Set(registryDocNumbers);
         (detail || []).forEach((card) => (card.docs || []).forEach((doc, index) => {
+            // Накладная, уже показанная строкой реестра, второй раз не
+            // добавляется (FIX 2026-11-24): опознаём её по номеру, а не по
+            // id копии — копия может лежать на другой сделке.
+            const docNum = String(doc.number || '').replace(/\D/g, '');
+            if (docNum && listedNumbers.has(docNum)) return;
             if (doc.txId !== null && doc.txId !== undefined) {
                 if (listedDocs.has(doc.txId)) return;
                 listedDocs.add(doc.txId);
@@ -1128,7 +1165,12 @@
     $('#fin-document-export').addEventListener('click', () => {
         const byDoc = new Map();
         lastVisibleDocs.forEach((r) => {
-            const key = (r.docTxId === null || r.docTxId === undefined) ? 'id' + r.id : 'tx' + r.docTxId;
+            // Ключ выгрузки — сама накладная: по номеру (цифры), иначе по id
+            // копии-документа (FIX 2026-11-24).
+            const num = String((r.tn && r.tn.number) || '').replace(/\D/g, '');
+            const key = num
+                ? 'n' + num
+                : (r.docTxId === null || r.docTxId === undefined ? 'id' + r.id : 'tx' + r.docTxId);
             const held = byDoc.get(key);
             if (!held || (!held.txId && r.txId)) byDoc.set(key, r);
         });
