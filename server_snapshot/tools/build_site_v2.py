@@ -45,8 +45,8 @@ V2_EXTRA_CSS = r"""/* site-v2: вход и статус источника (не
 .login-remember input { accent-color: var(--accent); }
 .login-error { color: var(--danger); font-size: var(--font-ui); font-weight: 600; min-height: 1em; }
 /* Фидбек 18.09: системное синее выделение текста — спокойный акцент */
-::selection { background: rgba(99, 102, 241, .18); }
-[data-theme="dark"] ::selection { background: rgba(129, 140, 248, .32); }
+::selection { background: rgba(198, 92, 59, .18); }
+[data-theme="dark"] ::selection { background: rgba(217, 107, 69, .32); }
 [hidden] { display: none !important; }
 """
 
