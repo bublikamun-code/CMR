@@ -30,31 +30,95 @@
     unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
 /* ============================================================
-   ТОКЕНЫ v2 — визуальный канон: тёплый нейтральный фон, белые
-   поверхности, ОДИН акцент (индиго бренда), семантика только
-   для данных. Превью-файл, в прод не деплоится.
+   IBM Plex Mono — второй шрифт (CRM Call, решение владельца 24.11):
+   суммы, счётчики и прочие числа моноширинные, чтобы разрядность
+   не «гуляла» при обновлении доски. Файлы локальные, нарезаны по
+   наборам (unicode-range) — лишнее не качается, и страница не
+   зависит от fonts.googleapis.com.
+   ============================================================ */
+@font-face {
+    font-family: 'IBM Plex Mono'; font-style: normal; font-weight: 400;
+    font-display: swap;
+    src: url(../fonts/IBMPlexMono-400-cyrillic-ext.woff2) format('woff2');
+    unicode-range: U+0460-052F, U+1C80-1C8A, U+20B4, U+2DE0-2DFF, U+A640-A69F, U+FE2E-FE2F;
+}
+@font-face {
+    font-family: 'IBM Plex Mono'; font-style: normal; font-weight: 400;
+    font-display: swap;
+    src: url(../fonts/IBMPlexMono-400-cyrillic.woff2) format('woff2');
+    unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+@font-face {
+    font-family: 'IBM Plex Mono'; font-style: normal; font-weight: 400;
+    font-display: swap;
+    src: url(../fonts/IBMPlexMono-400-latin-ext.woff2) format('woff2');
+    unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+    font-family: 'IBM Plex Mono'; font-style: normal; font-weight: 400;
+    font-display: swap;
+    src: url(../fonts/IBMPlexMono-400-latin.woff2) format('woff2');
+    unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+    font-family: 'IBM Plex Mono'; font-style: normal; font-weight: 600;
+    font-display: swap;
+    src: url(../fonts/IBMPlexMono-600-cyrillic-ext.woff2) format('woff2');
+    unicode-range: U+0460-052F, U+1C80-1C8A, U+20B4, U+2DE0-2DFF, U+A640-A69F, U+FE2E-FE2F;
+}
+@font-face {
+    font-family: 'IBM Plex Mono'; font-style: normal; font-weight: 600;
+    font-display: swap;
+    src: url(../fonts/IBMPlexMono-600-cyrillic.woff2) format('woff2');
+    unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+@font-face {
+    font-family: 'IBM Plex Mono'; font-style: normal; font-weight: 600;
+    font-display: swap;
+    src: url(../fonts/IBMPlexMono-600-latin-ext.woff2) format('woff2');
+    unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+    font-family: 'IBM Plex Mono'; font-style: normal; font-weight: 600;
+    font-display: swap;
+    src: url(../fonts/IBMPlexMono-600-latin.woff2) format('woff2');
+    unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+/* ============================================================
+   ТОКЕНЫ v2 — визуальный канон: бумажный фон (CRM Call),
+   молочные поверхности, ОДИН акцент (терракота CRM Call),
+   семантика только для данных. Превью-файл, в прод не деплоится.
    ============================================================ */
 :root {
-    --bg: #eae8e3;
-    --surface: #ffffff;
-    --surface-2: #f5f4f1;
-    --surface-3: #efede9;
-    --text: #171a17;
-    --muted: #656b65;
-    --faint: #9aa09a;
-    --border: #e4e2dc;
-    --border-strong: #d5d2ca;
+    /* Палитра — CRM Call (терракота на бумаге), решение владельца 24.11:
+       полу-рескин. Меняются ЦВЕТ и ШРИФТЫ, форма интерфейса остаётся нашей:
+       скругления (--r-*) и мягкие тени (--sh-*) прежние.
+       Источник значений — site/css/tokens.css проекта CRM Call
+       (--bg #f5f2eb, --surface #fffdf8, --ink #1b2a24, --accent #c65c3b). */
+    --bg: #f5f2eb;
+    --surface: #fffdf8;
+    --surface-2: #edf3eb;   /* тинт-зелёный CRM Call */
+    --surface-3: #e6e9df;   /* тинт-шалфейный CRM Call */
+    --text: #1b2a24;
+    --muted: #5b6a61;
+    --faint: #8b968f;
+    --border: #c8d0c7;
+    --border-strong: #aab5a8;
     /* Стрелки прокрутки рельса: в тёмной теме границы темнее, и тень-стрелка
        на тёмном фоне читается, а на светлом — нет (U-15). */
-    --rail-arrow: #d5d2ca;
-    --accent: #4f46e5;
-    --accent-ink: #ffffff;
-    --accent-soft: #eceafd;
-    --ok: #1a6634;      --ok-soft: #e6f4ea;
+    --rail-arrow: #aab5a8;
+    /* Терракота CRM Call (#c65c3b) углублена на полтона: белый текст на
+       акценте давал 4.14:1 — ниже порога WCAG AA для обычного текста.
+       Теперь 5.35:1 на кнопке и 4.87:1 как цвет текста на бумаге;
+       оттенок остаётся тем же, терракотовым. */
+    --accent: #b04a2a;
+    --accent-ink: #fffdf8;
+    --accent-soft: #f8ebe3;  /* тинт-персиковый CRM Call, светлее ради контраста бейджа */
+    --ok: #2f6b46;      --ok-soft: #e6f0e6;
     --warn: #8a5a14;    --warn-soft: #fbf0dc;
-    --danger: #b13d44;  --danger-soft: #fbe9ea;
-    --dark-card: #1e211e;
-    --dark-card-text: #f2f3f1;
+    --danger: #a83a24;  --danger-soft: #f8e4de;
+    --dark-card: #1b2a24;
+    --dark-card-text: #f5f2eb;
 
     /* Типографика: 3 шкалы (display / body / ui) */
     --font-display: 26px;
@@ -63,13 +127,16 @@
     --font-body: 13px;
     --font-ui: 12px;
     --font-micro: 11px;
+    /* Второй шрифт — IBM Plex Mono (CRM Call): цифры и суммы моноширинные,
+       как там. Локальный файл, unicode-range по наборам. */
+    --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
 
     /* 4px-сетка */
     --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 20px; --s6: 24px; --s8: 32px;
 
     --r-xl: 20px; --r-lg: 14px; --r-md: 10px; --r-sm: 8px; --r-pill: 999px;
-    --sh-1: 0 1px 2px rgba(23, 26, 23, .05);
-    --sh-2: 0 10px 28px -16px rgba(23, 26, 23, .28);
+    --sh-1: 0 1px 2px rgba(27, 42, 36, .05);
+    --sh-2: 0 10px 28px -16px rgba(27, 42, 36, .28);
     --ease: cubic-bezier(.23, 1, .32, 1);
     /* Движение: длительности анимаций (существующие тайминги не менять — UI_AUDIT_PLAN) */
     --dur-fast: 140ms;   /* ховеры, тост, поповер */
@@ -77,24 +144,28 @@
     --dur-exit: 120ms;   /* выход дровера */
 }
 html[data-theme="dark"] {
-    --bg: #17191b;
-    --surface: #1f2224;
-    --surface-2: #191c1e;
-    --surface-3: #24272a;
-    --text: #e8eae7;
-    --muted: #8e948e;
-    --faint: #6f7570;
-    --border: #2c2f31;
-    --border-strong: #3a3e40;
+    /* Тёмная тема — те же токены CRM Call (site/css/tokens.css:65-80). */
+    --bg: #131a16;
+    --surface: #1b241f;
+    --surface-2: #202b24;
+    --surface-3: #202b26;
+    --text: #e7ece8;
+    --muted: #9daea3;
+    --faint: #7c8a80;
+    --border: #33413a;
+    --border-strong: #44544b;
     --rail-arrow: #555c57;
-    --accent: #8e8af5;
-    --accent-ink: #14161a;
-    --accent-soft: #262447;
-    --ok: #6fc38c;      --ok-soft: #1d2b22;
+    /* Тёмная тема: акцент светлее (CRM Call #d96b45 → #e07a55), а чернила
+       на нём — тёмные, а не белые: белый на терракоте давал 3.36:1.
+       Теперь 5.97:1 на кнопке и 4.75:1 для бейджа на тинте. */
+    --accent: #e07a55;
+    --accent-ink: #131a16;
+    --accent-soft: #38281f;
+    --ok: #7fc79b;      --ok-soft: #1d2b22;
     --warn: #e0b169;    --warn-soft: #2c2718;
     --danger: #e58b90;  --danger-soft: #2e2022;
-    --dark-card: #f2f3f1;
-    --dark-card-text: #171a17;
+    --dark-card: #f5f2eb;
+    --dark-card-text: #131a16;
     --sh-1: 0 1px 2px rgba(0, 0, 0, .3);
     --sh-2: 0 12px 32px -18px rgba(0, 0, 0, .7);
 }
@@ -106,7 +177,9 @@ body {
     font-size: var(--font-body); line-height: 1.45;
     -webkit-font-smoothing: antialiased;
 }
-.num { font-variant-numeric: tabular-nums; }
+/* Числа — моноширинные (CRM Call): суммы и счётчики не «гуляют» по
+   разрядности при обновлении доски. Второй шрифт — IBM Plex Mono. */
+.num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
 button { font: inherit; color: inherit; cursor: pointer; border: none; background: none; }
 
 /* Смена темы без кроссфейда: .theme-switching вешается на <html> на 2 кадра */
@@ -269,7 +342,11 @@ html[data-theme="dark"] .chip-icon { background: var(--surface-3); color: var(--
     font-size: var(--font-ui); font-weight: 700; white-space: nowrap;
 }
 .btn-primary { background: var(--accent); color: var(--accent-ink); }
-.btn-primary:hover { filter: brightness(1.08); }
+/* Микродвижение как в CRM Call: кнопка приподнимается на ховере, а не
+   только меняет яркость. Тайминги прежние (140ms, --ease) — по конвенции
+   «Движение» существующие тайминги не меняем. */
+.btn-primary:hover { filter: brightness(1.08); transform: translateY(-1px); box-shadow: var(--sh-2); }
+.btn-primary:active { transform: translateY(0); }
 .btn-ghost { border: 1px solid var(--border-strong); color: var(--text); }
 .btn-ghost:hover { background: var(--surface-2); }
 .btn-sm { height: 32px; padding: 0 12px; font-size: var(--font-micro); }
@@ -755,6 +832,6 @@ svg.i-sm { width: 14px; height: 14px; flex: 0 0 auto; }
 .login-remember input { accent-color: var(--accent); }
 .login-error { color: var(--danger); font-size: var(--font-ui); font-weight: 600; min-height: 1em; }
 /* Фидбек 18.09: системное синее выделение текста — спокойный акцент */
-::selection { background: rgba(99, 102, 241, .18); }
-[data-theme="dark"] ::selection { background: rgba(129, 140, 248, .32); }
+::selection { background: rgba(198, 92, 59, .18); }
+[data-theme="dark"] ::selection { background: rgba(217, 107, 69, .32); }
 [hidden] { display: none !important; }

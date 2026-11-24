@@ -26,8 +26,8 @@ body:has(#view-board.active) .content { flex: 1; min-height: 0; padding-bottom: 
 .kb-drag-source { display: none; }
 .kb-dragging .kb-card { cursor: grabbing; }
 .kb-card { cursor: grab; }
-#view-board { --muted: #626962; --faint: #626962; }
-html[data-theme="dark"] #view-board { --muted: #a4aaa5; --faint: #a4aaa5; }
+#view-board { --muted: #5b6a61; --faint: #8b968f; }
+html[data-theme="dark"] #view-board { --muted: #9daea3; --faint: #7c8a80; }
 .kb-board[hidden], .kb-queue[hidden] { display: none; }
 .kb-tools { display: flex; align-items: center; gap: 8px; margin-left: auto; flex-wrap: wrap; min-width: 0; }
 /* overflow-x: auto обязателен: на узком экране переключатель режимов шире

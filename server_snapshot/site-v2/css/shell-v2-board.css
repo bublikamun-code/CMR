@@ -188,7 +188,10 @@
     contain-intrinsic-size: 131px;
     contain-intrinsic-size: auto 131px;
 }
-.kb-card:hover { border-color: var(--border-strong); box-shadow: var(--sh-2); }
+/* Плитка приподнимается на ховере (CRM Call: карточка поднимается на −1px) —
+   мягкая тень остаётся нашей, скругления прежние. */
+.kb-card { transition: border-color 140ms var(--ease), box-shadow 140ms var(--ease), transform 140ms var(--ease); }
+.kb-card:hover { border-color: var(--border-strong); box-shadow: var(--sh-2); transform: translateY(-1px); }
 .kb-card-title { font-size: var(--font-body); font-weight: 700; line-height:1.35; overflow-wrap: anywhere; padding-right: 26px; }
 .kb-card-meta { display: flex; flex-wrap: wrap; gap: 4px var(--s2); margin-top: 3px; font-size: var(--font-micro); color: var(--muted); }
 .kb-card-meta .num { white-space: nowrap; }
@@ -347,7 +350,7 @@
     padding: var(--s5); max-width: 560px; width: min(92vw, 560px);
     box-shadow: var(--sh-2); position: relative;
 }
-.kb-dialog::backdrop { background: rgba(23, 26, 23, .45); }
+.kb-dialog::backdrop { background: rgba(27, 42, 36, .45); }
 html[data-theme="dark"] .kb-dialog::backdrop { background: rgba(0, 0, 0, .6); }
 .kb-dialog h2 { font-size: var(--font-h1); letter-spacing: -.3px; }
 .kb-form { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s3); margin-top: var(--s4); }
