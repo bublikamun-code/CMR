@@ -639,41 +639,57 @@ def test_create_without_supplier_id_leaves_name_as_sent(client, manager, db):
     assert response.json()["supplier_id"] is None
 
 
-def test_create_with_unknown_supplier_id_fails_with_500(raw_client, manager, db):
-    """ДЕФЕКТ: несуществующий supplier_id в create даёт 500 (FK), а не 400/422.
+def test_create_with_unknown_supplier_id_is_404(raw_client, manager, db):
+    """Несуществующий supplier_id в create — 404, а не 500 (FK).
 
-    Схема принимает любое целое, справочник не проверяется, INSERT отбивает
-    внешний ключ. Клиенту (форма выбора поставщика) это неотличимо от падения
-    сервера. Зафиксировано как есть; после починки тест надо обновить.
+    Раньше схема принимала любое целое, справочник не проверялся, INSERT отбивал
+    внешний ключ — клиенту (форма выбора поставщика) это неотличимо от падения
+    сервера. Теперь поставщик проверяется по tenant'у, и ответ понятный.
     """
     _user, headers = manager
     response = raw_client.post("/nakladnye", headers=headers, json={
         "doc_series": "TTN", "doc_number": "SUP-AUTO-5", "supplier_id": 987654321,
     })
-    assert response.status_code == 500, (
-        f"ожидался зафиксированный дефект (500 на чужом supplier_id), "
+    assert response.status_code == 404, (
+        f"ожидался 404 «Поставщик не найден», "
         f"получено {response.status_code}: {response.text[:200]}"
     )
+    assert response.json()["detail"] == "Поставщик не найден"
     db.expire_all()
     assert db.query(models.Nakladnaya).count() == 0, "запись всё же создалась"
 
 
-def test_create_does_not_take_supplier_name_from_other_tenant(
-        client, two_tenant_users, db):
-    """Чужой поставщик не подставляется — lookup tenant-scoped.
-
-    Заодно зафиксирован побочный дефект nak_dict: связь supplier отдаётся
-    без tenant-фильтра, поэтому в ответе видно ИМЯ поставщика чужой компании.
-    Имя строки в supplier_name при этом остаётся пустым.
-    """
+def test_create_with_foreign_supplier_is_404(client, two_tenant_users, db):
+    """Поставщик чужого tenant отклоняется — накладной не появляется."""
     foreign = _supplier(db, "ООО «Чужой»",
                         tenant_id=two_tenant_users["second_tenant_id"])
 
     response = client.post("/nakladnye", headers=two_tenant_users["first_headers"],
                            json={"doc_series": "TTN", "doc_number": "SUP-AUTO-6",
                                  "supplier_id": foreign.id})
+    assert response.status_code == 404, response.text
+    assert response.json()["detail"] == "Поставщик не найден"
+    db.expire_all()
+    assert db.query(models.Nakladnaya).count() == 0
+
+
+def test_nak_dict_leaks_foreign_supplier_of_legacy_row(client, two_tenant_users, db):
+    """Зафиксированный дефект nak_dict: связь supplier отдаётся без tenant-фильтра.
+
+    Через API такую накладную больше не создать (гейт поставщика отклоняет
+    чужого), но строки, написанные до починки, в базе остаются — и в ответе
+    видно ИМЯ поставщика чужой компании. Имя строки supplier_name при этом
+    остаётся пустым.
+    """
+    foreign = _supplier(db, "ООО «Чужой»",
+                        tenant_id=two_tenant_users["second_tenant_id"])
+    nak = _nak(db, supplier_id=foreign.id, supplier_name="")
+
+    response = client.get("/nakladnye", headers=two_tenant_users["first_headers"])
     assert response.status_code == 200, response.text
-    body = response.json()
+    items = response.json()
+    items = items["items"] if isinstance(items, dict) else items
+    body = next(i for i in items if i["id"] == nak.id)
     assert body["supplier_name"] == "", "имя чужого поставщика подставлено"
     assert body["supplier"] == {"id": foreign.id, "name": "ООО «Чужой»"}, (
         "ожидался зафиксированный дефект nak_dict: объект supplier "
@@ -731,24 +747,24 @@ def test_patch_with_null_supplier_id_keeps_name(client, manager, db):
     assert body["supplier"] is None
 
 
-def test_patch_with_unknown_supplier_id_reports_duplicate_409(raw_client, manager, db):
-    """ДЕФЕКТ: нарушение FK в PATCH отдаётся как 409 «уже принята».
+def test_patch_with_unknown_supplier_id_is_404(raw_client, manager, db):
+    """Чужой supplier_id в PATCH — 404, а не 409 «уже принята».
 
-    commit_with_doc_key_guard после rollback ищет документ по ключу и находит
-    саму накладную, которую правили, — поэтому клиенту показывают ложный дубль
-    с её же id. Зафиксировано как есть; после починки тест надо обновить.
+    Раньше нарушение FK доходило до commit_with_doc_key_guard, который после
+    rollback искал документ по ключу и находил саму накладную, которую правили,
+    — клиенту показывали ложный дубль с её же id. Теперь поставщик
+    проверяется до правки, и накладная остаётся нетронутой.
     """
     _user, headers = manager
     nak = _nak(db, doc_series="TTN", doc_number="4881099", supplier_name="ООО «Ромашка»")
 
     response = raw_client.patch(f"/nakladnye/{nak.id}", headers=headers,
                                 json={"supplier_id": 987654321})
-    assert response.status_code == 409, (
-        f"ожидался зафиксированный дефект (409 на чужом supplier_id), "
+    assert response.status_code == 404, (
+        f"ожидался 404 «Поставщик не найден», "
         f"получено {response.status_code}: {response.text[:200]}"
     )
-    detail = response.json()["detail"]
-    assert detail["existing_id"] == nak.id, "сообщение указывает на чужую запись"
+    assert response.json()["detail"] == "Поставщик не найден"
 
     db.expire_all()
     stored = db.query(models.Nakladnaya).filter(

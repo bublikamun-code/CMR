@@ -517,9 +517,26 @@ def permanent_delete_card(card_id: int, force: bool = False, db: Session = Depen
             models.RecordVersion.table_name == "transactions",
             models.RecordVersion.record_id.in_(tx_ids),
         ).delete(synchronize_session=False)
+    # FIX (аудит импорта почты, 2026-11-24): строки ленты импорта (с
+    # email_message_id) удалять нельзя — в них хранится ключ дедупликации
+    # импорта (Message-ID). Раньше permanent-delete сносил всю ленту карточки
+    # вместе с ними, и после удаления сделки тот же Message-ID снова считался
+    # «не импортированным»: следующий прогон синка создавал вторую сделку из
+    # того же письма, уже без защиты от дубля.
+    #
+    # Теперь обычные строки ленты удаляются как раньше, а строки импорта
+    # остаются: привязка к сделке обнуляется (card_id → NULL, как и делает
+    # FK ON DELETE SET NULL), а сам Message-ID остаётся в базе и продолжает
+    # защищать от повторного импорта — уникальный частичный индекс
+    # ux_activity_log_email_message_id на пару (tenant_id, email_message_id).
     tenant_query(db, models.ActivityLog, current_user).filter(
-        models.ActivityLog.card_id == card_id
+        models.ActivityLog.card_id == card_id,
+        models.ActivityLog.email_message_id.is_(None),
     ).delete(synchronize_session=False)
+    tenant_query(db, models.ActivityLog, current_user).filter(
+        models.ActivityLog.card_id == card_id,
+        models.ActivityLog.email_message_id.isnot(None),
+    ).update({"card_id": None}, synchronize_session=False)
     tenant_query(db, models.Task, current_user).filter(
         models.Task.card_id == card_id
     ).update({"card_id": None}, synchronize_session=False)

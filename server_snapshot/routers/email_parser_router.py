@@ -31,6 +31,7 @@ from email_credentials import (
 )
 import models
 import models_tenant
+import schemas
 from secure_files import atomic_write_private
 from tenant_policy import configured_legacy_tenant_id, get_tenant_object, tenant_query
 # Белый список расширений, таблица magic-bytes и лимит размера берём из
@@ -316,6 +317,23 @@ def update_settings(data: EmailSettingsSchema, current_user: models.User = Depen
         raise HTTPException(status_code=400, detail="IMAP-сервер не указан")
     if not data.email.strip():
         raise HTTPException(status_code=400, detail="Электронная почта не указана")
+    # Статус, в который попадают импортированные письма, берётся из того же
+    # списка schemas.CARD_STATUSES, что и доска канабана. Раньше в настройки
+    # можно было положить любую строку: карточка со статусом вне списка не
+    # попадает ни на одну доску и пропадает из обзора — сделка есть, а её
+    # не видно.
+    #
+    # Проверка здесь, а не в pydantic-валидаторе EmailSettingsSchema: валидатор
+    # схемы отдаёт 422, а неверный статус — это ошибка данных запроса, и
+    # контракт ручки должен оставаться 400 с перечислением допустимых статусов.
+    if data.target_status not in schemas.CARD_STATUSES:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"Недопустимый статус сделки: «{data.target_status}». "
+                f"Допустимые статусы: {', '.join(schemas.CARD_STATUSES)}."
+            ),
+        )
     # "********" — не секрет, а маска: UI присылает её вместо пароля, который
     # не меняли, чтобы не передавать настоящий пароль туда-обратно.
     new_password_provided = data.password and data.password != "********"  # noqa: S105
@@ -738,6 +756,13 @@ def _import_email_message(
     # (renderRelatedCards) — дублировать их в заметке не нужно.
     desc = ""
 
+    # Статус карточки берётся из списка schemas.CARD_STATUSES (см. проверку
+    # в _sync_tenant_emails): защита от вызова функции в обход неё. Здесь
+    # исключение поднимается наружу — вызывающий цикл откатит сессию и
+    # посчитает письмо неудачным.
+    if target_status not in schemas.CARD_STATUSES:
+        raise ValueError(f"Недопустимый статус сделки: «{target_status}»")
+
     new_card = models.Card(
         title=title_str,
         description=desc,
@@ -858,6 +883,21 @@ def _sync_tenant_emails(tenant_id: int | None, settings: dict, db: Session):
     email_addr = settings.get("email")
     imap_server = settings.get("imap_server")
     target_status = settings.get("target_status", "Новый запрос")
+    # Защита импорта от испорченных настроек: статус вне списка
+    # schemas.CARD_STATUSES (файл настроек правили руками или он сохранён
+    # до появления проверки в POST /settings) создал бы карточку, которой
+    # нет ни на одной доске канабана. Лучше явная ошибка и ноль
+    # импортированных писем, чем пачка сделок, потерянных в обзоре.
+    if target_status not in schemas.CARD_STATUSES:
+        return {
+            "tenant_id": resolved_tenant_id,
+            "success": False,
+            "error": (
+                f"Недопустимый статус импортируемых писем: «{target_status}». "
+                f"Допустимые статусы: {', '.join(schemas.CARD_STATUSES)}."
+            ),
+            "count": 0,
+        }
 
     imported_cards = []
     mail = None

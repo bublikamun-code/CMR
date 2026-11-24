@@ -13,6 +13,7 @@ v2-контракт (план V2-FIX-PLAN-2026-09-19):
   issued_total    — сумма непустых документов сделки.
 """
 
+from constants import MONEY_EPSILON
 from services.writeoffs import money_is_zero
 
 
@@ -85,7 +86,14 @@ def derive_payment_status(total, paid, payment_due_date) -> str:
     paid = round(float(paid or 0), 2)
     if total <= 0 or money_is_zero(total):
         return "Не оплачен"
-    if paid >= total - 0.005:
+    # FIX (2026-11-24): хардкод 0.005 → MONEY_EPSILON из constants.py.
+    # Допуск применяется к ДОЛГУ (разнице), а не к сумме сделки: «Оплачен» —
+    # это долг меньше копейки, то есть после округления до копеек ровно ноль.
+    # Именно поэтому сравнение идёт как round(total - paid, 2) < MONEY_EPSILON,
+    # а не paid >= total - MONEY_EPSILON: во втором случае долг ровно в одну
+    # копейку (999.99 из 1000) считался бы оплаченным, а копейка — это деньги
+    # (см. money_is_zero и services/writeoffs.py).
+    if round(total - paid, 2) < MONEY_EPSILON:
         return "Оплачен"
     if payment_due_date is not None:
         return "Отсрочка"

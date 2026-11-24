@@ -241,6 +241,23 @@ def update_user(user_id: int, data: schemas.UserUpdate, db: Session = Depends(ge
     # UI FIX 2026-08-26: тенант-проверка убрана (компания одна)
     if data.role and current_user.role != "superadmin" and data.role in ("admin", "superadmin"):
         raise HTTPException(status_code=403, detail="Только суперадмин может назначать роли admin/superadmin")
+    # FIX (аудит прав доступа, 2026-11-24): роль коллеги-админа нельзя
+    # понизить, если ты не владелец. Раньше гейт смотрел только на ПОВЫШЕНИЕ
+    # до admin/superadmin, поэтому admin мог PATCH'ем снять с другого админа
+    # полномочия (admin → manager) — отзыв доступа одним чужим запросом, без
+    # ведома владельца. Зеркало гейта выше: назначить admin/superadmin тоже
+    # может только суперадмин.
+    #
+    # Понизить СЕБЯ можно: это добровольный отказ от своих прав, а не отзыв
+    # чужих (ср. с гейтом «Нельзя отключить самого себя» ниже).
+    if (data.role and data.role != old_role
+            and current_user.role != "superadmin"
+            and old_role in ("admin", "superadmin")
+            and target.id != current_user.id):
+        raise HTTPException(
+            status_code=403,
+            detail="Понизить роль другого администратора может только владелец",
+        )
     # Пункт 15 плана v2: отключение вместо удаления. Зеркало DELETE — себя
     # отключить нельзя, иначе админ лишает себя доступа одним неверным
     # переключателем, и в CRM некому будет включить его обратно.

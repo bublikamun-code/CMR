@@ -1,6 +1,7 @@
 from typing import List
 
 from fastapi import APIRouter, Depends, HTTPException, Response
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 import models
@@ -33,7 +34,20 @@ def create_tag(tag: schemas.TagCreate, db: Session = Depends(get_db), current_us
         raise HTTPException(status_code=400, detail="Тег уже существует")
     new_tag = assign_tenant(models.Tag(**tag.model_dump()), current_user)
     db.add(new_tag)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        # FIX (2026-11-24): проверка выше — это «прочитали, не нашли», а
+        # уникальность обеспечивает индекс (ix_tags_name на пару
+        # (tenant_id, name)). Между проверкой и вставкой тег мог создать
+        # другой запрос, а в прод-схеме остался и старый глобальный
+        # UNIQUE на name. Тогда commit падал с IntegrityError, наружу уходил
+        # 500, а UI показывал «ошибка сервера» вместо понятного ответа.
+        # Откат обязателен: сессия после IntegrityError остаётся в
+        # pending-rollback и следующий запрос в этой же сессии упал бы
+        # с PendingRollbackError.
+        db.rollback()
+        raise HTTPException(status_code=400, detail="Тег с таким названием уже есть")
     db.refresh(new_tag)
     return new_tag
 

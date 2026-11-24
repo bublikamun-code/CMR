@@ -16,6 +16,7 @@ import logging
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 import models
@@ -198,11 +199,17 @@ def sync_overdue(db: Session = Depends(get_db)):
                     entity_type="card", entity_id=c.id, dedupe=True)
 
         # 3. Просроченные оплаты (истёк payment_due_date)
+        # FIX (2026-11-24): payment_status IS NULL — это тоже «не оплачено».
+        # Раньше условие notin_("Оплачен", "Оплачено") отсекало и NULL, а в
+        # прод-схеме колонка payment_status nullable (DEFAULT в ORM есть, но
+        # сырой INSERT/ALTER мог оставить NULL) — такая сделка с истёкшим
+        # payment_due_date молча не попадала в просроченные оплаты.
         pay_overdue = (session.query(models.Card)
                        .filter(models.Card.is_deleted == False,
                                models.Card.payment_due_date != None,
                                models.Card.payment_due_date < day_key,
-                               models.Card.payment_status.notin_(["Оплачен", "Оплачено"]))
+                               or_(models.Card.payment_status.is_(None),
+                                   models.Card.payment_status.notin_(["Оплачен", "Оплачено"])))
                        .all())
         for c in pay_overdue:
             if c.owner_id not in base_users:

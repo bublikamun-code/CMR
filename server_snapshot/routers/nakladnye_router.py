@@ -328,13 +328,21 @@ def create_nakladnaya(
     try:
 
         data = payload.model_dump(exclude_unset=True)
-        if payload.supplier_id and not data.get("supplier_name"):
+        # FIX (2026-11-24): supplier_id должен принадлежать tenant'у.
+        # Раньше при sup=None (нет такого id или он из чужого tenant'а) в
+        # INSERT всё равно уходил сам id — накладная ссылалась на чужого или
+        # несуществующего поставщика, и в сверке с поставщиком такая строка
+        # потом не находилась. Ответ 404 — как у чеклистов
+        # (tests/test_checklists_api.py).
+        if payload.supplier_id:
             sup = (
                 tenant_query(db, models.Supplier, current_user)
                 .filter(models.Supplier.id == payload.supplier_id)
                 .first()
             )
-            if sup:
+            if sup is None:
+                raise HTTPException(status_code=404, detail="Поставщик не найден")
+            if not data.get("supplier_name"):
                 data["supplier_name"] = sup.name
 
         # Serialize products list to JSON text
@@ -389,7 +397,12 @@ def update_nakladnaya(
                 .filter(models.Supplier.id == update_data["supplier_id"])
                 .first()
             )
-            if sup and "supplier_name" not in update_data:
+            # FIX (2026-11-24): тот же гейт, что в create_nakladnaya —
+            # чужой или несуществующий поставщик 404, а не запись с битым
+            # supplier_id.
+            if sup is None:
+                raise HTTPException(status_code=404, detail="Поставщик не найден")
+            if "supplier_name" not in update_data:
                 nak.supplier_name = sup.name
 
         # Serialize products
@@ -708,13 +721,18 @@ def bot_create_nakladnaya(payload: schemas.NakladnayaCreate, db: Session = Depen
     actor = _bot_actor(db)
 
     data = payload.model_dump(exclude_unset=True)
+    # FIX (2026-11-24): тот же гейт, что и в create_nakladnaya — поставщик
+    # должен быть из tenant'а бота, иначе накладная ссылалась бы на чужого
+    # поставщика.
     if payload.supplier_id:
         sup = (
             tenant_query(db, models.Supplier, actor)
             .filter(models.Supplier.id == payload.supplier_id)
             .first()
         )
-        if sup and not data.get("supplier_name"):
+        if sup is None:
+            raise HTTPException(status_code=404, detail="Поставщик не найден")
+        if not data.get("supplier_name"):
             data["supplier_name"] = sup.name
 
     products = data.pop("products", None)
@@ -762,6 +780,18 @@ def bot_update_nakladnaya(nak_id: int, updates: schemas.NakladnayaUpdate, db: Se
     update_data = updates.model_dump(exclude_unset=True)
     # дефект 11: то же правило, что и в CRM PATCH /nakladnye/{id}
     ensure_amounts_consistent(*effective_amounts(nak, update_data))
+    # FIX (2026-11-24): поставщик из другого tenant'а не принимается —
+    # тот же гейт, что в create_nakladnaya и bot_create_nakladnaya.
+    if update_data.get("supplier_id"):
+        sup = (
+            tenant_query(db, models.Supplier, actor)
+            .filter(models.Supplier.id == update_data["supplier_id"])
+            .first()
+        )
+        if sup is None:
+            raise HTTPException(status_code=404, detail="Поставщик не найден")
+        if "supplier_name" not in update_data:
+            nak.supplier_name = sup.name
     products = update_data.pop("products", None)
     if products is not None:
         nak.products_json = json.dumps(products, ensure_ascii=False) if products else None
