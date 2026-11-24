@@ -1652,7 +1652,11 @@ svg.i-sm { width: 14px; height: 14px; flex: 0 0 auto; }
     const tnText = (r) => r.tn ? `${esc(r.tn.number)}<small>${esc(r.tn.date)}</small>` : 'Не оформлена';
     const checkbox = (r, field, title) => `<label class="fin-check" for="fin-${field}-${r.id}"><input type="checkbox" id="fin-${field}-${r.id}" data-record="${r.id}" data-field="${field}" aria-label="${esc(title + ' — ' + r.card + ', ' + r.client)}" ${r[field] ? 'checked' : ''}>${title}</label>`;
     const PRINT_OPTIONS = [['', '—'], ['Печать', 'Печать'], ['Доверенность', 'Доверенность'], ['БН', 'Безнал (БН)']];
-    const printCell = (r) => `<select class="fprint-select" data-record="${r.id}" aria-label="Печать — ${esc(r.card)}">${PRINT_OPTIONS.map(([v, l]) => `<option value="${v}"${(r.print || '') === v ? ' selected' : ''}>${l}</option>`).join('')}</select>`;
+    // «Печать» в строке документа: селект ленивый (data-lazy-select) —
+    // канонический выпадашник собирается в момент, когда до него дотянулись.
+    // Превращать все 365 селектов заранее было дорого (263 мс и тысячи
+    // лишних узлов, замер 24.11.2026).
+    const printCell = (r) => `<select class="fprint-select" data-lazy-select data-record="${r.id}" aria-label="Печать — ${esc(r.card)}">${PRINT_OPTIONS.map(([v, l]) => `<option value="${v}"${(r.print || '') === v ? ' selected' : ''}>${l}</option>`).join('')}</select>`;
     // Пустое значение печати раньше давало строку «Печать: .» — лишняя точка
     // без смысла. Теперь пустое значение читается словами.
     const printLine = (r) => r.print ? `Печать: ${esc(r.print)}.` : 'Печать не указана.';
@@ -1675,51 +1679,32 @@ svg.i-sm { width: 14px; height: 14px; flex: 0 0 auto; }
     // DOM строк создаётся один раз: checkbox/details и фокус не теряются.
     // data-card на строке: клик по любому месту строки открывает карточку
     // (клики по галочкам и details карточку не открывают).
-    $('#fin-payment-rows').innerHTML = outgoing.map((r) => `<tr data-record="${r.id}"${r.cardId ? ` data-card="${r.cardId}"` : ''}>
-        <td>${dateEditButton(r)}<br>${cardOpen(r.cardId, r.client, r.card)}<small>${esc(r.card)}</small></td>
-        <td class="num">${money(r.amount)}</td><td class="num">Оплачено ${money(r.paid)}<small>Долг ${money(r.amount - r.paid)}</small></td>
-        <td>${esc(r.store)}<small>${esc(r.estimate)}</small></td><td>${tnText(r)}</td>
-        <td>${checkbox(r, 'calculated', 'Просчёт')}</td>
-        <td>${checkbox(r, 'posted', 'Списано')}</td>
-        <td><details><summary>Реквизиты и примечание</summary><p>${printLine(r)}</p><p>${authorityLine(r)}</p><textarea class="fin-note-edit" data-record="${r.id}" rows="3" placeholder="Примечание (сохраняется автоматически)">${esc(r.note || '')}</textarea></details></td>
-    </tr>`).join('');
-    // Одна ТН — одна строка. В «Документы» она приходит из двух мест: строкой
-    // реестра (последняя ТН сделки в KB_FIN_SOURCE — с магазином, счётом,
-    // печатью и живым «ТН у нас») и строкой с доски (card.docs — только номер,
-    // дата и сумма). Строка реестра полнее, поэтому документ, уже показанный
-    // ею, второй раз не добавляем: на копии прод-БД из 395 строк 194 были
-    // дублями, то есть счётчик «Видимых документов» оказывался завышен вдвое.
-    // Дубли бывают и внутри самого реестра: у сделки с двумя не-документными
-    // записями обе строки ссылаются на одну и ту же последнюю ТН.
     //
-    // FIX 2026-11-24: ключом строки теперь НОМЕР накладной (цифры), а не id
-    // копии-документа. Накладная — физический документ, доли которого лежат
-    // на нескольких сделках, а копия может отсутствовать (накладная выписана
-    // до появления копий) или висеть на сделке из корзины. По id копии такие
-    // накладные показывались двумя строками или не показывались вовсе.
-    const registryDocKeys = new Set();
-    const issued = outgoing.filter((r) => {
-        // Строка без накладной в «Документы» не идёт (см. isIssuedRow).
-        if (!isIssuedRow(r)) return false;
-        const key = issuedDocKey(r);
-        // Накладная есть, а сопоставить её не с чем (демо-каркас прототипа)
-        // — такая строка проходит как есть.
-        if (key === null) return true;
-        if (registryDocKeys.has(key)) return false;
-        registryDocKeys.add(key);
-        return true;
-    });
-    // Месяцы выписки ТН для фильтра документов собирает syncDocMonths() —
-    // после того, как к строкам реестра добавятся ТН с доски и групповые.
-    $('#fin-document-rows').innerHTML = issued.map((r) => `<tr data-record="${r.id}"${r.cardId ? ` data-card="${r.cardId}"` : ''}>
-        <td>${cardOpen(r.cardId, r.client, r.card)}<small>${esc(r.card)}</small></td><td>${tnText(r)}<small>Счёт ${esc(r.tn.bill)}</small></td>
-        <td class="num">${money(docAmountOf(r))}</td><td>${checkbox(r, 'tnHere', 'ТН у нас')}</td><td>${checkbox(r, 'billHere', 'Счет у нас')}</td><td>${printCell(r)}</td>
-    </tr>`).join('');
-    $('#fin-journal-rows').innerHTML = issued.map((r) => `<tr data-record="${r.id}">
-        <td>${esc(r.tn.number)}</td><td class="num">${r.tn.date}</td>
-        <td><details><summary>${esc(r.card)}</summary><p>${esc(r.client)} · ${esc(r.store)} · ${esc(r.estimate)}</p><p>Существующая привязка: ${esc(r.tn.number)} от ${r.tn.date}, сумма накладной ${money(docAmountOf(r))} BYN.</p><p>Оформление № и даты — в карточке сделки, журнал здесь только для просмотра.</p></details></td>
-        <td class="num">${money(docAmountOf(r))}</td>
-    </tr>`).join('');
+    // СЛОЙ СКОРОСТИ (24.11.2026): строки строятся ТОЛЬКО для активной
+    // вкладки. Раньше сборка раздела рисовала все четыре таблицы сразу
+    // (1132 строки, ~23 тыс. узлов): открытие «Финансов» — задача 647 мс
+    // (460 мс синхронной сборки + layout скрытых таблиц), переключение
+    // вкладки — 165–184 мс. Теперь в DOM живут строки только открытой
+    // вкладки; остальные ждут первого показа и строятся теми же
+    // reconcile-функциями — разметка строки по-прежнему в одном месте.
+    // Состояние вкладки: 'none' — не собрана, 'building' — собирается
+    // порциями, 'built' — готова.
+    const finTabState = { payments: 'none', documents: 'none', incoming: 'none', control: 'none' };
+    // «Журнал выписки» — не вкладка, а отдельная карточка-details под
+    // вкладками: своих строк у неё своё состояние, и строится она при
+    // раскрытии (см. ensureJournalBuilt).
+    let finJournalState = 'none';
+    // Последние порции данных доски и групп: вкладка «Документы» может быть
+    // открыта позже, чем пришли данные, — при первом показе они доигрываются.
+    let lastKanbanDetail = null;
+    let lastGroupDetail = null;
+    // id записей в byId, добавленных с доски и из групп: нужны, чтобы
+    // убирать их из учёта, пока строки вкладки ещё не построены.
+    let kanbanRecordIds = new Set();
+    let groupRecordIds = new Set();
+    // Данные пришли, пока вкладка собиралась: после сборки её нужно
+    // досинхронизировать (иначе строки останутся от старого среза).
+    let finStaleDuringBuild = false;
     // Фидбек 20.09: статусы входящих — живые галочки, а не текст «Да/Нет»; правка уходит в PATCH /nakladnye.
     // Без видимого текста в label: заголовок колонки уже называет статус.
     // Поиск получает снимок только видимых полей строки, без скрытого содержимого details.
@@ -1729,30 +1714,8 @@ svg.i-sm { width: 14px; height: 14px; flex: 0 0 auto; }
     const incCheck = (r, field, title, numId) => `<label class="fin-check" for="fin-inc-${field}-${r.id}"><input type="checkbox" id="fin-inc-${field}-${r.id}" data-inc-id="${numId}" data-inc-field="${field}" aria-label="${esc(title + ' — ' + r.supplier + ', ' + r.number)}" title="${title}"${r[INC_FIELD_PROP[field]] ? ' checked' : ''}></label>`;
     const incRows = $('#fin-incoming-rows');
     if (incRows && !incoming.length) incRows.closest('table').insertAdjacentHTML('afterend', '<p class="fin-note">Входящих накладных от поставщиков нет.</p>');
-    $('#fin-incoming-rows').innerHTML = incoming.map((r) => {
-        const photos = Array.isArray(r.photoPaths) ? r.photoPaths : [];
-        const hasExcel = Boolean(r.excelPath);
-        const hasFiles = photos.length > 0 || hasExcel;
-        const numId = String(r.id || '').replace(/\D/g, '');
-        let filesHtml;
-        if (!hasFiles) {
-            filesHtml = '<p class="fin-note fin-note-compact">Файлов нет</p>';
-        } else {
-            const photoItems = photos.map((p, i) =>
-                `<li data-photo-filename="${esc(p)}">${incPhotoButton(p, i, r.number)}</li>`
-            ).join('');
-            const excelItem = hasExcel
-                ? `<li data-excel><button type="button" class="fin-inc-excel" data-action="inc-excel" data-nak-id="${numId}" title="Скачать Excel для ${esc(r.number)}">📊 Excel</button></li>`
-                : '';
-            filesHtml = `<ul class="fin-inc-files">${photoItems}${excelItem}</ul>`;
-        }
-        const searchText = [r.supplier, r.number, r.date, r.store, money(r.amount)].join(' ');
-        return `<tr data-inc-key="${esc(r.id)}" data-search="${esc(searchText)}">
-        <td><b>${esc(r.supplier)}</b></td><td>${esc(r.number)}<small>${r.date}</small></td><td>${esc(r.store)}</td>
-        <td class="num">${money(r.amount)}</td><td>${incCheck(r, 'verified', 'Проверена', numId)}</td><td>${incCheck(r, 'arrived', 'Пришла', numId)}</td><td>${incCheck(r, 'paid', 'Оплачена', numId)}</td>
-        <td><details><summary>НДС и файлы</summary><p>Без НДС: ${money(r.amount - r.vat)} BYN.</p><p>НДС 20%: ${money(r.vat)} BYN, включён в сумму.</p>${filesHtml}</details></td>
-    </tr>`;
-    }).join('');
+    // Строки входящих строит reconcileIncomingSource() — при первом открытии
+    // вкладки «Входящие накладные» (см. finTabState выше).
     // --- Входящие: ленивые фото через общий FIFO-планировщик --------------
     // Сеть начинается только для открытого details у видимой вкладки и только
     // после приближения кнопки к viewport. Один файл не загружается дважды.
@@ -2397,28 +2360,30 @@ svg.i-sm { width: 14px; height: 14px; flex: 0 0 auto; }
             <td>${incCheck(r, 'verified', 'Проверена', numId)}</td><td>${incCheck(r, 'arrived', 'Пришла', numId)}</td><td>${incCheck(r, 'paid', 'Оплачена', numId)}</td>
             <td><details><summary>НДС и файлы</summary><p>Без НДС: ${money(r.amount - r.vat)} BYN.</p><p>НДС 20%: ${money(r.vat)} BYN, включён в сумму.</p>${filesHtml}</details></td></tr>`;
     }
-    function reconcileOutgoingSource() {
-        const signature = outgoingSignature();
-        if (signature === lastOutgoingSourceSignature) return false;
-        lastOutgoingSourceSignature = signature;
-        const issued = currentIssuedRows();
-        const nextRegistryIds = new Set();
-        outgoing.forEach((r) => { byId.set(r.id, r); nextRegistryIds.add(String(r.id)); });
-        issued.forEach((r) => { byId.set(r.id, r); nextRegistryIds.add(String(r.id)); });
-        registryIds.forEach((id) => { if (!nextRegistryIds.has(id)) byId.delete(id); });
-        registryIds = nextRegistryIds;
+    // Строки реестра в трёх таблицах («Реестр оплат», «Документы»,
+    // «Журнал»). СлоЙ СКОРОСТИ: таблицы строятся независимо друг от друга,
+    // и только те, что уже открыты (finTabState) — иначе в DOM живут все
+    // три сразу (1132 строки на копии прод-БД).
+    function reconcilePaymentRows() {
         const payments = $('#fin-payment-rows');
+        if (!payments) return;
         const paymentFragment = document.createDocumentFragment();
+        const wanted = new Set();
         outgoing.forEach((r) => {
+            wanted.add(String(r.id));
             let row = payments.querySelector('tr[data-record="' + r.id + '"]');
             const isNew = !row;
             if (isNew) row = makeRow(paymentRowHtml(r));
             patchPaymentRow(row, r);
             if (isNew) paymentFragment.appendChild(row);
         });
-        Array.from(payments.querySelectorAll('tr')).forEach((row) => { if (!nextRegistryIds.has(row.dataset.record)) row.remove(); });
+        Array.from(payments.querySelectorAll('tr')).forEach((row) => { if (!wanted.has(row.dataset.record)) row.remove(); });
         if (paymentFragment.childNodes.length) payments.appendChild(paymentFragment);
+    }
+    function reconcileDocumentRows() {
         const documentBody = $('#fin-document-rows');
+        if (!documentBody) return;
+        const issued = currentIssuedRows();
         const issuedIds = new Set(issued.map((r) => String(r.id)));
         Array.from(documentBody.querySelectorAll('tr:not([data-kanban]):not([data-group])')).forEach((row) => { if (!issuedIds.has(row.dataset.record)) row.remove(); });
         const docFragment = document.createDocumentFragment();
@@ -2430,7 +2395,12 @@ svg.i-sm { width: 14px; height: 14px; flex: 0 0 auto; }
             if (isNew) docFragment.appendChild(row);
         });
         if (docFragment.childNodes.length) documentBody.appendChild(docFragment);
+    }
+    function reconcileJournalRows() {
         const journalBody = $('#fin-journal-rows');
+        if (!journalBody) return;
+        const issued = currentIssuedRows();
+        const issuedIds = new Set(issued.map((r) => String(r.id)));
         Array.from(journalBody.querySelectorAll('tr:not([data-group])')).forEach((row) => { if (!issuedIds.has(row.dataset.record)) row.remove(); });
         const journalFragment = document.createDocumentFragment();
         issued.forEach((r) => {
@@ -2441,11 +2411,30 @@ svg.i-sm { width: 14px; height: 14px; flex: 0 0 auto; }
             if (isNew) journalFragment.appendChild(row);
         });
         if (journalFragment.childNodes.length) journalBody.appendChild(journalFragment);
+    }
+    function reconcileOutgoingSource() {
+        const signature = outgoingSignature();
+        if (signature === lastOutgoingSourceSignature) return false;
+        lastOutgoingSourceSignature = signature;
+        const issued = currentIssuedRows();
+        const nextRegistryIds = new Set();
+        outgoing.forEach((r) => { byId.set(r.id, r); nextRegistryIds.add(String(r.id)); });
+        issued.forEach((r) => { byId.set(r.id, r); nextRegistryIds.add(String(r.id)); });
+        registryIds.forEach((id) => { if (!nextRegistryIds.has(id)) byId.delete(id); });
+        registryIds = nextRegistryIds;
+        // Учёт данных — всегда (фильтры и подсчёты читают byId), а строки —
+        // только в тех таблицах, которые уже открыты.
+        if (finTabState.payments === 'building' || finTabState.documents === 'building' || finJournalState === 'building') {
+            finStaleDuringBuild = true;
+        }
+        if (finTabState.payments === 'built') reconcilePaymentRows();
+        if (finTabState.documents === 'built') reconcileDocumentRows();
+        if (finJournalState === 'built') reconcileJournalRows();
         return true;
     }
-    function reconcileIncomingSource() {
+    function reconcileIncomingSource(force = false) {
         const signature = incomingSignature();
-        if (signature === lastIncomingSourceSignature) return false;
+        if (!force && signature === lastIncomingSourceSignature) return false;
         lastIncomingSourceSignature = signature;
         invalidateIncPhotoRequests();
         const body = incRows;
@@ -2474,13 +2463,16 @@ svg.i-sm { width: 14px; height: 14px; flex: 0 0 auto; }
     // Kanban documents are session-local too; one row per partial invoice.
     // Подписку на kb:documents держит обёртка в начале скрипта — она должна
     // срабатывать и до первой сборки раздела.
-    function reconcileKanbanDocuments(detail) {
+    // Чистая часть разбора накладных с доски: записи и их учёт в byId.
+    // Разбор HTML строк — отдельно (см. ensureFinTabBuilt).
+    //
+    // Множества «уже показанных» накладных считаем ЗДЕСЬ, из текущего
+    // реестра, а не берём из кэша registryDoc*: кэш наполняется при
+    // пересборке реестра, а строки с доски приходят и раньше (и позже) —
+    // с пустым кэшем накладная показывалась второй строкой
+    // (регресс 24.11.2026: 356 дублей на копии прод-БД).
+    function kanbanRecords(detail) {
         const records = [];
-        // Множества «уже показанных» накладных считаем ЗДЕСЬ, из текущего
-        // реестра, а не берём из кэша registryDoc*: кэш наполняется при
-        // пересборке реестра, а строки с доски приходят и раньше (и позже) —
-        // с пустым кэшем накладная показывалась второй строкой
-        // (регресс 24.11.2026: 356 дублей на копии прод-БД).
         const listedDocs = new Set();
         const listedNumbers = new Set();
         outgoing.forEach((r) => {
@@ -2509,13 +2501,20 @@ svg.i-sm { width: 14px; height: 14px; flex: 0 0 auto; }
             records.push(r);
             byId.set(id, r);
         }));
+        return records;
+    }
+    function reconcileKanbanDocuments(detail) {
+        const records = kanbanRecords(detail);
         const body = $('#fin-document-rows');
         const wanted = new Set(records.map((r) => r.id));
+        // Учёт в byId — всегда: вкладка «Документы» может быть построена
+        // позже, чем пришли данные с доски, и тогда строки доигрываются
+        // из lastKanbanDetail. Сами строки — только когда вкладка уже в DOM.
+        kanbanRecordIds.forEach((id) => { if (!wanted.has(id)) byId.delete(id); });
+        kanbanRecordIds = wanted;
+        if (finTabState.documents !== 'built') return;
         Array.from(body.querySelectorAll('tr[data-kanban]')).forEach((row) => {
-            if (!wanted.has(row.dataset.record)) {
-                byId.delete(row.dataset.record);
-                row.remove();
-            }
+            if (!wanted.has(row.dataset.record)) row.remove();
         });
         const fragment = document.createDocumentFragment();
         records.forEach((r) => {
@@ -2531,8 +2530,11 @@ svg.i-sm { width: 14px; height: 14px; flex: 0 0 auto; }
         const signature = stableSignature(detail || []) + '|' + outgoingSignature() + '|' + incomingSignature();
         if (signature === lastDocumentsSignature) return;
         lastDocumentsSignature = signature;
+        lastKanbanDetail = detail || [];
         reconcileOutgoingSource();
-        reconcileIncomingSource();
+        // Входящие строки трогаем, только если вкладка уже в DOM: иначе
+        // сигнатура исчерпается, а таблица останется пустой (слой скорости).
+        if (finTabState.incoming === 'built') reconcileIncomingSource();
         const kanbanSignature = kanbanDocumentsSignature(detail);
         if (kanbanSignature !== lastKanbanDocumentsSignature) {
             lastKanbanDocumentsSignature = kanbanSignature;
@@ -2540,7 +2542,6 @@ svg.i-sm { width: 14px; height: 14px; flex: 0 0 auto; }
         }
         syncDocMonths();
         updateActiveFinTab();
-        updateJournal();
     }
     function patchGroupJournalRow(row, r) {
         row.cells[0].textContent = r.tn.number;
@@ -2556,14 +2557,9 @@ svg.i-sm { width: 14px; height: 14px; flex: 0 0 auto; }
         }
         row.cells[3].textContent = money(r.amount);
     }
-    // Групповые ТН: одна накладная на несколько карточек (аналог групп списаний).
-    function applyGroups(detail) {
-        const signature = stableSignature(detail || []);
-        if (signature === lastGroupsSignature) return;
-        lastGroupsSignature = signature;
+    // Записи групповых ТН (одна накладная на несколько карточек).
+    function groupRecordsFrom(detail) {
         const records = [];
-        const body = $('#fin-document-rows');
-        const journalBody = $('#fin-journal-rows');
         (detail || []).forEach((g) => {
             const id = 'kbg-' + g.id;
             const cardsText = g.covers.map((cov) => cov.cardId).join(', ');
@@ -2571,15 +2567,33 @@ svg.i-sm { width: 14px; height: 14px; flex: 0 0 auto; }
             byId.set(id, r);
             records.push(r);
         });
+        return records;
+    }
+    // Групповые ТН: одна накладная на несколько карточек (аналог групп списаний).
+    function applyGroups(detail) {
+        const signature = stableSignature(detail || []);
+        if (signature === lastGroupsSignature) return;
+        lastGroupsSignature = signature;
+        lastGroupDetail = detail || [];
+        const records = groupRecordsFrom(lastGroupDetail);
         const wanted = new Set(records.map((r) => r.id));
+        // Учёт в byId — всегда: вкладки «Документы» и «Контроль» могли быть
+        // построены позже, чем пришли группы, — тогда строки доигрываются
+        // из lastGroupDetail.
+        groupRecordIds.forEach((id) => { if (!wanted.has(id)) byId.delete(id); });
+        groupRecordIds = wanted;
+        if (finTabState.documents === 'built') applyGroupDocumentRows(records, wanted);
+        if (finJournalState === 'built') applyGroupJournalRows(records, wanted);
+        syncDocMonths();
+        updateActiveFinTab();
+    }
+    function applyGroupDocumentRows(records, wanted) {
+        const body = $('#fin-document-rows');
+        if (!body) return;
         Array.from(body.querySelectorAll('tr[data-group]')).forEach((row) => {
-            if (!wanted.has(row.dataset.record)) { byId.delete(row.dataset.record); row.remove(); }
-        });
-        Array.from(journalBody.querySelectorAll('tr[data-group]')).forEach((row) => {
             if (!wanted.has(row.dataset.record)) row.remove();
         });
         const docFragment = document.createDocumentFragment();
-        const journalFragment = document.createDocumentFragment();
         records.forEach((r) => {
             let docRow = body.querySelector('tr[data-group][data-record="' + r.id + '"]');
             if (docRow) patchDocumentRow(docRow, r, true);
@@ -2602,6 +2616,17 @@ svg.i-sm { width: 14px; height: 14px; flex: 0 0 auto; }
                 docRow.cells[3].replaceWith(checkboxElement(r, 'tnHere', 'ТН у нас'));
             }
             if (!docRow.isConnected) docFragment.appendChild(docRow);
+        });
+        if (docFragment.childNodes.length) body.appendChild(docFragment);
+    }
+    function applyGroupJournalRows(records, wanted) {
+        const journalBody = $('#fin-journal-rows');
+        if (!journalBody) return;
+        Array.from(journalBody.querySelectorAll('tr[data-group]')).forEach((row) => {
+            if (!wanted.has(row.dataset.record)) row.remove();
+        });
+        const journalFragment = document.createDocumentFragment();
+        records.forEach((r) => {
             let journalRow = journalBody.querySelector('tr[data-group][data-record="' + r.id + '"]');
             if (journalRow) patchGroupJournalRow(journalRow, r);
             else {
@@ -2611,11 +2636,7 @@ svg.i-sm { width: 14px; height: 14px; flex: 0 0 auto; }
                 journalFragment.appendChild(journalRow);
             }
         });
-        if (docFragment.childNodes.length) body.appendChild(docFragment);
         if (journalFragment.childNodes.length) journalBody.appendChild(journalFragment);
-        syncDocMonths();
-        updateActiveFinTab();
-        updateJournal();
     }
     function checkboxElement(r, field, title) {
         return makeRow(`<td>${checkbox(r, field, title)}</td>`);
@@ -2625,7 +2646,10 @@ svg.i-sm { width: 14px; height: 14px; flex: 0 0 auto; }
         $$(selector + ' tr').forEach((row) => {
             const r = byId.get(row.dataset.record);
             // Не скрываем элемент под клавиатурным фокусом после отметки.
-            row.hidden = !(predicate(r) || (keepFocused && row.contains(document.activeElement)));
+            // Присваиваем hidden только при смене значения: лишняя запись
+            // атрибута на сотнях строк заставляет браузер пересчитывать стили.
+            const hidden = !(predicate(r) || (keepFocused && row.contains(document.activeElement)));
+            if (row.hidden !== hidden) row.hidden = hidden;
             if (!row.hidden) visible.push(r);
         });
         return visible;
@@ -2636,6 +2660,8 @@ svg.i-sm { width: 14px; height: 14px; flex: 0 0 auto; }
     }
     let lastVisibleRows = [];
     function updatePayments(keepFocused = false) {
+        // Пока вкладка не построена, строк в DOM нет — считать нечего.
+        if (finTabState.payments !== 'built') return;
         const rows = visibleRows('#fin-payment-rows', (r) => matches(r, $('#fin-payment-search').value) &&
             (paymentFilter === 'all' || (paymentFilter === 'debt' ? r.paid < r.amount : !r.posted)) &&
             (finMonth === 'all' || r.date.slice(6, 10) + '-' + r.date.slice(3, 5) === finMonth), keepFocused);
@@ -2782,6 +2808,7 @@ svg.i-sm { width: 14px; height: 14px; flex: 0 0 auto; }
     // экспорт отдаёт ровно то, что сейчас показывает фильтр.
     let lastVisibleDocs = [];
     function updateDocuments(keepFocused = false) {
+        if (finTabState.documents !== 'built') return;
         sortDocRows();
         const rows = visibleRows('#fin-document-rows', (r) => (documentFilter === 'all' ||
             (documentFilter === 'returned' ? r.tnHere && (r.billHere || r.billRequired === false) : !r.tnHere || (!r.billHere && r.billRequired !== false))) &&
@@ -2792,6 +2819,7 @@ svg.i-sm { width: 14px; height: 14px; flex: 0 0 auto; }
         $('#fin-document-empty').hidden = rows.length !== 0;
     }
     function updateJournal() {
+        if (finJournalState !== 'built') return;
         const rows = visibleRows('#fin-journal-rows', (r) => matches(r, $('#fin-journal-search').value), false);
         $('#fin-journal-total').textContent = `Исходящих ТН: ${rows.length} · Сумма ${money(rows.reduce((sum, r) => sum + r.amount, 0))} BYN`;
         $('#fin-journal-empty').hidden = rows.length !== 0;
@@ -2903,6 +2931,99 @@ svg.i-sm { width: 14px; height: 14px; flex: 0 0 auto; }
         else if (activeFinTab === 'incoming') updateIncoming();
         else if (activeFinTab === 'control') renderControl();
     }
+    // СЛОЙ СКОРОСТИ: строки вкладки строятся при первом её открытии.
+    // Сборка идёт ПОРЦИЯМИ, по кадру: целиком таблица «Документы» (365 строк)
+    // собиралась за 280 мс — интерфейс на это время замирал. Теперь строки
+    // появляются частями, браузер успевает рисовать, а страница остаётся
+    // отзывчивой. Разбор HTML — общий на порцию (innerHTML), а не шаблон на
+    // каждую строку: на строку это было бы в разы дороже.
+    const FIN_BUILD_CHUNK = 40;
+    // Кадр с запасным таймером: в скрытой вкладке rAF не срабатывает, и без
+    // таймера сборка ждала бы возврата пользователя.
+    function nextFrame(step) {
+        let done = false;
+        const fire = function () { if (!done) { done = true; step(); } };
+        if (typeof requestAnimationFrame === 'function') requestAnimationFrame(fire);
+        setTimeout(fire, 120);
+    }
+    function buildRowsChunked(tbody, records, renderRow, done) {
+        if (!tbody || !records.length) { if (done) done(); return; }
+        let index = 0;
+        const step = function () {
+            const end = Math.min(index + FIN_BUILD_CHUNK, records.length);
+            const holder = document.createElement('tbody');
+            let html = '';
+            for (let i = index; i < end; i++) html += renderRow(records[i]);
+            holder.innerHTML = html;
+            while (holder.firstChild) tbody.appendChild(holder.firstChild);
+            index = end;
+            if (index < records.length) nextFrame(step);
+            else if (done) done();
+        };
+        nextFrame(step);
+    }
+    function ensureFinTabBuilt(tab) {
+        if (tab === 'payments' && finTabState.payments === 'none') {
+            finTabState.payments = 'building';
+            buildRowsChunked($('#fin-payment-rows'), outgoing.slice(), paymentRowHtml, () => {
+                finTabState.payments = 'built';
+                // Данные могли прийти во время сборки — досинхронизируем.
+                if (finStaleDuringBuild) { finStaleDuringBuild = false; reconcilePaymentRows(); }
+                updatePayments();
+            });
+            return;
+        }
+        if (tab === 'documents' && finTabState.documents === 'none') {
+            finTabState.documents = 'building';
+            // Разметка строки зависит от источника: строка реестра — полная
+            // (с печатью и счётом), строка с доски — укороченная.
+            const records = currentIssuedRows().map((r) => ({ r, kanban: false }))
+                .concat(kanbanRecords(lastKanbanDetail || []).map((r) => ({ r, kanban: true })));
+            buildRowsChunked($('#fin-document-rows'), records, (item) => documentRowHtml(item.r, item.kanban), () => {
+                finTabState.documents = 'built';
+                // Групповые ТН — их мало, отдельным проходом.
+                const groups = groupRecordsFrom(lastGroupDetail || []);
+                if (groups.length) applyGroupDocumentRows(groups, new Set(groups.map((r) => r.id)));
+                if (finStaleDuringBuild) {
+                    finStaleDuringBuild = false;
+                    reconcileDocumentRows();
+                    reconcileKanbanDocuments(lastKanbanDetail || []);
+                }
+                syncDocMonths();
+                updateDocuments();
+            });
+            return;
+        }
+        if (tab === 'incoming' && finTabState.incoming === 'none') {
+            finTabState.incoming = 'building';
+            buildRowsChunked($('#fin-incoming-rows'), incoming.slice(), incomingRowHtml, () => {
+                finTabState.incoming = 'built';
+                if (finStaleDuringBuild) { finStaleDuringBuild = false; reconcileIncomingSource(true); }
+                updateIncoming();
+                refreshIncPhotoObservation();
+            });
+            return;
+        }
+        if (tab === 'control' && finTabState.control === 'none') {
+            // Дебиторка ограничена потолком DEBT_LIMIT (60 строк) — её можно
+            // собрать сразу, порциями здесь нечего резать.
+            finTabState.control = 'built';
+            renderControl();
+            renderControlQueue();
+        }
+    }
+    // Журнал выписки — своя карточка: строки строятся при её раскрытии.
+    function ensureJournalBuilt() {
+        if (finJournalState !== 'none') return;
+        finJournalState = 'building';
+        buildRowsChunked($('#fin-journal-rows'), currentIssuedRows().slice(), journalRowHtml, () => {
+            finJournalState = 'built';
+            const groups = groupRecordsFrom(lastGroupDetail || []);
+            if (groups.length) applyGroupJournalRows(groups, new Set(groups.map((r) => r.id)));
+            if (finStaleDuringBuild) { finStaleDuringBuild = false; reconcileJournalRows(); }
+            updateJournal();
+        });
+    }
     function activateFinTab(tab, shouldUpdate) {
         const previousTab = activeFinTab;
         activeFinTab = tab;
@@ -2911,6 +3032,9 @@ svg.i-sm { width: 14px; height: 14px; flex: 0 0 auto; }
         $$('[data-fin-panel]').forEach((panel) => { panel.hidden = panel.id !== button.getAttribute('aria-controls'); });
         if (previousTab === 'incoming' && tab !== 'incoming') invalidateIncPhotoRequests();
         if (tab === 'incoming') refreshIncPhotoObservation();
+        // Первое открытие вкладки — сборка её строк (до обновления счётчиков,
+        // иначе «Видимых документов: 0» мелькнёт на пустой таблице).
+        ensureFinTabBuilt(tab);
         if (shouldUpdate !== false) updateActiveFinTab();
     }
     const controlUnposted = $('#fin-control-show-unposted');
@@ -3012,13 +3136,11 @@ svg.i-sm { width: 14px; height: 14px; flex: 0 0 auto; }
         }).join('');
         finMonthSel.addEventListener('change', () => { finMonth = finMonthSel.value; updatePayments(); });
     }
-    // Системные фильтры (месяц, сортировка) и «Печать» в документах — через
-    // канонический kb-select, как селекты доски. Строки строятся один раз,
-    // поэтому enhancement в конце IIFE достаточен; повторный вызов безопасен
-    // (WeakMap + sync подхватывает новые option).
+    // Системные фильтры (месяц, сортировка) — через канонический kb-select,
+    // как селекты доски. Селект «Печать» в строках документов — ленивый
+    // (data-lazy-select): он улучшается по требованию, см. shell-v2-select.js.
     if (window.KBSelect) {
         [docMonthSel, docSortSel, finMonthSel].forEach((sel) => { if (sel) window.KBSelect.enhance(sel); });
-        window.KBSelect.enhance($('#fin-document-rows'));
     }
     // Раскрывающийся поиск на каждой странице финансов: лупа раскрывает поле
     // (инертное в закрытом состоянии), фильтрация живая на input, Esc и «×»
@@ -3066,12 +3188,20 @@ svg.i-sm { width: 14px; height: 14px; flex: 0 0 auto; }
         clear.addEventListener('keydown', closeOnEscape);
     }
     ['fin-payment-search-wrap', 'fin-document-search-wrap', 'fin-incoming-search-wrap'].forEach(wireFinSearch);
+    // Журнал выписки — карточка-details под вкладками: строки строятся при
+    // её раскрытии (слой скорости — не держим 360 строк в DOM, пока их
+    // никто не открыл).
+    const journalDetails = document.getElementById('fin-journal');
+    if (journalDetails) journalDetails.addEventListener('toggle', () => {
+        if (journalDetails.open) ensureJournalBuilt();
+    });
     // Живой поиск по документам: те же поля, что у matches (клиент, карточка,
     // дата, магазин, просчёт, ТН), плюс номер счёта в строке.
     $('#fin-document-search').addEventListener('input', () => updateDocuments());
     // Входящие: строки строятся один раз и без data-record — фильтруем по
     // data-search из видимых полей, не читая скрытое содержимое details.
     function updateIncoming() {
+        if (finTabState.incoming !== 'built') return;
         const q = normalize($('#fin-incoming-search').value);
         let visibleCount = 0;
         $$('#fin-incoming-rows tr').forEach((tr) => {
@@ -3082,8 +3212,10 @@ svg.i-sm { width: 14px; height: 14px; flex: 0 0 auto; }
         refreshIncPhotoObservation();
     }
     $('#fin-incoming-search').addEventListener('input', updateIncoming);
+    // Первая сборка раздела — только активная вкладка (слой скорости):
+    // остальные соберутся при первом переключении на них.
+    ensureFinTabBuilt(activeFinTab);
     updateActiveFinTab();
-    updateJournal();
     // Обёртка вызывает их сама, проигрывая kb:documents/kb:groups, которые
     // board.js успел разослать до первого открытия раздела.
     return { applyDocuments: applyDocuments, applyGroups: applyGroups, invalidateIncPhotoRequests: invalidateIncPhotoRequests, refreshIncPhotoObservation: refreshIncPhotoObservation };

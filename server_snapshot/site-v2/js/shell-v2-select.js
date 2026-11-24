@@ -323,6 +323,51 @@
         if (root.matches && root.matches('select')) selects.unshift(root);
         return selects.map(function (select) { return enhanceOne(select).button; });
     }
+    // Ленивое улучшение: селект в каждой строке большой таблицы.
+    //
+    // «Печать» в «Документах» — селект в каждой строке (365 строк на копии
+    // прод-БД). Превращать их все в канонические выпадашки заранее дорого:
+    // 263 мс скрипта и тысячи лишних узлов (замер 24.11.2026). Такие
+    // селекты помечаются data-lazy-select и улучшаются в момент, когда
+    // пользователь до них дотянулся: нативный список не успевает открыться,
+    // вместо него открывается канонический.
+    // Список, открытый ленивым селектом, нельзя закрыть тем же кликом:
+    // нативный селект к этому моменту скрыт, и браузер присылает клик
+    // по body — закрывать список было бы неверно.
+    var lazyOpenedAt = 0;
+    function lazySelectOf(target) {
+        if (!target || !target.closest) return null;
+        return target.closest('select[data-lazy-select]');
+    }
+    // Клик, который придёт после pointerdown по ленивому селекту, уже не
+    // нужен: список открыт. Но он мог бы попасть в строку таблицы и открыть
+    // карточку сделки — поэтому гасим ровно один следующий клик.
+    function swallowNextClick() {
+        var handler = function (event) {
+            event.stopPropagation();
+            event.preventDefault();
+            document.removeEventListener('click', handler, true);
+        };
+        document.addEventListener('click', handler, true);
+        setTimeout(function () { document.removeEventListener('click', handler, true); }, 500);
+    }
+    document.addEventListener('pointerdown', function (event) {
+        var select = lazySelectOf(event.target);
+        if (!select || instances.has(select)) return;
+        // Нативный выпадающий список не должен успеть открыться.
+        event.preventDefault();
+        var item = enhanceOne(select);
+        focusButton(item);
+        lazyOpenedAt = Date.now();
+        open(item);
+        swallowNextClick();
+    }, true);
+    document.addEventListener('focusin', function (event) {
+        var select = lazySelectOf(event.target);
+        if (!select || instances.has(select)) return;
+        // Клавиатура: фокус на нативном селекте → фокус на кнопку-компобокс.
+        focusButton(enhanceOne(select));
+    });
     function focus(select) {
         if (!select || !select.matches || !select.matches('select')) return false;
         var item = enhanceOne(select);
@@ -344,10 +389,25 @@
         setTimeout(function () { if (!event.defaultPrevented) enhance(event.target); }, 0);
     });
     document.addEventListener('pointerdown', function (event) {
-        if (active && !active.surface.contains(event.target)) close();
+        if (!active) return;
+        if (Date.now() - lazyOpenedAt < 800) return;
+        if (active.surface.contains(event.target)) return;
+        // Ленивый селект: список открыт только что, тем же жестом — не
+        // закрываем его (клик пришёл по нативному селекту под курсором).
+        if (active.anchor && active.anchor.contains(event.target)) return;
+        if (active.select && active.select.contains && active.select.contains(event.target)) return;
+        close();
     }, true);
     document.addEventListener('click', function (event) {
-        if (active && !active.surface.contains(event.target)) close();
+        if (!active) return;
+        if (Date.now() - lazyOpenedAt < 800) return;
+        if (active.surface.contains(event.target)) return;
+        if (active.anchor && active.anchor.contains(event.target)) return;
+        // Клик по нативному селекту, который только что улучшили (ленивый
+        // селект в строке таблицы): это тот же жест, что открыл список —
+        // закрывать его тут же нельзя.
+        if (active.select && active.select.contains && active.select.contains(event.target)) return;
+        close();
     }, true);
     document.addEventListener('focusin', function (event) {
         if (!moving && active && !active.surface.contains(event.target)) close(false);
