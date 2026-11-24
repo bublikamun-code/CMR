@@ -294,6 +294,126 @@ def test_money_column_types_are_documented():
 
 
 # ---------------------------------------------------------------------------
+# 2b. Паритет индексов: модель ↔ боевая БД
+# ---------------------------------------------------------------------------
+
+# Уникальность имён справочников. Ключ — таблица, значение — (имя индекса,
+# колонки). Имена РОВНО те, что создаёт миграция 0018 на боевой БД:
+# ix_tags_name, ix_store_locations_name, ix_deal_statuses_name,
+# ix_custom_object_types_name. Уникальность tenant-scoped: (tenant_id, name).
+#
+# FIX 2026-11-24 (аудит справочников): до правки в models.py у Tag.name стоял
+# только index=True, у StoreLocation.name и DealStatus.name индекса не было
+# вовсе, а у CustomObjectType.name стоял unique=True (ГЛОБАЛЬНАЯ
+# уникальность). То есть на любой схеме, собранной create_all (свежая
+# установка, Docker, восстановление из бэкапа без migrate.py), «Магазин с
+# таким названием уже есть» / «Статус с таким названием уже есть» не
+# срабатывало: дубли магазинов/статусов/тегов создавались, и фильтры по
+# магазину/статусу отдавали лишние строки.
+DICTIONARY_UNIQUE_INDEXES = {
+    "tags": ("ix_tags_name", ("tenant_id", "name")),
+    "store_locations": ("ix_store_locations_name", ("tenant_id", "name")),
+    "deal_statuses": ("ix_deal_statuses_name", ("tenant_id", "name")),
+    "custom_object_types": (
+        "ix_custom_object_types_name", ("tenant_id", "name"),
+    ),
+}
+
+# Индекс по номеру накладной (миграция 0026) — по той же причине: без него
+# операции с накладной сканировали все транзакции tenant'а.
+INVOICE_NUMBER_INDEX = (
+    "ix_transactions_tenant_invoice_number", ("tenant_id", "invoice_number"),
+)
+
+
+def _indexes_of(connection, table):
+    """{имя индекса: (unique, колонки)} для таблицы."""
+    result = {}
+    for row in connection.execute(text(f'PRAGMA index_list("{table}")')):
+        name, unique = row[1], row[2]
+        columns = tuple(
+            r[2] for r in connection.execute(
+                text(f'PRAGMA index_info("{name}")')
+            ).fetchall()
+        )
+        result[name] = (bool(unique), columns)
+    return result
+
+
+def _model_indexes(table):
+    """{имя индекса: (unique, колонки)} по объявлению models.py."""
+    result = {}
+    for index in models.Base.metadata.tables[table].indexes:
+        result[index.name] = (
+            bool(index.unique),
+            tuple(column.name for column in index.columns),
+        )
+    return result
+
+
+@pytest.mark.parametrize("table,expected", sorted(DICTIONARY_UNIQUE_INDEXES.items()))
+def test_models_declare_dictionary_unique_indexes(table, expected):
+    """models.py обязан объявлять те же уникальные индексы, что и боевая БД.
+
+    Проверяем и имя, и уникальность, и набор колонок: индекс с другим именем
+    или без tenant_id защищал бы не то (например, запрещал бы одинаковые
+    имена у РАЗНЫХ tenant'ов — как это делал глобальный unique=True у
+    custom_object_types).
+    """
+    index_name, columns = expected
+    declared = _model_indexes(table)
+    assert index_name in declared, (
+        f"{table}: в models.py нет индекса {index_name}; объявлены {sorted(declared)}"
+    )
+    unique, actual_columns = declared[index_name]
+    assert unique, f"{table}.{index_name} должен быть UNIQUE"
+    assert actual_columns == columns, (
+        f"{table}.{index_name}: колонки {actual_columns} != {columns}"
+    )
+
+
+def test_models_declare_invoice_number_index():
+    """Индекс по номеру накладной — с тем же именем, что у миграции 0026."""
+    index_name, columns = INVOICE_NUMBER_INDEX
+    declared = _model_indexes("transactions")
+    assert index_name in declared, (
+        f"в models.py нет индекса {index_name}; объявлены {sorted(declared)}"
+    )
+    assert declared[index_name][1] == columns
+
+
+@pytest.mark.parametrize("table,expected", sorted(DICTIONARY_UNIQUE_INDEXES.items()))
+def test_dictionary_unique_indexes_exist_in_db(table, expected):
+    """В ФАКТИЧЕСКОЙ схеме тестовой БД индекс есть и он уникальный.
+
+    Профиль prod — это боевая DDL, профиль models — create_all. Оба обязаны
+    содержать одинаковые индексы: иначе приложение ведёт себя по-разному в
+    зависимости от того, как подняли базу.
+    """
+    index_name, columns = expected
+    with database.engine.connect() as conn:
+        indexes = _indexes_of(conn, table)
+    assert index_name in indexes, (
+        f"{table}: в схеме БД нет индекса {index_name}; есть {sorted(indexes)}"
+    )
+    unique, actual_columns = indexes[index_name]
+    assert unique, f"{table}.{index_name} должен быть UNIQUE"
+    assert actual_columns == columns, (
+        f"{table}.{index_name}: колонки {actual_columns} != {columns}"
+    )
+
+
+def test_invoice_number_index_exists_in_db():
+    index_name, columns = INVOICE_NUMBER_INDEX
+    with database.engine.connect() as conn:
+        indexes = _indexes_of(conn, "transactions")
+    assert index_name in indexes, (
+        f"в схеме БД нет индекса {index_name}; есть {sorted(indexes)}"
+    )
+    assert indexes[index_name][1] == columns
+
+
+# ---------------------------------------------------------------------------
 # 3. Мёртвые схемы и незарегистрированные роутеры
 # ---------------------------------------------------------------------------
 

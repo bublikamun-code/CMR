@@ -137,8 +137,19 @@ class Supplier(Base):
 
 class Tag(Base):
     __tablename__ = "tags"
+    # FIX 2026-11-24 (аудит справочников): уникальность имени тега жила
+    # ТОЛЬКО в боевой БД — её создавала миграция 0018 (ix_tags_name по
+    # (tenant_id, name)). В models.py стоял index=True, то есть обычный
+    # индекс, а на create_all-схеме (свежая установка, Docker, восстановление
+    # из бэкапа без migrate.py) не было НИКАКОГО ограничения: тег с тем же
+    # именем создавался дважды, и фильтр по тегу отдавал лишние строки.
+    # Имя индекса — как в боевой БД, чтобы health_checks.REQUIRED_INDEXES и
+    # фактический DDL совпадали.
+    __table_args__ = (
+        Index("ix_tags_name", "tenant_id", "name", unique=True),
+    )
     id = Column(Integer, primary_key=True, index=True)
-    name = Column(String, index=True)
+    name = Column(String)
     color = Column(String, default="#4f7cf5")
     tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False, index=True)
 
@@ -261,6 +272,20 @@ class Transaction(Base):
                 "AND is_warehouse_writeoff = 0"
             ),
         ),
+        # FIX 2026-11-24 (аудит накладных): индекса по номеру накладной не
+        # было НИГДЕ — ни в models.py, ни в боевой БД (проверено по DDL
+        # transactions). Из-за этого services/invoices.py (find_invoice_document,
+        # invoice_parts, live_invoice_parts) при каждой операции с накладной
+        # вычитывал ВСЕ не-документные транзакции tenant'а и фильтровал их по
+        # номеру уже в Python. Индекс (tenant_id, invoice_number) — ровно тот
+        # префикс, по которому идёт такой поиск; имя ix_transactions_tenant_invoice_number
+        # совпадает с тем, что создаёт миграция 0026, поэтому create_all-схема
+        # и боевая БД не расходятся.
+        Index(
+            "ix_transactions_tenant_invoice_number",
+            "tenant_id",
+            "invoice_number",
+        ),
     )
     id = Column(Integer, primary_key=True, index=True)
     date = Column(DateTime, default=lambda: datetime.now(timezone.utc), index=True)
@@ -340,8 +365,16 @@ class RecordVersion(Base):
 
 class CustomObjectType(Base):
     __tablename__ = "custom_object_types"
+    # FIX 2026-11-24 (аудит справочников): уникальность имени — в пределах
+    # tenant, как в боевой БД (миграция 0018: ix_custom_object_types_name по
+    # (tenant_id, name)). Раньше в модели стояло unique=True, то есть
+    # ГЛОБАЛЬНАЯ уникальность: на схеме, собранной create_all, второй tenant
+    # не мог завести объект с тем же системным именем — 500 вместо 400.
+    __table_args__ = (
+        Index("ix_custom_object_types_name", "tenant_id", "name", unique=True),
+    )
     id = Column(Integer, primary_key=True, index=True)
-    name = Column(String(100), unique=True, index=True)
+    name = Column(String(100))
     label = Column(String(200), nullable=False)
     icon = Column(String(50), nullable=True)
     tenant_id = Column(Integer, ForeignKey("tenants.id"), nullable=False, index=True)
@@ -388,6 +421,15 @@ class CustomFieldValue(Base):
 
 class StoreLocation(Base):
     __tablename__ = "store_locations"
+    # FIX 2026-11-24 (аудит справочников): магазин с тем же названием в
+    # пределах tenant запрещён unique-индексом — ровно как в боевой БД
+    # (миграция 0018: ix_store_locations_name по (tenant_id, name)).
+    # В models.py индекса не было вовсе, поэтому на схеме, собранной
+    # create_all, дубли магазинов создавались свободно, и фильтр по магазину
+    # отдавал лишние строки.
+    __table_args__ = (
+        Index("ix_store_locations_name", "tenant_id", "name", unique=True),
+    )
     id = Column(Integer, primary_key=True, index=True)
     name = Column(String(100), nullable=False)
     address = Column(Text, nullable=True)
@@ -397,6 +439,11 @@ class StoreLocation(Base):
 
 class DealStatus(Base):
     __tablename__ = "deal_statuses"
+    # FIX 2026-11-24 (аудит справочников): см. StoreLocation — уникальность
+    # имени статуса в пределах tenant (миграция 0018).
+    __table_args__ = (
+        Index("ix_deal_statuses_name", "tenant_id", "name", unique=True),
+    )
     id = Column(Integer, primary_key=True, index=True)
     name = Column(String(100), nullable=False)
     position = Column(Integer, default=0)

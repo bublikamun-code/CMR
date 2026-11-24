@@ -25,6 +25,17 @@ REQUIRED_INDEXES = frozenset({
     "index:uq_nakladnye_doc_key",
     "index:ux_record_versions_t_r_v",
     "index:ux_revoked_auth_tokens_token_key",
+    # FIX 2026-11-24 (аудит справочников): уникальность имён справочников
+    # (теги, магазины, статусы сделок, типы кастомных объектов) — это
+    # tenant-scoped UNIQUE (tenant_id, name). Имена индексов — как в боевой БД
+    # (миграция 0018), чтобы проверка готовности и фактический DDL совпадали.
+    "index:ix_tags_name",
+    "index:ix_store_locations_name",
+    "index:ix_deal_statuses_name",
+    "index:ix_custom_object_types_name",
+    # Индекс по номеру накладной (миграция 0026): без него операции с
+    # накладной сканировали все транзакции tenant'а.
+    "index:ix_transactions_tenant_invoice_number",
 })
 
 
