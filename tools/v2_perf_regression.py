@@ -275,9 +275,11 @@ def login(page, base, user, password, timeout_ms):
 def navigate(page, route, timeout_ms=25000):
     selector = '.rail [data-view="%s"]' % route
     page.locator(selector).click(timeout=timeout_ms)
+    # arg= — keyword: в новых версиях playwright второй позиционный параметр
+    # убран, и wait_for_function(expr, route) падает с TypeError.
     page.wait_for_function(
         "(route) => { const view = document.getElementById('view-' + route); return !!view && !view.hidden && view.classList.contains('active'); }",
-        route,
+        arg=route,
         timeout=timeout_ms,
     )
     frame_settle(page)
@@ -342,7 +344,7 @@ def measure_tabs(page):
             page.locator('[data-fin-tab="%s"]' % tab).click(timeout=25000)
             page.wait_for_function(
                 "(tab) => { const b = document.querySelector('[data-fin-tab=\"' + tab + '\"]'); const p = b && document.getElementById(b.getAttribute('aria-controls')); return !!b && b.getAttribute('aria-pressed') === 'true' && !!p && !p.hidden; }",
-                tab,
+                arg=tab,
                 timeout=25000,
             )
             wall_ms = (time.perf_counter() - started) * 1000.0
@@ -351,7 +353,10 @@ def measure_tabs(page):
             tab_clicks = page.evaluate(PAGE_STATE)["tab_clicks"]
             click = tab_clicks[before_tab_clicks] if len(tab_clicks) > before_tab_clicks else None
             end_index = page.evaluate("() => window.__v2PerfMutationState.mutations.length")
-            mutations = page.evaluate("(start, end) => window.__v2PerfMutationState.mutations.slice(start, end)", start_index, end_index)
+            mutations = page.evaluate(
+                "(range) => window.__v2PerfMutationState.mutations.slice(range.start, range.end)",
+                {"start": start_index, "end": end_index},
+            )
             active_panel = page.evaluate(
                 "(tab) => { const b = document.querySelector('[data-fin-tab=\"' + tab + '\"]'); return b && document.getElementById(b.getAttribute('aria-controls'))?.id || null; }",
                 tab,
@@ -515,7 +520,7 @@ def main():
     stage = "initial"
     request_stage = {}
     photo_entries = []
-    photo_peak = 0
+    photo_peak = {"value": 0}
     photo_by_request = {}
     pageerrors = report["pageerrors"]
     network_failures = report["network_failures"]
@@ -542,12 +547,12 @@ def main():
                 "status": None,
                 "failed": False,
             }
-            photo_peak = max(
-                photo_peak,
+            photo_peak["value"] = max(
+                photo_peak["value"],
                 sum(1 for queue in photo_by_request.values() for value in queue if value["active"]) + 1,
             )
-            entry["peak_after"] = photo_peak
-            photo_by_request.setdefault(request_key_value, []).append({"active": True, "entry": entry, "peak": photo_peak})
+            entry["peak_after"] = photo_peak["value"]
+            photo_by_request.setdefault(request_key_value, []).append({"active": True, "entry": entry, "peak": photo_peak["value"]})
             photo_entries.append(entry)
         if method in {"POST", "PATCH", "PUT", "DELETE"}:
             allowed_login = method == "POST" and origin_key(request.url) == allowed_origin and path.rstrip("/") == login_path
@@ -690,16 +695,33 @@ def main():
             closed_requests = sum(1 for item in closed_photo_entries if item.get("stage") == "finance_closed_details")
             stage = "finance_photo_details"
             open_start = len(photo_entries)
+            # Фото лежат во вкладке «Входящие накладные». Без активации вкладки
+            # <details> скрыт (панель hidden), и клик по summary упирается в
+            # ожидание видимости до таймаута — прогон падал целиком.
+            try:
+                page.locator('[data-fin-tab="incoming"]').click(timeout=5000)
+                page.wait_for_function(
+                    "() => { const b = document.querySelector('[data-fin-tab=\"incoming\"]'); const p = b && document.getElementById(b.getAttribute('aria-controls')); return !!b && b.getAttribute('aria-pressed') === 'true' && !!p && !p.hidden; }",
+                    timeout=5000,
+                )
+                frame_settle(page)
+            except Exception:
+                report["network_quiet_failures"].append({"stage": "finance_incoming_tab"})
             photo_detail = page.locator(
                 "#fin-incoming-rows details:has(.fin-inc-photo), #fin-incoming-rows details:has(img.fin-inc-photo-image)"
             ).first
             open_detail_result = {"available": photo_detail.count() > 0, "opened": False, "expected_images": 0}
             if open_detail_result["available"]:
                 open_detail_result["expected_images"] = photo_detail.locator(".fin-inc-photo, img.fin-inc-photo-image").count()
-                photo_detail.locator("summary").click()
-                open_detail_result["opened"] = True
+                try:
+                    photo_detail.locator("summary").click(timeout=5000)
+                    open_detail_result["opened"] = True
+                except Exception:
+                    # Нет фото на стенде или панель недоступна — это не падение
+                    # прогона: метрики фоток просто остаются пустыми.
+                    open_detail_result["open_error"] = True
                 frame_settle(page)
-                if not wait_network_quiet(page, min(args.timeout, 5000)):
+                if open_detail_result["opened"] and not wait_network_quiet(page, min(args.timeout, 5000)):
                     report["network_quiet_failures"].append({"stage": stage})
             visible_open_images = 0
             if open_detail_result["opened"]:
