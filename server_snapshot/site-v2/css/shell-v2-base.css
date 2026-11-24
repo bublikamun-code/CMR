@@ -44,6 +44,9 @@
     --faint: #9aa09a;
     --border: #e4e2dc;
     --border-strong: #d5d2ca;
+    /* Стрелки прокрутки рельса: в тёмной теме границы темнее, и тень-стрелка
+       на тёмном фоне читается, а на светлом — нет (U-15). */
+    --rail-arrow: #d5d2ca;
     --accent: #4f46e5;
     --accent-ink: #ffffff;
     --accent-soft: #eceafd;
@@ -83,6 +86,7 @@ html[data-theme="dark"] {
     --faint: #6f7570;
     --border: #2c2f31;
     --border-strong: #3a3e40;
+    --rail-arrow: #555c57;
     --accent: #8e8af5;
     --accent-ink: #14161a;
     --accent-soft: #262447;

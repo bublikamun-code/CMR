@@ -419,7 +419,9 @@
             col.innerHTML =
                 '<header class="kb-col-head"><span class="kb-col-title">' + esc(st.name) + '</span>' +
                 '<span class="kb-col-count num">' + inCol.length + '</span>' +
-                '<span class="kb-col-sum num">' + money(sum) + '</span></header>' +
+                // Подпись: без неё не видно, что это сумма сделок, а не остаток
+                // к выписке — в очереди «На списание» показывается остаток (U-09).
+                '<span class="kb-col-sum num" title="Сумма сделок в колонке" aria-label="Сумма сделок в колонке: ' + money(sum) + '">' + money(sum) + '</span></header>' +
                 '<div class="kb-cards">' +
                 (inCol.length ? inCol.map(cardHTML).join('') : columnPlateHTML(!list.length)) +
                 '</div>';
@@ -457,7 +459,11 @@
         var visible = visibleCards();
         var inCol = visible.filter(function (c) { return c.stage === stageId; });
         col.querySelector('.kb-col-count').textContent = inCol.length;
-        col.querySelector('.kb-col-sum').textContent = money(inCol.reduce(function (a, c) { return a + c.amount; }, 0));
+        var colSum = col.querySelector('.kb-col-sum');
+        var colSumText = money(inCol.reduce(function (a, c) { return a + c.amount; }, 0));
+        colSum.textContent = colSumText;
+        // Подпись та же, что при первой сборке колонки (U-09).
+        colSum.setAttribute('aria-label', 'Сумма сделок в колонке: ' + colSumText);
         col.setAttribute('aria-label', st.name + ' — карточек: ' + inCol.length);
         var list = col.querySelector('.kb-cards');
         var plate = list.querySelector('.kb-empty');
@@ -1445,7 +1451,16 @@
                     '<button type="button" class="btn btn-ghost btn-sm" data-trash-purge="' + c.id + '" data-admin-only>Удалить навсегда</button></div></div>';
             }).join('') : '<p class="kb-note">Корзина пуста.</p>');
             applyRoleMarks(body);
-        }).catch(function () { body.innerHTML = '<p class="kb-note">Не удалось загрузить корзину.</p>'; });
+        }).catch(function (err) {
+            // Причина сбоя и возможность повторить: раньше было только
+            // «Не удалось загрузить корзину» — человек не понимал, что
+            // делать, и не мог повторить (U-10).
+            var reason = err && (err.detail || err.message) ? ': ' + (err.detail || err.message) : '';
+            body.innerHTML = '<p class="kb-note">Не удалось загрузить корзину' + esc(reason) + '</p>' +
+                '<p><button type="button" class="btn btn-ghost btn-sm" data-trash-retry>Повторить</button></p>';
+            var retry = body.querySelector('[data-trash-retry]');
+            if (retry) retry.addEventListener('click', function () { renderTrash(); });
+        });
     }
     // Состав очереди — одна выборка и для строк, и для подсказки о пустом
     // результате: «Найдено: N» и «Ничего не найдено» не должны расходиться.
@@ -3117,7 +3132,16 @@
                 var id = input.dataset.clId;
                 if (!id || !window.V2Api || !window.V2Api.token()) return;
                 var amount = parseMoney(input.value);
-                if (!Number.isSafeInteger(amount) || amount < 0) return;
+                if (!Number.isSafeInteger(amount) || amount < 0) {
+                    // Негодная сумма не сохраняется МОЛЧА: человек видел
+                    // введённое значение и считал его сохранённым, а поле
+                    // оставалось прежним (U-08). Теперь поле помечается и
+                    // тост объясняет, что вводить.
+                    input.setAttribute('aria-invalid', 'true');
+                    notify('Сумма закупки не сохранена: введите число, например 123,45', true);
+                    return;
+                }
+                input.removeAttribute('aria-invalid');
                 window.V2Api.api('/checklists/' + id, { method: 'PATCH', body: { amount: amount / 100 } })
                     .catch(function (e2) { notify('Сумма закупки не сохранена: ' + (e2.detail || e2.message || 'ошибка')); });
             });

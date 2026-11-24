@@ -364,6 +364,8 @@ select.fprint-select:hover,
     background: var(--surface); border: 1px solid var(--border);
     border-radius: 8px; padding: 6px 10px; width: 110px;
 }
+/* Негодная сумма закупки: поле помечается, а не остаётся «как ввёл» */
+.kb-sup-amount[aria-invalid="true"] { border-color: var(--danger); color: var(--danger); }
 .kb-cl-note { margin-top: 8px; }
 .kb-inv-clear {
     border: 0; background: none; color: var(--muted); cursor: pointer;

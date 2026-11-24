@@ -5,16 +5,16 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Свет в доме · CRM v2</title>
-<script src="js/v2/head.js?v=72f2b1bd3e"></script>
-<link rel="stylesheet" href="css/shell-v2-base.css?v=72f2b1bd3e">
-<link rel="stylesheet" href="css/shell-v2-board.css?v=72f2b1bd3e">
-<link rel="stylesheet" href="css/shell-v2-controls.css?v=72f2b1bd3e">
-<link rel="stylesheet" href="css/shell-v2-card.css?v=72f2b1bd3e">
-<link rel="stylesheet" href="css/shell-v2-navigation.css?v=72f2b1bd3e">
-<link rel="stylesheet" href="css/shell-v2-select.css?v=72f2b1bd3e">
-<link rel="stylesheet" href="css/shell-v2-payment.css?v=72f2b1bd3e">
-<link rel="stylesheet" href="css/shell-v2-procurement.css?v=72f2b1bd3e">
-<link rel="stylesheet" href="css/shell-v2-search.css?v=72f2b1bd3e">
+<script src="js/v2/head.js?v=bec6bf071d"></script>
+<link rel="stylesheet" href="css/shell-v2-base.css?v=bec6bf071d">
+<link rel="stylesheet" href="css/shell-v2-board.css?v=bec6bf071d">
+<link rel="stylesheet" href="css/shell-v2-controls.css?v=bec6bf071d">
+<link rel="stylesheet" href="css/shell-v2-card.css?v=bec6bf071d">
+<link rel="stylesheet" href="css/shell-v2-navigation.css?v=bec6bf071d">
+<link rel="stylesheet" href="css/shell-v2-select.css?v=bec6bf071d">
+<link rel="stylesheet" href="css/shell-v2-payment.css?v=bec6bf071d">
+<link rel="stylesheet" href="css/shell-v2-procurement.css?v=bec6bf071d">
+<link rel="stylesheet" href="css/shell-v2-search.css?v=bec6bf071d">
 <!-- Предзагрузка модулей второй волны. Сборщик вырезает из прототипа все
      <script src="./shell-v2-*"> — их подключает загрузчик сам (APP_SCRIPTS),
      и без preload браузер узнаёт о 169 КБ модулей только после ответа API,
@@ -36,9 +36,9 @@
      Здесь они срабатывали при разборе index.html — то есть ~106 КБ gzip кода
      приложения уезжали человеку на экране входа, который мог и не войти.
      Расстановка приоритетов сохранена целиком, изменился момент списания. -->
-<script src="js/v2/api.js?v=72f2b1bd3e" defer></script>
-<script src="js/v2/boot.js?v=72f2b1bd3e" defer></script>
-<link rel="stylesheet" href="css/shell-v2-management.css?v=72f2b1bd3e">
+<script src="js/v2/api.js?v=bec6bf071d" defer></script>
+<script src="js/v2/boot.js?v=bec6bf071d" defer></script>
+<link rel="stylesheet" href="css/shell-v2-management.css?v=bec6bf071d">
 </head>
 <body>
 <a class="shell-skip" href="#shell-content">К содержимому</a>
@@ -474,7 +474,11 @@
             <p class="fin-note">Клик по строке — карточка клиента справа. Карандаш — редактировать, крестик — удалить (только администратор).</p>
           </div>
 
-          <aside class="drawer" id="cl-drawer" aria-live="polite"></aside>
+          <!-- aria-live перенесён на строку баланса (#cl-cash-line): дровер
+               перестраивается целиком при каждом обновлении данных, и
+               скринридер объявлял весь новый блок (сделки, баланс, кнопки),
+               а не изменившееся значение (U-13). -->
+          <aside class="drawer" id="cl-drawer"></aside>
         </div>
       </section>
 

@@ -1,6 +1,27 @@
 (function () {
     'use strict';
     const root = document.getElementById('view-fin');
+    // Тост — общий на весь интерфейс (KBToast в boot.js), как в доске, инсайтах
+    // и админке: элемент #kb-toast один на страницу, и локальный таймер
+    // гасил бы чужое сообщение раньше времени. Финансы раньше писали в
+    // #kb-toast напрямую со своим setTimeout — из-за этого текст тоста
+    // доски исчезал раньше времени (U-04).
+    function toast(text, isError) {
+        if (window.KBToast) { window.KBToast.show(text, isError); return; }
+        // Предпросмотр мокапа (file://, ?demo=1) — загрузчика нет.
+        const el = document.getElementById('kb-toast');
+        if (!el) return;
+        el.hidden = false;
+        el.textContent = text;
+        el.classList.toggle('toast-error', Boolean(isError));
+    }
+    // Причина сбоя — из ответа API (detail) или из текста ошибки. Без неё
+    // 400, 409 и обрыв сети выглядят одинаково («ошибка»), и человек не
+    // понимает, что делать.
+    function errText(err, fallback) {
+        const detail = err && (err.detail || err.message);
+        return detail ? String(detail) : fallback;
+    }
     // ==== Отложенная сборка раздела (пункт 3 плана, «Стоимость отрисовки») ====
     // Содержимое #view-fin строится при ПЕРВОМ входе в «Финансы», а не на
     // старте оболочки: замер на стенде с копией прод-БД дал 14 912 узлов из
@@ -497,15 +518,13 @@
         const action = target.dataset.action;
         if (action === 'inc-photo' || action === 'inc-photo-view') {
             if (!window.V2Api || !window.V2Api.token()) {
-                const t = document.getElementById('kb-toast');
-                if (t) { t.hidden = false; t.textContent = 'Фото доступно только после входа в CRM'; setTimeout(() => t.hidden = true, 4000); }
+                toast('Фото доступно только после входа в CRM', true);
                 return;
             }
             const openPhoto = (bUrl) => {
                 const w = window.open(bUrl, '_blank', 'noopener');
                 if (!w) {
-                    const t = document.getElementById('kb-toast');
-                    if (t) { t.hidden = false; t.textContent = 'Разрешите всплывающие окна для просмотра фото'; setTimeout(() => t.hidden = true, 4000); }
+                    toast('Разрешите всплывающие окна для просмотра фото', true);
                 }
             };
             if (target.dataset.blobUrl) {
@@ -513,8 +532,7 @@
             } else if (target.dataset.filename) {
                 const pending = window.open('', '_blank');
                 if (!pending) {
-                    const t = document.getElementById('kb-toast');
-                    if (t) { t.hidden = false; t.textContent = 'Разрешите всплывающие окна для просмотра фото'; setTimeout(() => t.hidden = true, 4000); }
+                    toast('Разрешите всплывающие окна для просмотра фото', true);
                     return;
                 }
                 pending.opener = null;
@@ -529,16 +547,14 @@
                     })
                     .catch((error) => {
                         pending.close();
-                        const t = document.getElementById('kb-toast');
-                        if (t) { t.hidden = false; t.textContent = 'Ошибка загрузки фото: ' + (error.message || 'неизвестная ошибка'); setTimeout(() => t.hidden = true, 4000); }
+                        toast('Ошибка загрузки фото: ' + (error.message || 'неизвестная ошибка'), true);
                     });
             }
         } else if (action === 'inc-excel') {
             const nakId = target.dataset.nakId;
             if (!nakId) return;
             if (!window.V2Api || !window.V2Api.token()) {
-                const t = document.getElementById('kb-toast');
-                if (t) { t.hidden = false; t.textContent = 'Excel доступно только после входа в CRM'; setTimeout(() => t.hidden = true, 4000); }
+                toast('Excel доступно только после входа в CRM', true);
                 return;
             }
             window.V2Api.download('/nakladnye/' + nakId + '/excel')
@@ -559,8 +575,7 @@
                     URL.revokeObjectURL(url);
                 })
                 .catch((e) => {
-                    const t = document.getElementById('kb-toast');
-                    if (t) { t.hidden = false; t.textContent = 'Ошибка выгрузки Excel: ' + (e.message || 'неизвестная ошибка'); setTimeout(() => t.hidden = true, 4000); }
+                    toast('Ошибка выгрузки Excel: ' + (e.message || 'неизвестная ошибка'), true);
                 });
         }
     });
@@ -1115,7 +1130,7 @@
             currentRecord.date = ru;
             if (window.V2Api && window.V2Api.token() && value) {
                 window.V2Api.api('/payments/transactions/' + currentRecord.txId, { method: 'PATCH', body: { date: value } })
-                    .catch(() => { const t = document.getElementById('kb-toast'); if (t) { t.hidden = false; t.textContent = 'Дату не сохранить: ' + 'ошибка'; setTimeout(() => t.hidden = true, 3000); } });
+                    .catch((err) => { toast('Дату не сохранить: ' + errText(err, 'ошибка'), true); });
             }
             const label = `Изменить дату оплаты — ${currentRecord.card}`;
             const back = document.createElement('button');
@@ -1138,7 +1153,7 @@
         r.note = area.value;
         if (window.V2Api && window.V2Api.token()) {
             window.V2Api.api('/payments/transactions/' + r.txId, { method: 'PATCH', body: { note: area.value } })
-                .catch(() => { const t = document.getElementById('kb-toast'); if (t) { t.hidden = false; t.textContent = 'Примечание не сохранено'; setTimeout(() => t.hidden = true, 3000); } });
+                .catch((err) => { toast('Примечание не сохранено: ' + errText(err, 'ошибка'), true); });
         }
     });
 
@@ -1396,7 +1411,7 @@
             r.print = target.value; // Печать/Доверенность/БН — поле документа
             if (r.docTxId && window.V2Api && window.V2Api.token()) {
                 window.V2Api.api('/payments/transactions/' + r.docTxId, { method: 'PATCH', body: { print_status: target.value || null } })
-                    .catch(() => { const t = document.getElementById('kb-toast'); if (t) { t.hidden = false; t.textContent = 'Печать не сохранена'; setTimeout(() => t.hidden = true, 3000); } });
+                    .catch((err) => { toast('Печать не сохранена: ' + errText(err, 'ошибка'), true); });
             }
         }
         // Входящие накладные: галочка статуса сохраняется в CRM (PATCH /nakladnye).
@@ -1415,8 +1430,7 @@
                     .catch((err) => {
                         incBox.checked = prev;
                         rec[incProp] = prev;
-                        const t = document.getElementById('kb-toast');
-                        if (t) { t.hidden = false; t.textContent = 'Не сохранено: ' + (err.detail || err.message || 'ошибка'); setTimeout(() => t.hidden = true, 3000); }
+                        toast('Не сохранено: ' + errText(err, 'ошибка'), true);
                     });
             }
             return;

@@ -65,8 +65,8 @@
         background:
             linear-gradient(to right, var(--surface) 30%, transparent) left center,
             linear-gradient(to left, var(--surface) 30%, transparent) right center,
-            radial-gradient(farthest-side at 0 50%, #555c57, transparent) left center,
-            radial-gradient(farthest-side at 100% 50%, #555c57, transparent) right center;
+            radial-gradient(farthest-side at 0 50%, var(--rail-arrow), transparent) left center,
+            radial-gradient(farthest-side at 100% 50%, var(--rail-arrow), transparent) right center;
     }
     .rail-brand, .rail-spacer { display: none; }
     .rail-group { display: flex; flex: none; gap: 4px; padding: 0; margin: 0; border: 0; }

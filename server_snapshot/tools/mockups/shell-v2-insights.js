@@ -396,6 +396,12 @@
     function renderDrawer() {
         var drawer = document.getElementById('cl-drawer');
         if (!drawer) return;
+        // Введённая сумма оплаты не должна теряться при перестроении дровера.
+        // Перерисовка приходит по kb:reloaded (SSE) — человек мог набрать
+        // сумму и не успеть нажать «Принять», а поле очищалось (U-06).
+        var amountInput = document.getElementById('cl-cash-amount');
+        var keptAmount = amountInput ? amountInput.value : '';
+        var prevClientId = drawer.dataset.clientId;
         drawer.dataset.clientId = selectedClient || '';
         var client = selectedClient ? D.clientById(selectedClient) : null;
         // renderDrawer только выбирает клиента; баланс загружает onDrawerChange ниже.
@@ -423,7 +429,7 @@
         }).join('');
         var cashHtml = '';
         if (window.V2Api && window.V2Api.token()) {
-            cashHtml = '<div class="trow" data-cl-cash><span class="grow"><span class="t">Баланс кассы клиента</span><div class="sub" id="cl-cash-line">загружается…</div></span>' +
+            cashHtml = '<div class="trow" data-cl-cash><span class="grow"><span class="t">Баланс кассы клиента</span><div class="sub" id="cl-cash-line" aria-live="polite">загружается…</div></span>' +
                 '<span class="row cl-cash-controls"><input id="cl-cash-amount" class="cl-cash-amount" inputmode="decimal" placeholder="Оплата, BYN">' +
                 '<button type="button" class="btn btn-primary btn-sm" id="cl-cash-add">Принять</button></span></div>';
         }
@@ -485,6 +491,12 @@
             '<button type="button" class="btn btn-primary btn-sm" data-cl-new-deal="' + esc(selectedClient) + '">Новая сделка</button>' +
             '<button type="button" class="btn btn-ghost btn-sm" data-cl-call="' + esc(selectedClient) + '"' + (client && client.phone ? '' : ' disabled title="Телефон не указан"') + '>Позвонить</button>' +
             '<button type="button" class="btn btn-ghost btn-sm drawer-print" data-cl-print>Печать</button></div>';
+        // Возвращаем введённую сумму в новое поле: дровер перестроен, но
+        // клиент тот же — значит, человек не менял карточку и сумма ещё нужна.
+        var newInput = document.getElementById('cl-cash-amount');
+        if (newInput && keptAmount && drawer.dataset.clientId === prevClientId) {
+            newInput.value = keptAmount;
+        }
     }
     function setClientTab(name) {
         var drawer = document.getElementById('cl-drawer');
@@ -1030,7 +1042,20 @@
         var m = String(raw == null ? '' : raw).match(/"phone"\s*:\s*"([^"]+)"/);
         return m ? m[1] : '';
     }
-    function refreshAll() { location.reload(); }
+    // Перечитываем данные, а не перезагружаем страницу: location.reload()
+    // сбрасывал позицию прокрутки, фильтры доски и открытые разделы — и
+    // человек терял контекст после каждой оплаты (U-05). KBData.reload
+    // пересобирает данные на месте и шлёт kb:reloaded — разделы
+    // перерисовываются сами.
+    function refreshAll() {
+        if (window.KBData && typeof window.KBData.reload === 'function') {
+            window.KBData.reload().catch(function (err) {
+                toast('Не удалось обновить данные: ' + (err && (err.detail || err.message) ? (err.detail || err.message) : 'ошибка'), true);
+            });
+            return;
+        }
+        location.reload();
+    }
 
     // Тост — общий на весь интерфейс (KBToast в boot.js), как и в доске и
     // админке: элемент #kb-toast один на страницу, и локальный таймер
@@ -1116,32 +1141,115 @@
         return promise;
     }
 
-    function openNewDealFor(clientId) {
+    // Одно поле ввода — тот же диалог-форма, что и карточка клиента, но без
+    // лишних полей. Раньше название сделки спрашивал нативный window.prompt:
+    // он выглядит чужеродно и блокирует страницу (U-07).
+    var textDialog = null;
+    var textResolve = null;
+    var textOpener = null;
+    function ensureTextDialog() {
+        if (textDialog) return textDialog;
+        textDialog = document.createElement('dialog');
+        textDialog.id = 'cl-text-dialog';
+        textDialog.className = 'v2-form-dialog';
+        textDialog.setAttribute('aria-labelledby', 'cl-text-dialog-title');
+        textDialog.addEventListener('close', function () {
+            var resolve = textResolve;
+            textResolve = null;
+            if (resolve) resolve(null);
+            if (textOpener && textOpener.isConnected) textOpener.focus();
+            textOpener = null;
+            textDialog.innerHTML = '';
+        });
+        document.body.append(textDialog);
+        return textDialog;
+    }
+    // opts: { title, label, value, submitText, opener }
+    function openTextForm(opts) {
+        opts = opts || {};
+        if (!window.V2Api || !window.V2Api.token()) {
+            toast('Доступно только при подключении к CRM.', true);
+            return Promise.resolve(null);
+        }
+        var dlg = ensureTextDialog();
+        textOpener = opts.opener || null;
+        dlg.innerHTML = '<form id="cl-text-form"><h2 id="cl-text-dialog-title">' + esc(opts.title || '') + '</h2>' +
+            '<div class="mgmt-fields"><label for="cl-text-value"><span>' + esc(opts.label || '') + '</span>' +
+            '<input id="cl-text-value" name="value" type="text" required value="' + esc(opts.value || '') + '"></label></div>' +
+            '<p id="cl-text-error" role="alert"></p>' +
+            '<div class="mgmt-actions"><button class="btn btn-ghost" type="button" data-cl-text-cancel>Отмена</button>' +
+            '<button class="btn btn-ghost" type="submit">' + esc(opts.submitText || 'Сохранить') + '</button></div></form>';
+        dlg.querySelector('[data-cl-text-cancel]').addEventListener('click', function () { dlg.close(); });
+        dlg.querySelector('#cl-text-form').addEventListener('submit', function (event) {
+            event.preventDefault();
+            var value = String(event.target.querySelector('#cl-text-value').value || '').trim();
+            if (!value) { dlg.querySelector('#cl-text-error').textContent = 'Заполните поле.'; return; }
+            var resolve = textResolve;
+            textResolve = null;
+            dlg.close();
+            if (resolve) resolve(value);
+        });
+        var promise = new Promise(function (resolve) { textResolve = resolve; });
+        dlg.showModal();
+        dlg.querySelector('#cl-text-value').focus();
+        return promise;
+    }
+
+    function openNewDealFor(clientId, opener) {
         var cl = (window.KBData.clients || []).filter(function (c) { return numeric(c.id) === numeric(clientId); })[0];
-        var title = window.prompt('Название новой сделки', cl ? (cl.name || '') : '');
-        if (title === null) return;
-        title = title.trim();
-        if (!title) { window.alert('Название обязательно'); return; }
-        window.V2Api.api('/kanban/cards', { method: 'POST', body: { title: title, status: 'Новый запрос', total_amount: 0, client_id: numeric(clientId) } })
-            .then(function () { window.alert('Сделка создана в «Новый запрос».'); refreshAll(); })
-            .catch(function (e) { window.alert('Не создано: ' + (e.detail || e.message || 'ошибка')); });
+        openTextForm({
+            title: 'Новая сделка',
+            label: 'Название сделки',
+            value: cl ? (cl.name || '') : '',
+            submitText: 'Создать',
+            opener: opener
+        }).then(function (title) {
+            if (!title) return;
+            window.V2Api.api('/kanban/cards', { method: 'POST', body: { title: title, status: 'Новый запрос', total_amount: 0, client_id: numeric(clientId) } })
+                .then(function () { toast('Сделка создана в «Новый запрос».'); refreshAll(); })
+                .catch(function (e) { toast('Не создано: ' + (e.detail || e.message || 'ошибка'), true); });
+        });
+    }
+
+    // Приём оплаты в кассу клиента — одна реализация на оба места входа
+    // (кнопка в дровере и обработчик клика). Без нативного alert (он
+    // блокирует страницу), с защитой от двойного клика и без перезагрузки
+    // страницы (U-05, U-07).
+    function payToClientCash(clientId, amount, button) {
+        if (!isFinite(amount) || amount <= 0) { toast('Укажите сумму оплаты.', true); return; }
+        var num = numeric(clientId);
+        if (!num) return;
+        if (button) button.disabled = true;
+        var request = function () {
+            return window.V2Api.api('/clients/' + num + '/payments', { method: 'POST', body: { amount: amount, note: 'Оплата в кассу (v2)' } });
+        };
+        // _guardCreate не даёт провести два одинаковых POST: второй клик
+        // по «Принять» уходил в две оплаты.
+        var guarded = window.V2Api._guardCreate
+            ? window.V2Api._guardCreate('client-payment:' + num + ':' + amount, request)
+            : request();
+        guarded
+            .then(function () {
+                // Баланс перечитывается: без сброса кеша дровер продолжил бы
+                // показывать прежнюю сумму кассы.
+                insightsBalance.invalidate();
+                toast('Оплата ' + amount + ' BYN принята в кассу клиента.');
+                refreshAll();
+            })
+            .catch(function (e2) { toast('Не принято: ' + (e2.detail || e2.message || 'ошибка'), true); })
+            .finally(function () { if (button) button.disabled = false; });
     }
 
     document.addEventListener('click', function (event) {
         var deal = event.target.closest('[data-cl-new-deal]');
-        if (deal && window.V2Api && window.V2Api.token()) { openNewDealFor(deal.dataset.clNewDeal); return; }
+        if (deal && window.V2Api && window.V2Api.token()) { openNewDealFor(deal.dataset.clNewDeal, deal); return; }
         // Приём оплаты в кассу клиента прямо из карточки клиента (фидбек 18.09)
         var cashBtn = event.target.closest('#cl-cash-add');
         if (cashBtn) {
             var drawerEl = document.getElementById('cl-drawer');
             var input = document.getElementById('cl-cash-amount');
             var amount = parseFloat(String(input && input.value || '').replace(/\s|\u00a0/g, '').replace(',', '.'));
-            if (!isFinite(amount) || amount <= 0) { window.alert('Укажите сумму оплаты.'); return; }
-            var num = numeric(drawerEl && drawerEl.dataset.clientId || '');
-            if (!num) return;
-            window.V2Api.api('/clients/' + num + '/payments', { method: 'POST', body: { amount: amount, note: 'Оплата в кассу (v2)' } })
-                .then(function () { window.alert('Оплата ' + amount + ' BYN принята в кассу клиента.'); refreshAll(); })
-                .catch(function (e2) { window.alert('Не принято: ' + (e2.detail || e2.message || 'ошибка')); });
+            payToClientCash(drawerEl && drawerEl.dataset.clientId || '', amount, cashBtn);
             return;
         }
         var call = event.target.closest('[data-cl-call]');
@@ -1191,10 +1299,22 @@
             var num2 = numeric(delBtn.dataset.clDelete);
             var cl = (window.KBData.clients || []).filter(function (c) { return numeric(c.id) === num2; })[0];
             if (!cl) return;
-            if (!window.confirm('Удалить клиента «' + (cl.name || '') + '»? Сделки останутся, но отвяжутся.')) return;
-            window.V2Api.api('/clients/' + num2, { method: 'DELETE' })
-                .then(function () { window.alert('Клиент удалён.'); refreshAll(); })
-                .catch(function (e) { window.alert('Не удалено: ' + (e.detail || e.message || 'недостаточно прав')); });
+            // Подтверждение — тем же диалогом, что и на доске (KBConfirm),
+            // а не нативным window.confirm (U-07).
+            if (!window.KBConfirm) {
+                toast('Подтверждение недоступно — удаление не выполнено.', true);
+                return;
+            }
+            window.KBConfirm.ask({
+                title: 'Удалить клиента?',
+                message: 'Клиент «' + (cl.name || '') + '» будет удалён. Сделки останутся, но отвяжутся от клиента.',
+                confirmText: 'Удалить'
+            }).then(function (ok) {
+                if (!ok) return;
+                window.V2Api.api('/clients/' + num2, { method: 'DELETE' })
+                    .then(function () { toast('Клиент удалён.'); refreshAll(); })
+                    .catch(function (e) { toast('Не удалено: ' + (e.detail || e.message || 'недостаточно прав'), true); });
+            });
         }
     });
 
@@ -1303,13 +1423,10 @@
             var el = block.querySelector('[data-cl-balance]');
             if (el) el.textContent = errorMessage;
         });
-        block.querySelector('[data-cl-pay]').addEventListener('click', function () {
+        block.querySelector('[data-cl-pay]').addEventListener('click', function (event) {
             var input = block.querySelector('[data-cl-pay-amount]');
             var amount = parseFloat(String(input && input.value || '').replace(/\s|\u00a0/g, '').replace(',', '.'));
-            if (!isFinite(amount) || amount <= 0) { window.alert('Укажите сумму оплаты.'); return; }
-            window.V2Api.api('/clients/' + clientId + '/payments', { method: 'POST', body: { amount: amount, note: 'Оплата в кассу (v2)' } })
-                .then(function () { window.alert('Оплата ' + amount + ' BYN принята в кассу клиента.'); refreshAll(); })
-                .catch(function (e) { window.alert('Не принято: ' + (e.detail || e.message || 'ошибка')); });
+            payToClientCash(clientId, amount, event.currentTarget);
         });
     }
     var drawerEl = document.getElementById('cl-drawer');
