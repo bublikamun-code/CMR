@@ -9,6 +9,7 @@
 
 Запуск: python3 tools/build_site_v2.py
 """
+import json
 import re
 import shutil
 from pathlib import Path
@@ -174,6 +175,25 @@ def main():
     for f in sorted((OUT / "js").rglob("*.js")) + sorted((OUT / "css").glob("*.css")):
         ver.update(f.read_bytes())
     stamp = ver.hexdigest()[:10]
+
+    # 4b. Service worker: офлайн-оболочка (слой скорости из CRM Call).
+    # Список оболочки собирается по фактическим файлам сборки — иначе
+    # офлайн не соберётся (проверяет tools/check_sw_shell.py).
+    sw_source = (MOCKUPS / "sw.js").read_text(encoding="utf-8")
+    shell = ["./"]
+    for css in sorted((OUT / "css").glob("*.css")):
+        shell.append("./css/%s?v=%s" % (css.name, stamp))
+    for js in sorted((OUT / "js").rglob("*.js")):
+        shell.append("./js/%s?v=%s" % (js.relative_to(OUT / "js").as_posix(), stamp))
+    for font in sorted((OUT / "fonts").glob("*.woff2")):
+        shell.append("./fonts/%s" % font.name)
+    sw_text = (
+        sw_source
+        .replace("__CACHE_NAME__", "crm-v2-shell-" + stamp)
+        .replace("__SHELL__", json.dumps(shell, ensure_ascii=False, indent=4))
+    )
+    assert "__CACHE_NAME__" not in sw_text and "__SHELL__" not in sw_text
+    (OUT / "sw.js").write_text(sw_text, encoding="utf-8")
 
     # Штамп проставляется в index.html и во все динамические загрузки boot.js.
     # head.js берёт его из собственного URL, поэтому в документе нет inline-кода.

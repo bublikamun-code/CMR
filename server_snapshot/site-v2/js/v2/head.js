@@ -29,4 +29,21 @@
             window.V2_ASSET_VER = '';
         }
     }
+    // Офлайн-оболочка (service worker). Регистрация после load: первый
+    // экран не ждёт worker, а к следующему визиту оболочка уже в кэше.
+    // Штамп в URL нужен, чтобы браузер не держал прежний файл worker'а:
+    // без него обновление офлайна задерживалось бы на сутки.
+    if ('serviceWorker' in navigator) {
+        var registerWorker = function () {
+            try {
+                navigator.serviceWorker.register('sw.js?v=' + window.V2_ASSET_VER).catch(function () {
+                    /* офлайн не заработает — работаем как раньше */
+                });
+            } catch (error) {
+                /* service worker недоступен — работаем как раньше */
+            }
+        };
+        if (document.readyState === 'complete') registerWorker();
+        else window.addEventListener('load', registerWorker);
+    }
 })();
