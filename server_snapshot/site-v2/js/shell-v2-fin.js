@@ -145,9 +145,11 @@
     // накладные показывались двумя строками или не показывались вовсе.
     const registryDocKeys = new Set();
     const issued = outgoing.filter((r) => {
+        // Строка без накладной в «Документы» не идёт (см. isIssuedRow).
+        if (!isIssuedRow(r)) return false;
         const key = issuedDocKey(r);
-        // Строки без ссылки на документ (демо-каркас прототипа) сопоставить
-        // не с чем — они проходят как есть.
+        // Накладная есть, а сопоставить её не с чем (демо-каркас прототипа)
+        // — такая строка проходит как есть.
         if (key === null) return true;
         if (registryDocKeys.has(key)) return false;
         registryDocKeys.add(key);
@@ -608,11 +610,6 @@
     let lastKanbanDocumentsSignature = null;
     let lastGroupsSignature = null;
     let registryIds = new Set(outgoing.map((r) => r.id));
-    // Копии накладных, уже показанные строкой реестра, и номера этих
-    // накладных: по ним строки с доски не добавляют вторую строку той же
-    // накладной (FIX 2026-11-24 — накладная опознаётся по номеру).
-    const registryDocTxIds = new Set();
-    const registryDocNumbers = new Set();
 
     // Ключ строки «Документов» — сама накладная: по номеру (цифры), а если
     // номера нет — по id копии-документа.
@@ -628,12 +625,23 @@
         if (r.docTxId !== null && r.docTxId !== undefined) return 't' + r.docTxId;
         return null;
     }
+    // Строка без накладной в «Документы» не идёт НИКОГДА.
+    //
+    // Регресс 24.11.2026: ключ строки стал номером накладной, и строки без
+    // накладной (запись-остаток в реестре) перестали отсекаться — раньше
+    // фильтр отбрасывал их явно (`if (!r.tn) return false`). Раздел «Финансы»
+    // строит по строке поля накладной (номер, дата, счёт), поэтому такая
+    // строка роняла всю сборку раздела: «Документы» оставались пустыми.
+    function isIssuedRow(r) {
+        return !!(r && r.tn);
+    }
     function currentIssuedRows() {
         const seen = new Set();
         return outgoing.filter((r) => {
+            if (!isIssuedRow(r)) return false;
             const key = issuedDocKey(r);
-            // Строки без номера и без документа (демо-каркас прототипа)
-            // сопоставить не с чем — они проходят как есть.
+            // Накладная есть, а сопоставить её не с чем (демо-каркас
+            // прототипа) — такая строка проходит как есть.
             if (key === null) return true;
             if (seen.has(key)) return false;
             seen.add(key);
@@ -846,18 +854,11 @@
         if (signature === lastOutgoingSourceSignature) return false;
         lastOutgoingSourceSignature = signature;
         const issued = currentIssuedRows();
-        registryDocTxIds.clear();
-        registryDocNumbers.clear();
         const nextRegistryIds = new Set();
         outgoing.forEach((r) => { byId.set(r.id, r); nextRegistryIds.add(String(r.id)); });
         issued.forEach((r) => { byId.set(r.id, r); nextRegistryIds.add(String(r.id)); });
         registryIds.forEach((id) => { if (!nextRegistryIds.has(id)) byId.delete(id); });
         registryIds = nextRegistryIds;
-        issued.forEach((r) => {
-            if (r.docTxId !== null && r.docTxId !== undefined) registryDocTxIds.add(r.docTxId);
-            const num = String((r.tn && r.tn.number) || '').replace(/\D/g, '');
-            if (num) registryDocNumbers.add(num);
-        });
         const payments = $('#fin-payment-rows');
         const paymentFragment = document.createDocumentFragment();
         outgoing.forEach((r) => {
@@ -927,8 +928,18 @@
     // срабатывать и до первой сборки раздела.
     function reconcileKanbanDocuments(detail) {
         const records = [];
-        const listedDocs = new Set(registryDocTxIds);
-        const listedNumbers = new Set(registryDocNumbers);
+        // Множества «уже показанных» накладных считаем ЗДЕСЬ, из текущего
+        // реестра, а не берём из кэша registryDoc*: кэш наполняется при
+        // пересборке реестра, а строки с доски приходят и раньше (и позже) —
+        // с пустым кэшем накладная показывалась второй строкой
+        // (регресс 24.11.2026: 356 дублей на копии прод-БД).
+        const listedDocs = new Set();
+        const listedNumbers = new Set();
+        outgoing.forEach((r) => {
+            if (r.docTxId !== null && r.docTxId !== undefined) listedDocs.add(r.docTxId);
+            const num = String((r.tn && r.tn.number) || '').replace(/\D/g, '');
+            if (num) listedNumbers.add(num);
+        });
         (detail || []).forEach((card) => (card.docs || []).forEach((doc, index) => {
             // Накладная, уже показанная строкой реестра, второй раз не
             // добавляется (FIX 2026-11-24): опознаём её по номеру, а не по
