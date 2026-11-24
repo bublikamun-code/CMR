@@ -473,19 +473,26 @@ def test_annul_of_never_issued_group_is_400(client, make_user, manager, db, make
 @pytest.mark.integrity
 def test_annul_unwinds_group_whose_document_was_already_deleted(client, make_user,
                                                                manager, db, make_card):
-    """Последствие дефекта 2: документ группы уже снесли общим роутом.
-
-    written_off при этом остался, карточки — в «Закрыто». annul обязан
+    """Последствие дефекта 2: документ группы уже снесли — annul обязан
     доразмотать состояние группы, а не упасть в 500 из-за отсутствующего
     документа.
+
+    FIX 2026-11-24: общий роут DELETE /payments/transactions/{id} на документе
+    ЗАКРЫТОЙ группы больше не удаляет его (409 — отменять групповую
+    накладную можно только отменой группы), поэтому состояние «выписана, а
+    документа нет» через API уже не заводится. Оно остаётся у старых данных
+    и ручных чисток БД — ради него состояние готовится прямо в базе.
     """
     _, mh = manager
     group_id, cards, body = _mk_issued_group(client, db, make_card, mh)
     doc_id = body["invoice_transaction_id"]
 
     admin_h = _headers(make_user, "admin")
-    deleted = client.delete(f"/payments/transactions/{doc_id}", headers=admin_h)
-    assert deleted.status_code == 200, deleted.text
+    doc = db.query(models.Transaction).filter(models.Transaction.id == doc_id).first()
+    assert doc is not None, "предусловие: документ группы выписан"
+    db.delete(doc)
+    db.commit()
+
     _reload(db)
     g = db.query(models.WriteoffGroup).filter(
         models.WriteoffGroup.id == group_id).first()

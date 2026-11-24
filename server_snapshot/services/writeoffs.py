@@ -104,6 +104,49 @@ def ensure_registry_remainder(session, card):
     return tx
 
 
+def _issued_sum(rows) -> float:
+    """«Выписано» по строкам реестра: складской флаг ИЛИ номер накладной.
+
+    Единственная формула «выписанного» в проекте (services/card_money.py
+    считает так же) — её переиспользуют и одиночная сумма сделки, и агрегат
+    группы. Второй копии формулы здесь быть не должно.
+    """
+    return round(
+        sum(float(t.amount or 0) for t in rows
+            if t.is_warehouse_writeoff or (t.invoice_number or "").strip()), 2
+    )
+
+
+def _chunks(ids, size=500):
+    """Куски по 500 id: SQLite ограничивает число переменных в одном IN(...)."""
+    ordered = list(ids)
+    for start in range(0, len(ordered), size):
+        yield ordered[start:start + size]
+
+
+def ledger_rows_by_card(session, card_ids):
+    """Не-документные записи реестра карточек ОДНИМ запросом (без N+1).
+
+    Ключ — id карточки, значение — её записи реестра по возрастанию id.
+    Карточек без записей в словаре нет.
+
+    FIX 2026-11-24: агрегат группы (writeoff_groups.total_amount) считается
+    по остаткам карточек, а остаток — по их записям реестра. Если считать
+    по одной карточке, пересчёт группы стоит N SELECT'ов, и инвариант
+    «отмена группы не делает SELECT на каждую карточку» (tests/
+    test_payments_tenant.py) ломается.
+    """
+    rows_by_card = {}
+    for chunk in _chunks(card_ids):
+        rows = session.query(models.Transaction).filter(
+            models.Transaction.card_id.in_(chunk),
+            models.Transaction.is_document == False,  # noqa: E712
+        ).order_by(models.Transaction.id.asc()).all()
+        for row in rows:
+            rows_by_card.setdefault(row.card_id, []).append(row)
+    return rows_by_card
+
+
 def card_group_key(card: models.Card):
     """Ключ группировки: клиент + магазин."""
     return (card.client_id, card.store_location)
@@ -121,11 +164,7 @@ def card_issued_total(session, card: models.Card) -> float:
         models.Transaction.card_id == card.id,
         models.Transaction.is_document == False,  # noqa: E712
     ).all()
-    issued = sum(
-        float(t.amount or 0) for t in rows
-        if t.is_warehouse_writeoff or (t.invoice_number or "").strip()
-    )
-    return round(issued, 2)
+    return _issued_sum(rows)
 
 
 def card_remaining_amount(session, card: models.Card) -> float:
@@ -134,7 +173,7 @@ def card_remaining_amount(session, card: models.Card) -> float:
     return max(0.0, round(total - card_issued_total(session, card), 2))
 
 
-def recompute_group_total(session, group: models.WriteoffGroup):
+def recompute_group_total(session, group: models.WriteoffGroup, rows_by_card=None):
     """Сумма группы = Σ ОСТАТКОВ карточек, а не их полных сумм.
 
     Жалоба 04.11 (кейс ВТФ/АВКО): по карточке выписана часть суммы одной
@@ -142,8 +181,19 @@ def recompute_group_total(session, group: models.WriteoffGroup):
     полную сумму карточки, переоформляя уже выписанное второй раз. Группа
     закрывает только то, что ещё не выписано; карточка с полностью
     выписанной суммой добавляет в группу 0.
+
+    FIX 2026-11-24: записи реестра карточек читаются ОДНИМ запросом
+    (ledger_rows_by_card), а не по SELECT'у на карточку. Уже прочитанные
+    строки можно передать (rows_by_card) — тогда пересчёт вообще не ходит
+    в базу.
     """
-    group.total_amount = round(
-        sum(card_remaining_amount(session, c) for c in group.cards), 2
-    )
+    cards = list(group.cards)
+    if rows_by_card is None:
+        rows_by_card = ledger_rows_by_card(session, [card.id for card in cards])
+    total = 0.0
+    for card in cards:
+        card_total = round(float(card.total_amount or 0), 2)
+        issued = _issued_sum(rows_by_card.get(card.id, []))
+        total += max(0.0, round(card_total - issued, 2))
+    group.total_amount = round(total, 2)
     return group.total_amount

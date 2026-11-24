@@ -21,8 +21,10 @@ from services.invoices import (
 from services.sqlite_writer import reserve_model_rows
 from services.writeoffs import (
     ensure_registry_remainder,
+    ledger_rows_by_card,
     money_is_present,
     money_is_zero,
+    recompute_group_total,
     writeoff_status_for,
 )
 from tenant_policy import get_tenant_object, tenant_query
@@ -125,19 +127,6 @@ def _tenant_card(session, card_id, actor, *, detail="Карточка не на�
     return get_tenant_object(session, models.Card, card_id, actor, detail=detail)
 
 
-def _in_chunks(ids, size=500):
-    """Разбить список id на куски под ограничение числа параметров SQLite.
-
-    Один IN(...) на тысячу сделок — это тысяча связанных переменных в
-    одном statement; у SQLite лимит на них исторически 999 (сейчас выше, но
-    он версионный). Куски дают тот же результат без риска «too many SQL
-    variables» на большой группе.
-    """
-    ordered = list(ids)
-    for start in range(0, len(ordered), size):
-        yield ordered[start:start + size]
-
-
 def _delete_transaction(session, transaction_id, actor):
     query = tenant_query(session, models.Transaction, actor).filter(
         models.Transaction.id == transaction_id
@@ -149,6 +138,39 @@ def _delete_transaction(session, transaction_id, actor):
         card = _tenant_card(session, tx.card_id, actor)
         if card and card.writeoff_group_id is not None:
             raise HTTPException(status_code=400, detail="Сначала выведите карточку из группы")
+
+    # FIX 2026-11-24 (дефект «отмена групповой накладной общей ручкой»).
+    #
+    # Документ групповой накладной — запись реестра с card_id=NULL и
+    # writeoff_group_id=<группа>. Общая ручка DELETE /payments/transactions/{id}
+    # сносила ТОЛЬКО эту строку: written_off группы оставался True, номер и
+    # дата накладной — на месте, карточки — в «Закрыто», повторная выписка
+    # запрещена («По группе уже выписана накладная»), а документ из
+    # «Документов» исчез. Группа оставалась «выписанной» без накладной.
+    #
+    # Отменять групповую накладную — через отмену группы
+    # (POST /writeoffs/groups/{id}/annul → services.payments.
+    # annul_group_writeoff): там разматывается всё (флаги на карточках,
+    # остатки, статусы, номер и дата группы). Поэтому общая ручка на
+    # документе ЗАКРЫТОЙ группы отвечает 409 и объясняет, куда идти.
+    #
+    # Исключение — «осиротевший» документ группы, у которой written_off уже
+    # снят (ручная чистка БД, старая отмена): такую группу общая ручка
+    # удалять может — на состояние «выписана» это не влияет, а фронт
+    # использует этот путь для уборки осиротевшей записи (shell-v2-board.js,
+    # фолбэк «одиночный документ группы БЕЗ written_off»).
+    if tx.is_document and tx.writeoff_group_id is not None:
+        group = tenant_query(session, models.WriteoffGroup, actor).filter(
+            models.WriteoffGroup.id == tx.writeoff_group_id
+        ).first()
+        if group is not None and group.written_off:
+            raise HTTPException(
+                status_code=409,
+                detail=(f"Группа #{group.id} закрыта накладной — документ групповой "
+                        "накладной нельзя удалять отдельной записью реестра. "
+                        "Отмените групповую накладную через отмену группы "
+                        "(POST /writeoffs/groups/{id}/annul)."),
+            )
 
     card_id = tx.card_id
     number = (tx.invoice_number or "").strip()
@@ -250,6 +272,7 @@ def _delete_transaction(session, transaction_id, actor):
     touched_ids = {ret[0] for ret in returns if ret[0] is not None}
     if card_id is not None:
         touched_ids.add(card_id)
+    touched_group_ids = set()
     for touched_id in touched_ids:
         card = _tenant_card(session, touched_id, actor)
         if not card:
@@ -264,6 +287,23 @@ def _delete_transaction(session, transaction_id, actor):
         # «Реестра оплат» до первой ручной «пинки» (В Сборку туда-обратно).
         if card.status == "Сборка":
             ensure_registry_remainder(session, card)
+        if card.writeoff_group_id is not None:
+            touched_group_ids.add(card.writeoff_group_id)
+
+    # FIX 2026-11-24 (агрегат групп): writeoff_groups.total_amount — это
+    # Σ ОСТАТКОВ карточек группы (services.writeoffs.recompute_group_total).
+    # Отмена накладной или её части меняет остаток затронутой сделки, а
+    # значит и итог её группы: без пересчёта он оставался прежним, и сумма
+    # группы на доске списания и в акте расходилась с остатками её карточек.
+    # Пересчёт — тот же, что в PATCH /cards/{id}, и в той же транзакции.
+    for group_id in sorted(touched_group_ids):
+        group = tenant_query(session, models.WriteoffGroup, actor).filter(
+            models.WriteoffGroup.id == group_id
+        ).first()
+        if group is None:
+            continue
+        session.flush()
+        recompute_group_total(session, group)
 
     # Журнал: помечаем, что накладная (или её часть) отменена. Прошлая запись
     # «Выписана накладная» остаётся, но в карточке будет зачёркнута —
@@ -356,15 +396,7 @@ def _annul_group_writeoff(session, group, actor):
     # это 30 запросов плюс по одному на остальные шаги цикла.
     group_cards = list(group.cards)
     card_ids = [c.id for c in group_cards]
-    rows_by_card = {cid: [] for cid in card_ids}
-    if card_ids:
-        for chunk in _in_chunks(card_ids):
-            ledger_rows = session.query(models.Transaction).filter(
-                models.Transaction.card_id.in_(chunk),
-                models.Transaction.is_document == False,  # noqa: E712
-            ).order_by(models.Transaction.id.asc()).all()
-            for row in ledger_rows:
-                rows_by_card.setdefault(row.card_id, []).append(row)
+    rows_by_card = ledger_rows_by_card(session, card_ids)
 
     cards_report = []
     for card in group_cards:
@@ -442,6 +474,15 @@ def _annul_group_writeoff(session, group, actor):
         ))
         cards_report.append({"id": card.id, "status": card.status,
                              "rest": rest, "issued": issued})
+
+    # FIX 2026-11-24 (агрегат групп): разматка сняла складские флаги и вернула
+    # остатки карточек — итог группы (Σ остатков её карточек) пересчитывается
+    # тем же помощником, что и в delete_transaction / PATCH /cards/{id}.
+    # Строки реестра уже прочитаны выше (rows_by_card) — пересчёт их НЕ
+    # перечитывает, иначе отмена группы снова станет N+1 (инвариант
+    # tests/test_payments_tenant.py).
+    session.flush()
+    recompute_group_total(session, group, rows_by_card)
 
     session.commit()
     return {

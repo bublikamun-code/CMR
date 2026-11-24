@@ -130,6 +130,16 @@ def create_group(payload: GroupCreateRequest, db: Session = Depends(get_db), cur
                     status_code=400,
                     detail="Все карточки группы должны принадлежать одному клиенту и одному магазину"
                 )
+            # FIX 2026-11-24: удалённая (в корзине) сделка в группу не идёт.
+            # DELETE /kanban/cards/{id} ставит только is_deleted=True, все
+            # остальные гейты (клиент, магазин, статус) у такой карточки
+            # проходят, и она попадала в групповую накладную вместе со своей
+            # суммой — при том, что сделка удалена из оборота.
+            if c.is_deleted:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Сделка #{c.id} удалена — в групповую накладную её включить нельзя"
+                )
             if c.status not in ALLOWED_GROUP_STATUSES:
                 raise HTTPException(
                     status_code=400,
@@ -203,6 +213,13 @@ def add_card_to_group(group_id: int, card_id: int, db: Session = Depends(get_db)
         card = get_tenant_object(db, models.Card, card_id, current_user, detail="Карточка не найдена")
         if card.writeoff_group_id is not None and card.writeoff_group_id != group_id:
             raise HTTPException(status_code=400, detail="Карточка уже в другой группе")
+        # FIX 2026-11-24: удалённая (в корзине) сделка в группу не идёт —
+        # тот же запрет, что при создании группы.
+        if card.is_deleted:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Сделка #{card.id} удалена — в групповую накладную её включить нельзя"
+            )
         if (card.client_id, card.store_location) != (group.client_id, group.store_location):
             raise HTTPException(status_code=400, detail="Клиент или магазин карточки не совпадает с группой")
         if card.status not in ALLOWED_GROUP_STATUSES:
