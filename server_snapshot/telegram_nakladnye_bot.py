@@ -15,6 +15,7 @@ import json
 import logging
 import os
 import sys
+import time
 from io import BytesIO
 
 # Загрузка .env если есть (локальная разработка)
@@ -29,6 +30,7 @@ if os.path.isfile(_env_file):
 
 try:
     from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
+    from telegram.error import InvalidToken
     from telegram.ext import (
         Application,
         CallbackQueryHandler,
@@ -60,6 +62,8 @@ OPENAI_BASE_URL = os.environ.get("OPENAI_BASE_URL", "https://openrouter.ai/api/v
 OCR_MODEL = os.environ.get("OCR_MODEL", "~google/gemini-flash-latest")
 OCR_SINGLE = "qwen/qwen3.8-flash"
 OCR_FALLBACK = "google/gemini-3.5-flash"
+# Пауза между попытками polling после транзиентной сетевой ошибки.
+POLLING_RESTART_DELAY = 15
 
 STORES = {
     "matushevicha": {"label": "Матусевича, 72", "value": "Матусевича"},
@@ -748,7 +752,39 @@ def main():
     app.add_handler(conv)
 
     logger.info("Бот запущен. Polling...")
-    app.run_polling(allowed_updates=Update.ALL_TYPES)
+    _run_polling_forever(app)
+
+
+def _run_polling_forever(app, *, max_attempts: int = 0):
+    """Polling, который переживает транзиентные сетевые сбои.
+
+    FIX 2026-11-24 (прод): 19.11 в 22:21 getUpdates упал по сети, исключение
+    вышло из run_polling, процесс завершился, а PM2 после исчерпания
+    max_restarts оставил бота остановленным. Четыре дня приёма накладных от
+    магазинов не было, и никто этого не заметил: в логах — только строки
+    httpx.
+
+    Теперь сетевая ошибка не убивает процесс: polling перезапускается через
+    паузу. Конфигурационные ошибки (например, неверный токен) повторяться
+    не должны — они пробрасываются наружу сразу.
+    """
+    attempts = 0
+    while True:
+        try:
+            app.run_polling(allowed_updates=Update.ALL_TYPES)
+            return
+        except InvalidToken:
+            # Ошибка конфигурации: повтор не поможет.
+            raise
+        except Exception:
+            attempts += 1
+            logger.exception(
+                "Ошибка polling (попытка %d) — перезапуск через %d с",
+                attempts, POLLING_RESTART_DELAY,
+            )
+            if max_attempts and attempts >= max_attempts:
+                raise
+            time.sleep(POLLING_RESTART_DELAY)
 
 
 if __name__ == "__main__":
