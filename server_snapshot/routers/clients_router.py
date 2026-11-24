@@ -1,5 +1,6 @@
 import contextlib
 import datetime as _dt
+import re
 from typing import List
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
@@ -394,12 +395,20 @@ def refund_client_payment(client_id: int, payment_id: int, payload: schemas.Clie
                 status_code=400,
                 detail=(f"Возврат {amount} BYN больше свободного остатка клиента: "
                         f"доступно {bal['available']} BYN (остальное уже привязано к сделкам)"))
+        # Возврат — тоже платёж, поэтому у него обязана быть дата платежа:
+        # по paid_at считается касса дня, и без неё возврат выпадает из
+        # отчёта за день и не датируется задним числом. Отдельной даты в
+        # теле запроса возврата нет (ClientPaymentRefundRequest), поэтому
+        # дата платежа = дата операции (created_at).
+        paid_at = _dt.datetime.now(_dt.timezone.utc)
         refund = models.ClientPayment(
             client_id=client_id,
             card_id=source.card_id,
             amount=amount,
             kind="refund",
             method=source.method,
+            paid_at=paid_at,
+            created_at=paid_at,
             note=(f"Возврат прихода #{payment_id}" + (f" — {payload.note}" if payload.note else "")),
             created_by=current_user.id,
             tenant_id=current_user.tenant_id,
@@ -416,11 +425,112 @@ def refund_client_payment(client_id: int, payment_id: int, payload: schemas.Clie
     return refund
 
 
+# Ссылка на исходный приход в сторно-возврате живёт в примечании:
+# «Возврат прихода #<id>» (см. refund_client_payment). Отдельной колонки
+# в модели нет, поэтому разбираем примечание регуляркой — так граница
+# между #1 и #12 не путается.
+_REFUND_NOTE_RE = re.compile(r"^Возврат прихода #(\d+)")
+
+# Один текст на оба случая (решение владельца): пользователю важно знать, что
+# приход занят другими операциями, а не различать вид связи.
+_DELETE_BLOCKED_DETAIL = (
+    "Приход нельзя удалить: по нему закрыта сделка (или оформлен возврат). "
+    "Сначала отмените/скорректируйте связанные операции"
+)
+
+# Сторно-строка удаляется не наравне со взносом: её удаление вернуло бы
+# клиенту деньги, которые ему уже отдали (касса пополнится на сумму возврата).
+# Честная отмена возврата — встречный приход на ту же сумму.
+_DELETE_REFUND_DETAIL = (
+    "Возврат нельзя удалить: это запись об отданных клиенту деньгах. "
+    "Чтобы отменить возврат, оформите встречный приход на эту сумму"
+)
+
+
+def _payment_blocking_reason(db: Session, payment, current_user) -> str | None:
+    """Почему приход удалять нельзя (None — удалять можно).
+
+    Гейт денег (аудит 24.11): у прихода есть связи, и молчаливое удаление
+    ломает кассу клиента:
+
+      * активная привязка (``ClientPaymentAllocation.status='active'``) —
+        по этому приходу закрыта сделка; ``payment_id`` у привязки сбрасывается
+        в NULL, покрытие карточки остаётся, а ``available =
+        payments_total − paid_on_cards`` уходит в минус: закрыть сделку из
+        баланса уже нельзя;
+      * возврат по приходу (``kind='refund'``) — деньги уже отданы клиенту,
+        и удаление исходного прихода обнулит обе стороны операции;
+      * сам возврат — его удаление вернуло бы клиенту отданные деньги.
+    """
+    if payment.kind == "refund":
+        return _DELETE_REFUND_DETAIL
+
+    active_allocations = (
+        db.query(models.ClientPaymentAllocation)
+        .filter(
+            models.ClientPaymentAllocation.payment_id == payment.id,
+            models.ClientPaymentAllocation.status == "active",
+            tenant_predicate(models.ClientPaymentAllocation, current_user),
+        )
+        .count()
+    )
+    if active_allocations:
+        return _DELETE_BLOCKED_DETAIL
+
+    # Возвраты живут в кассе того же клиента; ищем среди них ссылку на этот приход.
+    refunds = (
+        tenant_query(db, models.ClientPayment, current_user)
+        .filter(
+            models.ClientPayment.client_id == payment.client_id,
+            models.ClientPayment.kind == "refund",
+            models.ClientPayment.note.like(f"Возврат прихода #{payment.id}%"),
+        )
+        .all()
+    )
+    for refund in refunds:
+        match = _REFUND_NOTE_RE.match(refund.note or "")
+        if match and int(match.group(1)) == payment.id:
+            return _DELETE_BLOCKED_DETAIL
+    return None
+
+
 @router.delete("/payments/{payment_id}")
 def delete_client_payment(payment_id: int, db: Session = Depends(get_db), current_user: models.User = Depends(require_role("admin", "superadmin"))):
+    """Удаление прихода денег клиента.
+
+    Гейт денег (аудит 24.11): удалять можно только приход без связей.
+    Приход, по которому закрыта сделка или оформлен возврат, удалить нельзя
+    (409) — иначе касса клиента разъезжается с покрытием сделок и свободный
+    остаток уходит в минус.
+    """
     payment = get_tenant_object(
         db, models.ClientPayment, payment_id, current_user, detail="Приход не найден"
     )
-    db.delete(payment)
-    db.commit()
+    client_id = payment.client_id
+    with sqlite_write_transaction(db):
+        # Writer slot держим до конца операции: проверка связей и удаление
+        # должны быть в одной транзакции, иначе между ними успеет пройти
+        # оплата карточки (она создаёт привязку) — и касса разъедется.
+        reserve_model_rows(
+            db, models.Client, [client_id],
+            not_found_detail="Клиент не найден",
+            busy_detail="Касса клиента занята другой операцией. Повторите попытку.",
+        )
+        reserve_model_rows(
+            db, models.ClientPayment, [payment_id],
+            not_found_detail="Приход не найден",
+            busy_detail="Касса клиента занята другой операцией. Повторите попытку.",
+            reset_session=False,
+        )
+        # reserve_model_rows завершил read-транзакцию откатом — перечитываем
+        # приход по свежим данным, внутри уже занятой write-транзакции.
+        db.expire_all()
+        payment = get_tenant_object(
+            db, models.ClientPayment, payment_id, current_user, detail="Приход не найден"
+        )
+        reason = _payment_blocking_reason(db, payment, current_user)
+        if reason:
+            raise HTTPException(status_code=409, detail=reason)
+        db.delete(payment)
+        db.commit()
     return {"detail": "Приход удалён", "id": payment_id}
