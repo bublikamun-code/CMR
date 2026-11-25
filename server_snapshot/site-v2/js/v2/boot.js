@@ -1003,6 +1003,10 @@
         if (!el) return;
         el.hidden = true;
         el.classList.remove('toast-error');
+        // A5: возвращаем вежливый режим — контейнер один на страницу, и
+        // следующий обычный тост не должен остаться настойчивым.
+        el.setAttribute('role', 'status');
+        el.setAttribute('aria-live', 'polite');
         el.textContent = '';
     }
     // action — подпись кнопки рядом с текстом (доска зовёт с «Списано»),
@@ -1013,6 +1017,13 @@
         clearTimeout(toastTimer);
         el.hidden = false;
         el.classList.toggle('toast-error', Boolean(isError));
+        // A5: ошибка объявляется настойчиво (role="alert" — assertive),
+        // обычное сообщение — вежливо (role="status" — polite). Меняем
+        // атрибуты на том же узле: контейнер создаётся в разметке прототипа,
+        // а текст дописывается после смены роли, поэтому скринридер
+        // объявляет именно новое сообщение.
+        el.setAttribute('role', isError ? 'alert' : 'status');
+        el.setAttribute('aria-live', isError ? 'assertive' : 'polite');
         if (action) {
             el.innerHTML = '<span>' + esc(text) + '</span>' +
                 '<button type="button" class="btn-quiet" id="kb-toast-action">' + esc(action) + '</button>' +
@@ -1395,11 +1406,29 @@
     // без флага слушатель сабмита накладывался бы снова и одно нажатие «Войти»
     // отправляло несколько POST /auth/login (и несколько bootApi()).
     var loginBound = false;
+    // A4: оверлей входа — обычный <div>, а не <dialog>: приложение под ним
+    // оставалось в порядке табуляции, и Tab из формы входа уходил в
+    // невидимый за ней интерфейс. Пока оверлей показан, всё, кроме него
+    // самого, помечено inert — корень приложения .app и его соседи по body
+    // (ссылка «К содержимому», контейнер печатного листа). Оверлей лежит
+    // ВНЕ .app (его вставляет сборщик перед </body>), поэтому гасить его не
+    // нужно. При скрытии оверлея inert снимается, иначе интерфейс остался бы
+    // мёртвым.
+    function setAppInert(on) {
+        const overlay = document.getElementById('login-overlay');
+        const kids = document.body ? Array.prototype.slice.call(document.body.children) : [];
+        kids.forEach(function (node) {
+            if (node === overlay || node.tagName === 'SCRIPT') return;
+            if (on) node.setAttribute('inert', '');
+            else node.removeAttribute('inert');
+        });
+    }
     function showLogin(message) {
         setText('Требуется вход');
         const overlay = document.getElementById('login-overlay');
         if (!overlay) return;
         overlay.hidden = false;
+        setAppInert(true);
         const errorEl = document.getElementById('login-error');
         if (message) errorEl.textContent = message;
         if (!loginBound) {
@@ -1429,6 +1458,10 @@
                 // логина показывался «Сервер недоступен» в уже скрытой форме:
                 // пользователь оставался с пустой оболочкой без showFatal.
                 overlay.hidden = true;
+                // A4: вход удался — интерфейс снова доступен с клавиатуры.
+                // Снимаем inert ДО загрузки данных: если bootApi() упадёт с
+                // 401, showLogin() поставит inert обратно.
+                setAppInert(false);
                 try {
                     // bootApi() вызовет /auth/me и перезапишет роль подтверждённой.
                     await bootApi();

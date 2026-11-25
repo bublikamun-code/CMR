@@ -18,7 +18,7 @@
 .kb-toolbar select,
 .kb-filters-panel select {
     font: inherit; font-size: var(--font-ui); font-weight: 600; color: var(--text);
-    background: var(--surface); border: 1px solid var(--border-strong);
+    background: var(--surface); border: 1px solid var(--border-input);
     border-radius: var(--r-pill); padding: 7px 12px; min-width: 150px;
 }
 .kb-filters-panel {
@@ -69,7 +69,9 @@
 }
 .kb-col-sum { margin-left: auto; font-size: var(--font-micro); color: var(--muted); }
 .kb-cards { overflow-y: auto; padding: var(--s2); display: flex; flex-direction: column; gap: var(--s2); min-height: 0; }
-.kb-empty { color: var(--faint); font-size: var(--font-ui); padding: var(--s3); text-align: center; }
+/* «Пусто» в колонке — текст 12px: --faint давал 3.01:1 на --surface (ниже
+   порога 4.5:1), --muted — 5.61:1. */
+.kb-empty { color: var(--muted); font-size: var(--font-ui); padding: var(--s3); text-align: center; }
 
 /* ---------- Скелет ожидания ----------
    Модули доски подгружаются после критических данных, поэтому контейнер
@@ -131,7 +133,9 @@
    приглушаем выбранное значение — класс переезжает на контейнер поля вместе
    с атрибутами label (enhanceOne, shell-v2-select.js). Подпись «(отключён)»
    остаётся видимой и в списке, и в значении. */
-#kb-dialog .kb-mgr-off .kb-select-value { color: var(--faint); }
+/* Значение поля «Менеджер» при выключенном сотруднике — это текст 12px,
+   поэтому --muted (5.61:1), а не --faint (3.01:1). */
+#kb-dialog .kb-mgr-off .kb-select-value { color: var(--muted); }
 
 /* ---------- Карточка ---------- */
 .kb-card {
@@ -253,8 +257,10 @@
     --kb-ico: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'><path d='m3 7 9-4 9 4v10l-9 4-9-4V7Zm0 0 9 4 9-4M12 11v10m-5-6 3 3 6-6'/></svg>");
 }
 /* Цветной акцент колонки — тонкая полоса сверху; цвет задаёт справочник
-   статусов через --stage-color (имя токена или hex из админки). */
-.kb-col { border-top: 3px solid var(--stage-color, var(--faint)); }
+   статусов через --stage-color (имя токена или hex из админки). Запасной
+   цвет — сигнальная полоса, её должно быть видно: --muted, а не --faint
+   (2.74:1 на --surface-2). */
+.kb-col { border-top: 3px solid var(--stage-color, var(--muted)); }
 
 /* ---------- Компактный режим: меньше воздуха, текст читаемый ---------- */
 .kb-root.kb-normal .kb-card { padding: var(--s3) var(--s4); }
@@ -296,7 +302,7 @@
 #kb-dialog .kb-detail-note .kb-group-join { margin-top: var(--s3); }
 /* Инлайн-правка накладной в карточке */
 .kb-doc-edit label { display: flex; flex-direction: column; gap: 4px; font-size: var(--font-ui); color: var(--muted); margin-bottom: var(--s2); }
-.kb-doc-edit input { font: inherit; color: var(--text); background: var(--surface-2); border: 1px solid var(--border-strong); border-radius: var(--r-md); padding: 7px 9px; width: 100%; box-sizing: border-box; }
+.kb-doc-edit input { font: inherit; color: var(--text); background: var(--surface-2); border: 1px solid var(--border-input); border-radius: var(--r-md); padding: 7px 9px; width: 100%; box-sizing: border-box; }
 .kb-group-kv { margin-bottom: var(--s3); max-height: 30vh; overflow: auto; }
 /* Групповая накладная: сумма по КАЖДОЙ карточке (частичная выписка).
    Список и итог — на всю ширину формы (.kb-form — сетка в две колонки). */
@@ -367,8 +373,8 @@
     padding: var(--s5); max-width: 560px; width: min(92vw, 560px);
     box-shadow: var(--sh-2); position: relative;
 }
-.kb-dialog::backdrop { background: rgba(27, 42, 36, .45); }
-html[data-theme="dark"] .kb-dialog::backdrop { background: rgba(0, 0, 0, .6); }
+/* Затемнение оверлея — общий токен темы (--backdrop). */
+.kb-dialog::backdrop { background: var(--backdrop); }
 .kb-dialog h2 { font-size: var(--font-h1); letter-spacing: -.3px; }
 .kb-form { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s3); margin-top: var(--s4); }
 .kb-form .kb-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
@@ -376,7 +382,7 @@ html[data-theme="dark"] .kb-dialog::backdrop { background: rgba(0, 0, 0, .6); }
 .kb-form label { font-size: var(--font-ui); font-weight: 600; }
 .kb-form input {
     font: inherit; font-size: var(--font-body); color: var(--text);
-    background: var(--surface-2); border: 1px solid var(--border-strong);
+    background: var(--surface-2); border: 1px solid var(--border-input);
     border-radius: var(--r-md); padding: 8px 10px; width: 100%; min-width: 0;
 }
 .kb-form input[aria-invalid="true"] { border-color: var(--danger); }
@@ -446,7 +452,7 @@ html[data-theme="dark"] .kb-dialog::backdrop { background: rgba(0, 0, 0, .6); }
 #kb-assembly-dialog .kb-asm-field label { font-size: var(--font-ui); font-weight: 600; }
 #kb-assembly-dialog .kb-asm-field input {
     font: inherit; font-size: var(--font-body); color: var(--text);
-    background: var(--surface-2); border: 1px solid var(--border-strong);
+    background: var(--surface-2); border: 1px solid var(--border-input);
     border-radius: var(--r-md); padding: 8px 10px; width: 100%; min-width: 0;
 }
 #kb-assembly-dialog .kb-asm-error { color: var(--danger); font-size: var(--font-ui); font-weight: 600; margin: 6px 0 0; min-height: 0; }

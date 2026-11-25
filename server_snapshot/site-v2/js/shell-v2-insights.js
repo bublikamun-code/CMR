@@ -376,14 +376,22 @@
         });
         var tbody = document.getElementById('cl-rows');
         tbody.innerHTML = rows.map(function (c) {
-            return '<tr tabindex="0" data-cl-id="' + esc(c.id) + '" aria-label="Открыть карточку клиента ' + esc(c.name) + '">' +
+            // A7: у строки больше нет aria-label — он подменял содержимое строки
+            // (УНП, контакты, адрес) одной фразой «Открыть карточку клиента…».
+            // Имя строки остаётся в её ячейках, а действие названо на самом
+            // элементе действия (A1). Роль row у <tr> неявная, tabindex="0"
+            // и обработчик Enter/Space на строке — на месте.
+            return '<tr tabindex="0" data-cl-id="' + esc(c.id) + '">' +
                 '<td><div class="who"><span class="avatar sm neutral">' + esc(initialsOf(c.name)) + '</span><b>' + esc(c.name) + '</b></div></td>' +
                 '<td class="unp">' + esc(c.unp || '—') + '</td>' +
                 '<td class="trunc">' + esc(formatContacts(c.contact_person) || '—') + '</td>' +
                 '<td class="trunc" title="' + esc(c.address || '') + '">' + esc(c.address || '—') + '</td>' +
                 '<td><div class="row row-tight">' +
-                '<button class="icon-action" data-cl-edit="' + esc(c.id) + '" title="Редактировать клиента" tabindex="-1"><svg class="i-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 20h4l10-10-4-4L4 16z"/></svg></button>' +
-                '<button class="icon-action danger" data-cl-delete="' + esc(c.id) + '" title="Удалить клиента" tabindex="-1"><svg class="i-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M9 6V4h6v2M6 6l1 14h10l1-14"/></svg></button>' +
+                // A1: кнопки вернулись в порядок табуляции (tabindex="-1" убирали
+                // их из клавиатуры) и получили доступное имя с названием клиента.
+                // Это <button type="button">, поэтому Enter/Space дают click.
+                '<button type="button" class="icon-action" data-cl-edit="' + esc(c.id) + '" title="Редактировать клиента" aria-label="Редактировать клиента — ' + esc(c.name) + '"><svg class="i-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 20h4l10-10-4-4L4 16z"/></svg></button>' +
+                '<button type="button" class="icon-action danger" data-cl-delete="' + esc(c.id) + '" title="Удалить клиента" aria-label="Удалить клиента — ' + esc(c.name) + '"><svg class="i-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M9 6V4h6v2M6 6l1 14h10l1-14"/></svg></button>' +
                 '</div></td></tr>';
         }).join('');
         var count = document.getElementById('cl-count');
@@ -430,7 +438,7 @@
         var cashHtml = '';
         if (window.V2Api && window.V2Api.token()) {
             cashHtml = '<div class="trow" data-cl-cash><span class="grow"><span class="t">Баланс кассы клиента</span><div class="sub" id="cl-cash-line" aria-live="polite">загружается…</div></span>' +
-                '<span class="row cl-cash-controls"><input id="cl-cash-amount" class="cl-cash-amount" inputmode="decimal" placeholder="Оплата, BYN">' +
+                '<span class="row cl-cash-controls"><input id="cl-cash-amount" class="cl-cash-amount" inputmode="decimal" placeholder="Оплата, BYN" aria-label="Сумма внесения наличных в кассу клиента">' +
                 '<button type="button" class="btn btn-primary btn-sm" id="cl-cash-add">Принять</button></span></div>';
         }
         // Волна C (24.10): журнал денег клиента (касса/возвраты/привязки)
@@ -480,11 +488,16 @@
             '<div class="kpi-item kpi-item-compact"><div><div class="kpi-label">Оплачено</div><div class="kpi-value num kpi-value-large">' + money(paid) + '</div></div></div>' +
             '<div class="kpi-item kpi-item-compact"><div><div class="kpi-label">Просрочено</div><div class="kpi-value num kpi-value-large' + (overdue.length ? ' stat-danger' : '') + '">' + overdue.length + '</div></div></div>' +
             '</div>' +
-            '<div class="tabs-line">' + clTabs.map(function (t) {
-                return '<button type="button" class="tab' + (clTab === t[0] ? ' active' : '') + '" data-cl-tab="' + t[0] + '">' + t[1] + '</button>';
+            // A6: вкладки дровера — полноценный tablist/tab/tabpanel, как
+            // вкладки карточки сделки (shell-v2-board.js). Идентификаторы
+            // стабильные: дровер в DOM один, поэтому конфликтов нет.
+            '<div class="tabs-line" role="tablist" aria-label="Разделы карточки клиента">' + clTabs.map(function (t) {
+                var selected = clTab === t[0];
+                return '<button type="button" role="tab" id="cl-tab-' + t[0] + '" class="tab' + (selected ? ' active' : '') + '" data-cl-tab="' + t[0] + '" aria-controls="cl-panel-' + t[0] + '" aria-selected="' + (selected ? 'true' : 'false') + '" tabindex="' + (selected ? '0' : '-1') + '">' + t[1] + '</button>';
             }).join('') + '</div>' +
             clTabs.map(function (t) {
-                return '<div data-cl-panel="' + t[0] + '"' + (clTab === t[0] ? '' : ' hidden') + '>' + (panels[t[0]] || '') + '</div>';
+                var selected = clTab === t[0];
+                return '<div role="tabpanel" id="cl-panel-' + t[0] + '" data-cl-panel="' + t[0] + '" aria-labelledby="cl-tab-' + t[0] + '"' + (selected ? '' : ' hidden') + '>' + (panels[t[0]] || '') + '</div>';
             }).join('') +
             '</div>' +
             '<div class="drawer-foot">' +
@@ -503,7 +516,12 @@
         if (!drawer || !drawer.querySelector('[data-cl-tab="' + name + '"]')) return;
         clTab = name;
         drawer.querySelectorAll('[data-cl-tab]').forEach(function (button) {
-            button.classList.toggle('active', button.dataset.clTab === name);
+            var selected = button.dataset.clTab === name;
+            button.classList.toggle('active', selected);
+            // A6: синхронизируем ARIA-состояние вкладки и roving tabindex —
+            // в фокусе только активная вкладка.
+            button.setAttribute('aria-selected', String(selected));
+            button.tabIndex = selected ? 0 : -1;
         });
         drawer.querySelectorAll('[data-cl-panel]').forEach(function (panel) {
             panel.hidden = panel.dataset.clPanel !== name;
@@ -529,6 +547,13 @@
     });
     rows.addEventListener('keydown', function (e) {
         if (e.key !== 'Enter' && e.key !== ' ') return;
+        // A1: Enter/Space на кнопке-действии («редактировать», «удалить»)
+        // должен сработать как нажатие кнопки. Раньше кнопки были вне
+        // табуляции (tabindex="-1"), и перехват не мешал; теперь нельзя
+        // отменять действие клавиши (preventDefault) — иначе кнопка не
+        // сработает. Строка кликабельна сама по себе, так что перехват
+        // нужен только когда фокус на самой строке.
+        if (e.target.closest('button, a, input, select, textarea')) return;
         var tr = e.target.closest('[data-cl-id]');
         if (tr) { e.preventDefault(); selectedClient = tr.dataset.clId; renderDrawer(); }
     });
@@ -550,6 +575,24 @@
             selectedClient = D.clients.length ? D.clients[0].id : null;
             renderClients();
         }
+    });
+    // A6: стрелки по вкладкам дровера (Left/Right/Home/End) — как в карточке
+    // сделки (shell-v2-board.js). Слушатель висит на #cl-drawer, а не на
+    // кнопке: содержимое дровера перестраивается целиком при перерисовке.
+    document.getElementById('cl-drawer').addEventListener('keydown', function (e) {
+        var tab = e.target.closest('[data-cl-tab]');
+        if (!tab) return;
+        if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].indexOf(e.key) === -1) return;
+        e.preventDefault();
+        var drawer = document.getElementById('cl-drawer');
+        var tabs = Array.prototype.slice.call(drawer.querySelectorAll('[data-cl-tab]'));
+        var index = tabs.indexOf(tab);
+        if (index < 0) return;
+        var next = e.key === 'Home' ? 0 : e.key === 'End' ? tabs.length - 1 :
+            (index + (e.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
+        setClientTab(tabs[next].dataset.clTab);
+        var target = drawer.querySelector('[data-cl-tab="' + tabs[next].dataset.clTab + '"]');
+        if (target) target.focus();
     });
 
     // ── Печать: финансовая сводка клиента (волна E) ─────────────────────
@@ -1387,7 +1430,7 @@
         block.setAttribute('data-cl-balance-block', '1');
         block.innerHTML = '<p class="fin-note" data-cl-balance>Баланс кассы: загружается…</p>' +
             '<div class="row payment-row">' +
-            '<input data-cl-pay-amount class="payment-amount" inputmode="decimal" placeholder="Оплата, BYN">' +
+            '<input data-cl-pay-amount class="payment-amount" inputmode="decimal" placeholder="Оплата, BYN" aria-label="Сумма оплаты в кассу клиента">' +
             '<button type="button" class="btn btn-primary btn-sm" data-cl-pay="' + clientId + '">Принять оплату</button></div>';
         body.insertAdjacentElement('afterbegin', block);
         if (!window.V2Api || !window.V2Api.token()) {

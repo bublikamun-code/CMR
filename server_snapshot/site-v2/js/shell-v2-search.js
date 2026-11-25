@@ -17,6 +17,16 @@
     panel.setAttribute('role', 'listbox');
     panel.setAttribute('aria-label', 'Результаты поиска');
     wrap.appendChild(panel);
+    // A3: пустое состояние («ничего не найдено») живёт ВНЕ списка: внутри
+    // role="listbox" такой текст читается как ещё один option. Отдельная
+    // коробка выглядит так же (тот же класс), но не является списком.
+    var emptyBox = document.createElement('div');
+    emptyBox.className = 'v2-search-panel';
+    emptyBox.id = 'v2-search-empty';
+    emptyBox.hidden = true;
+    emptyBox.setAttribute('role', 'status');
+    emptyBox.setAttribute('aria-live', 'polite');
+    wrap.appendChild(emptyBox);
 
     var timer = 0;
     var results = [];   // плоский список строк панели — для стрелок и Enter
@@ -81,15 +91,25 @@
     function render(q, data) {
         results = [];
         activeIndex = -1;
+        // A3: список перестроен — активного элемента больше нет, ссылку
+        // на него снимаем, иначе aria-activedescendant указывал бы на
+        // удалённый узел.
+        input.removeAttribute('aria-activedescendant');
+        // list — data или пустой объект: render() зовётся и с data=null
+        // (ошибка запроса), и без него чтение data.clients роняло функцию
+        // до показа пустого состояния.
+        var list = data || {};
         var groups = [
-            { key: 'clients', title: 'Клиенты', rows: data.clients || [] },
-            { key: 'cards', title: 'Сделки', rows: data.cards || [] },
-            { key: 'suppliers', title: 'Поставщики', rows: data.suppliers || [] }
+            { key: 'clients', title: 'Клиенты', rows: list.clients || [] },
+            { key: 'cards', title: 'Сделки', rows: list.cards || [] },
+            { key: 'suppliers', title: 'Поставщики', rows: list.suppliers || [] }
         ];
         var html = '';
+        var hasResults = false;
         groups.forEach(function (g) {
             if (!g.rows.length) return;
-            html += '<div class="v2-search-group">' + esc(g.title) + '</div>';
+            hasResults = true;
+            var rowsHtml = '';
             g.rows.forEach(function (row) {
                 var idx = results.length;
                 results.push({ kind: g.key, id: row.id });
@@ -104,38 +124,70 @@
                     main = row.name;
                     sub = [row.unp, row.phone].filter(Boolean).join(' · ');
                 }
-                html += '<button type="button" class="v2-search-row" role="option" aria-selected="false" data-idx="' + idx + '">' +
+                // A3: у каждого option свой id — на него ссылается
+                // aria-activedescendant у поля ввода.
+                rowsHtml += '<button type="button" class="v2-search-row" role="option" id="v2-sr-opt-' + idx + '" aria-selected="false" data-idx="' + idx + '">' +
                     '<span class="main">' + esc(main) + '</span>' +
                     (sub ? '<span class="sub">' + esc(sub) + '</span>' : '') +
                     '</button>';
             });
+            // A3: группа — role="group" с подписью. Заголовок внутри группы
+            // скрыт от скринридера (подпись группы его заменяет), иначе он
+            // читается дважды.
+            html += '<div role="group" aria-label="' + esc(g.title) + '">' +
+                '<div class="v2-search-group" aria-hidden="true">' + esc(g.title) + '</div>' +
+                rowsHtml + '</div>';
         });
-        if (!html) {
-            html = '<p class="v2-search-empty">' +
+        if (hasResults) {
+            emptyBox.hidden = true;
+            emptyBox.innerHTML = '';
+            panel.innerHTML = html;
+            panel.hidden = false;
+            input.setAttribute('aria-expanded', 'true');
+        } else {
+            // Пустое состояние — вне role="listbox".
+            panel.innerHTML = '';
+            panel.hidden = true;
+            emptyBox.hidden = false;
+            emptyBox.innerHTML = '<p class="v2-search-empty">' +
                 (data === null ? 'Не удалось выполнить поиск' : 'Ничего не найдено') + '</p>';
+            // Списка (aria-controls) нет — комбобокс свернут, сообщение
+            // объявляет сама живая область emptyBox.
+            input.setAttribute('aria-expanded', 'false');
         }
-        panel.innerHTML = html;
-        panel.hidden = false;
-        input.setAttribute('aria-expanded', 'true');
     }
 
     function setActive(index) {
         var rows = panel.querySelectorAll('.v2-search-row');
-        if (!rows.length) return;
+        if (!rows.length) {
+            activeIndex = -1;
+            input.removeAttribute('aria-activedescendant');
+            return;
+        }
         activeIndex = (index + rows.length) % rows.length;
         rows.forEach(function (row, i) {
             var active = i === activeIndex;
             row.classList.toggle('active', active);
             row.setAttribute('aria-selected', String(active));
         });
-        rows[activeIndex].scrollIntoView({ block: 'nearest' });
+        var activeRow = rows[activeIndex];
+        // A3: фокус остаётся в поле ввода, поэтому активный результат
+        // объявляется через aria-activedescendant — без него скринридер
+        // молчал при переборе стрелками.
+        if (activeRow && activeRow.id) input.setAttribute('aria-activedescendant', activeRow.id);
+        else input.removeAttribute('aria-activedescendant');
+        activeRow.scrollIntoView({ block: 'nearest' });
     }
 
     function closePanel() {
         panel.hidden = true;
         panel.innerHTML = '';
+        emptyBox.hidden = true;
+        emptyBox.innerHTML = '';
         results = [];
         activeIndex = -1;
+        // A3: список закрыт — ссылка на активный option больше не нужна.
+        input.removeAttribute('aria-activedescendant');
         input.setAttribute('aria-expanded', 'false');
     }
 
@@ -193,10 +245,12 @@
 
     // Клик мимо панели закрывает её; фокус в поле — панель живёт.
     document.addEventListener('click', function (e) {
-        if (!panel.hidden && !wrap.contains(e.target)) closePanel();
+        if ((!panel.hidden || !emptyBox.hidden) && !wrap.contains(e.target)) closePanel();
     });
     input.addEventListener('focus', function () {
-        if (panel.innerHTML && input.value.trim()) panel.hidden = false;
+        if (!input.value.trim()) return;
+        if (panel.innerHTML) panel.hidden = false;
+        else if (emptyBox.innerHTML) emptyBox.hidden = false;
     });
 
     // Ctrl+K / Cmd+K — стандартный хоткей поиска.

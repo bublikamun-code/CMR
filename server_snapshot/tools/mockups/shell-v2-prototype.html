@@ -111,9 +111,18 @@
     --faint: #8b968f;
     --border: #c8d0c7;
     --border-strong: #aab5a8;
+    /* Граница поля ввода: WCAG 1.4.11 требует ≥3:1 к фону поля — у
+       --border-strong на --surface всего 2.09:1, и рамка поля была единственным
+       носителем формы. Новый токен: 3.70:1 на --surface, 3.33 на --surface-2,
+       3.06 на --surface-3, 3.36 на --bg. Декоративные границы (разделители,
+       кнопки, таблицы) остаются на --border/--border-strong. */
+    --border-input: #7e867c;
     /* Стрелки прокрутки рельса: в тёмной теме границы темнее, и тень-стрелка
        на тёмном фоне читается, а на светлом — нет (U-15). */
     --rail-arrow: #aab5a8;
+    /* Затемнение оверлеев (диалоги, палитра) — один токен на обе темы:
+       светлая — тёплый тёмный, тёмная — нейтральный чёрный. */
+    --backdrop: rgba(27, 42, 36, .45);
     /* Терракота CRM Call (#c65c3b) углублена на полтона: белый текст на
        акценте давал 4.14:1 — ниже порога WCAG AA для обычного текста.
        Теперь 5.35:1 на кнопке и 4.87:1 как цвет текста на бумаге;
@@ -155,13 +164,23 @@ html[data-theme="dark"] {
     --bg: #131a16;
     --surface: #1b241f;
     --surface-2: #202b24;
-    --surface-3: #202b26;
+    /* Третья поверхность была почти тем же цветом, что вторая (1.002:1) —
+       «выбранный» и «под курсором» пункты кастомного селекта неразличимы.
+       Теперь 1.062:1 к --surface-2, как в светлой теме (1.090). */
+    --surface-3: #262f29;
     --text: #e7ece8;
     --muted: #9daea3;
     --faint: #7c8a80;
     --border: #33413a;
     --border-strong: #44544b;
-    --rail-arrow: #555c57;
+    /* Граница поля ввода в тёмной теме: ≥3:1 (WCAG 1.4.11) — 3.52 на --surface,
+       3.24 на --surface-2, 3.05 на --surface-3, 3.91 на --bg. */
+    --border-input: #6b7a70;
+    /* Стрелки прокрутки рельса были 2.32:1 на --surface и не читались;
+       теперь 3.21:1. */
+    --rail-arrow: #6a726c;
+    /* Затемнение оверлеев в тёмной теме — нейтральный чёрный (0.6). */
+    --backdrop: rgba(0, 0, 0, .6);
     /* Тёмная тема: акцент светлее (CRM Call #d96b45 → #e07a55), а чернила
        на нём — тёмные, а не белые: белый на терракоте давал 3.36:1.
        Теперь 5.97:1 на кнопке и 4.75:1 для бейджа на тинте. */
@@ -246,10 +265,13 @@ button { font: inherit; color: inherit; cursor: pointer; border: none; backgroun
 .topbar-right { margin-left: auto; display: flex; align-items: center; gap: var(--s2); }
 .search-pill {
     display: flex; align-items: center; gap: var(--s2); min-width: 250px;
-    background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-pill);
+    background: var(--surface); border: 1px solid var(--border-input); border-radius: var(--r-pill);
     padding: 7px 8px 7px 14px; color: var(--muted); font-size: var(--font-ui);
 }
-.search-pill:hover { border-color: var(--border-strong); }
+/* .search-pill — это <input type="search">, его рамка обязана набирать 3:1
+   (WCAG 1.4.11). Ховер — обычное затемнение границы до --muted (5.61:1),
+   а не --border-strong: тот на --surface даёт 2.09:1. */
+.search-pill:hover { border-color: var(--muted); }
 .search-pill kbd {
     margin-left: auto; font-family: inherit; font-size: var(--font-micro); font-weight: 700;
     background: var(--surface-3); color: var(--muted); border-radius: var(--r-sm); padding: 2px 7px;
@@ -261,7 +283,10 @@ button { font: inherit; color: inherit; cursor: pointer; border: none; backgroun
 .icon-btn:hover { background: var(--surface); color: var(--text); }
 .icon-btn .dot {
     position: absolute; top: 2px; right: 2px; min-width: 15px; height: 15px; padding: 0 4px;
-    border-radius: var(--r-pill); background: var(--danger); color: #fff;
+    /* Счётчик на заливке --danger: в тёмной теме белый давал 2.49:1 и цифра
+       пропадала. --accent-ink — тёмные чернила темы: 7.10:1 в тёмной и
+       6.34:1 в светлой (там --accent-ink светлый, вид не меняется). */
+    border-radius: var(--r-pill); background: var(--danger); color: var(--accent-ink);
     font-size: 9px; font-weight: 800; display: grid; place-items: center; border: 2px solid var(--bg);
 }
 .avatar {
@@ -467,7 +492,8 @@ td.trunc { text-overflow: ellipsis; }
 .who { display: flex; align-items: center; gap: 10px; }
 
 /* ============ ⌘K ПАЛИТРА ============ */
-.palette { position: fixed; inset: 0; background: rgba(23, 26, 23, .38); display: none; align-items: flex-start; justify-content: center; padding-top: 12vh; z-index: 100; }
+/* Оверлей палитры — общий токен затемнения темы (--backdrop). */
+.palette { position: fixed; inset: 0; background: var(--backdrop); display: none; align-items: flex-start; justify-content: center; padding-top: 12vh; z-index: 100; }
 .palette.open { display: flex; }
 .palette-box { width: 560px; max-width: 92vw; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-xl); box-shadow: var(--sh-2); overflow: hidden; }
 .palette-input { display: flex; align-items: center; gap: 10px; padding: var(--s4) var(--s5); border-bottom: 1px solid var(--border); }
@@ -548,8 +574,11 @@ td.trunc { text-overflow: ellipsis; }
 }
 .trow button.box { cursor: pointer; }
 .trow button.box:hover { border-color: var(--accent); }
-.trow button.box[aria-pressed="true"] { background: var(--ok); border-color: transparent; color: #fff; }
-.trow.done .box { background: var(--ok); border-color: transparent; color: #fff; }
+/* Галочка «выполнено» на заливке --ok: в тёмной теме белая давала 1.99:1
+   и отметка не была видна вовсе. --accent-ink (тёмные чернила темы) — 8.88:1
+   в тёмной и 6.34:1 в светлой. */
+.trow button.box[aria-pressed="true"] { background: var(--ok); border-color: transparent; color: var(--accent-ink); }
+.trow.done .box { background: var(--ok); border-color: transparent; color: var(--accent-ink); }
 .trow .t { font-weight: 600; }
 .trow.done .t { text-decoration: line-through; color: var(--muted); }
 .trow .sub { font-size: var(--font-micro); color: var(--muted); }
@@ -636,8 +665,9 @@ td.trunc { text-overflow: ellipsis; }
     padding: var(--s5); border: 1px solid var(--border); border-radius: var(--r-lg);
     background: var(--surface); color: var(--text); box-shadow: var(--sh-2);
 }
-.cal-day-dialog::backdrop { background: rgba(23, 26, 23, .45); }
-html[data-theme="dark"] .cal-day-dialog::backdrop { background: rgba(0, 0, 0, .6); }
+/* Затемнение оверлея — общий токен темы (--backdrop): светлая — rgba(27,42,36,.45),
+   тёмная — rgba(0,0,0,.6). Отдельное правило для тёмной темы больше не нужно. */
+.cal-day-dialog::backdrop { background: var(--backdrop); }
 .cal-day-dialog h2 { margin: 0 0 var(--s3); font-size: var(--font-h2); letter-spacing: -.2px; }
 .cal-day-dialog .trow { width: 100%; text-align: left; }
 .cal-day-dialog .trow .t, .cal-day-dialog .trow .sub { display: block; }
@@ -695,7 +725,7 @@ html[data-theme="dark"] #view-fin { --fin-muted: #b1b8b1; color-scheme: dark; }
 #view-fin tr[data-card]:hover { background: var(--surface-2); }
 #view-fin input[type="search"] {
     width: 100%; min-width: 0; padding: 10px 12px; font: inherit; color: var(--text);
-    background: var(--surface-2); border: 1px solid var(--border-strong); border-radius: var(--r-md);
+    background: var(--surface-2); border: 1px solid var(--border-input); border-radius: var(--r-md);
 }
 #view-fin input::placeholder { color: var(--fin-muted); opacity: 1; }
 #view-fin input[type="checkbox"] { width: 24px; height: 24px; flex: 0 0 24px; accent-color: var(--accent); cursor: pointer; }
@@ -731,7 +761,8 @@ html[data-theme="dark"] #view-fin { --fin-muted: #b1b8b1; color-scheme: dark; }
 #view-fin .fin-search input::-webkit-search-results-button {
     -webkit-appearance: none; appearance: none; display: none;
 }
-#view-fin .fin-search.is-open { background: var(--surface); border-color: var(--border-strong); }
+/* Раскрытая пилюля поиска — видимая рамка поля ввода: 3:1 (WCAG 1.4.11). */
+#view-fin .fin-search.is-open { background: var(--surface); border-color: var(--border-input); }
 #view-fin .fin-search.is-open input {
     width: 250px; padding: 0 34px 0 8px; opacity: 1; visibility: visible;
 }
@@ -773,8 +804,14 @@ html[data-theme="dark"] #view-fin { --fin-muted: #b1b8b1; color-scheme: dark; }
 #view-fin .fin-table td { vertical-align: top; }
 #view-fin .fin-table small { display: block; color: var(--fin-muted); margin-top: 5px; }
 #view-fin .fin-table .num { white-space: nowrap; }
+/* WCAG 2.5.8: мишень — не меньше 24×24. У этих двух кнопок был inline без
+   отступов (высота ~19px). Теперь это inline-flex с min-height: 24px и
+   вертикальным padding 2px: текст в ячейке не смещается, высота строки
+   растёт на те же 5px у всех строк реестра (ширины колонок не зависят от
+   содержимого — у таблиц реестра table-layout: fixed). */
 #view-fin :is(.fin-date-edit-link, .fin-row-open) {
-    display: inline; margin: 0; padding: 0; border: 0; border-radius: 0;
+    display: inline-flex; align-items: center; min-height: 24px; padding: 2px 0;
+    margin: 0; border: 0; border-radius: 0;
     appearance: none; -webkit-appearance: none; background: transparent;
     color: inherit; font: inherit; line-height: inherit; text-align: start; cursor: pointer;
 }
@@ -2227,7 +2264,7 @@ svg.i-sm { width: 14px; height: 14px; flex: 0 0 auto; }
             <td class="num">${money(r.amount)}</td><td class="num">Оплачено ${money(r.paid)}<small>Долг ${money(r.amount - r.paid)}</small></td>
             <td>${esc(r.store)}<small>${esc(r.estimate)}</small></td><td>${tnText(r)}</td>
             <td>${checkbox(r, 'calculated', 'Просчёт')}</td><td>${checkbox(r, 'posted', 'Списано')}</td>
-            <td><details><summary>Реквизиты и примечание</summary><p>${printLine(r)}</p><p>${authorityLine(r)}</p><textarea class="fin-note-edit" data-record="${r.id}" rows="3" placeholder="Примечание (сохраняется автоматически)">${esc(r.note || '')}</textarea></details></td>
+            <td><details><summary>Реквизиты и примечание</summary><p>${printLine(r)}</p><p>${authorityLine(r)}</p><textarea class="fin-note-edit" data-record="${r.id}" rows="3" aria-label="Примечание к оплате" placeholder="Примечание (сохраняется автоматически)">${esc(r.note || '')}</textarea></details></td>
         </tr>`;
     }
     function documentRowHtml(r, kanban) {
@@ -2690,7 +2727,7 @@ svg.i-sm { width: 14px; height: 14px; flex: 0 0 auto; }
         const r = byId.get(button.dataset.record);
         if (!r) return;
         const iso = r.date.split('.').reverse().join('-');
-        button.outerHTML = `<input type="date" class="fin-date-input" data-record="${r.id}" value="${iso}">`;
+        button.outerHTML = `<input type="date" class="fin-date-input" data-record="${r.id}" value="${iso}" aria-label="Дата оплаты">`;
         const input = document.querySelector(`.fin-date-input[data-record="${r.id}"]`);
         input.finRecord = r;
         input.focus();

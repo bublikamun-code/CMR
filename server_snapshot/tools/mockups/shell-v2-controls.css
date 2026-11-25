@@ -4,7 +4,7 @@ html[data-theme="dark"] { color-scheme: dark; }
 * { scrollbar-width: thin; scrollbar-color: var(--border-strong) var(--surface-2); }
 ::-webkit-scrollbar { width: 8px; height: 8px; }
 ::-webkit-scrollbar-track { background: var(--surface-2); }
-::-webkit-scrollbar-thumb { background: var(--border-strong); border: 2px solid var(--surface-2); border-radius: 99px; }
+::-webkit-scrollbar-thumb { background: var(--border-strong); border: 2px solid var(--surface-2); border-radius: var(--r-pill); }
 ::-webkit-scrollbar-thumb:hover { background: var(--muted); }
 ::-webkit-scrollbar-corner { background: var(--surface-2); }
 :where(button, input, summary, [tabindex]):focus-visible { outline: 2px solid var(--muted); outline-offset: 3px; }
@@ -31,8 +31,9 @@ body:has(#view-board.active) .content { flex: 1; min-height: 0; padding-bottom: 
 .kb-drag-source { display: none; }
 .kb-dragging .kb-card { cursor: grabbing; }
 .kb-card { cursor: grab; }
-#view-board { --muted: #5b6a61; --faint: #8b968f; }
-html[data-theme="dark"] #view-board { --muted: #9daea3; --faint: #7c8a80; }
+/* Раньше здесь были дубли токенов (#view-board переопределял --muted/--faint
+   теми же значениями, что в :root) — побочного эффекта не давали, но мешали
+   читать правки токенов: правило перекрывало корневое. */
 .kb-board[hidden], .kb-queue[hidden] { display: none; }
 .kb-tools { display: flex; align-items: center; gap: 8px; margin-left: auto; flex-wrap: wrap; min-width: 0; }
 /* overflow-x: auto обязателен: на узком экране переключатель режимов шире
@@ -65,7 +66,9 @@ html[data-theme="dark"] #view-board { --muted: #9daea3; --faint: #7c8a80; }
     background: transparent; border: 1px solid transparent; border-radius: var(--r-pill);
     transition: width 180ms var(--ease), opacity 180ms;
 }
-.kb-search input::placeholder { color: var(--faint); }
+/* Плейсхолдер поиска — это текст: --faint давал 3.01:1 на --surface (мелкий
+   текст ниже порога 4.5:1), --muted — 5.61:1. */
+.kb-search input::placeholder { color: var(--muted); }
 /* Кольцо фокуса у поиска на доске рисует сам input (box-shadow), потому что
    поле без собственной границы: внешняя рамка поверх серой обводки давала
    двойную рамку. Цвет кольца — акцентный, как у остальных текстовых полей. */
@@ -74,6 +77,14 @@ html[data-theme="dark"] #view-board { --muted: #9daea3; --faint: #7c8a80; }
     box-shadow: 0 0 0 2px var(--focus-ring, var(--accent));
 }
 .kb-search input.is-pointer-focus:focus-visible { outline: none; box-shadow: none; }
+/* Режим высокой контрастности: box-shadow там вырезается системой, и кольцо
+   фокуса у поиска на доске пропадало целиком. Рисуем кольцо через outline
+   системным цветом Highlight. */
+@media (forced-colors: active) {
+    .kb-search input:focus-visible {
+        outline: 2px solid Highlight; outline-offset: 1px; box-shadow: none;
+    }
+}
 .kb-search.is-open input {
     width: 220px; padding: 0 34px 0 10px; opacity: 1; visibility: visible;
     background: var(--surface); border-color: transparent;

@@ -5,7 +5,9 @@
 /* Диалог закупок поставщика (волна D): суммы не переносятся. Класс, а не
    inline style — у v2 строгий CSP без unsafe-inline. */
 [data-mgmt] .tbl td.num { white-space: nowrap; }
-[data-mgmt] .search-pill { min-height: 38px; background: var(--surface); color: var(--text); border: 1px solid var(--border-strong); font: inherit; }
+/* Поиск в справочниках — это <input class="search-pill">: рамка поля ввода
+   обязана набирать ≥3:1 (WCAG 1.4.11), поэтому --border-input. */
+[data-mgmt] .search-pill { min-height: 38px; background: var(--surface); color: var(--text); border: 1px solid var(--border-input); font: inherit; }
 /* Скрытие по роли (пункт 9): атрибут hidden на кнопках и ячейках таблицы
    перебивают авторские display (.btn — inline-flex), поэтому здесь свой
    guard; в собранном site-v2 он дублирует общий
@@ -78,7 +80,10 @@
 /* .v2-form-dialog — общий вид формы-диалога вне админки (например,
    клиентская форма #cl-dialog в «Пульте дня»); стили те же, что у #mgmt-dialog. */
 #mgmt-dialog, .v2-form-dialog { margin: auto; width: min(560px, calc(100% - 24px)); max-height: calc(100dvh - 24px); padding: 20px; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: var(--r-lg); overflow: auto; font: inherit; }
-#mgmt-dialog::backdrop, .v2-form-dialog::backdrop { background: rgb(0 0 0 / .3); }
+/* Затемнение оверлея — общий токен темы (--backdrop): светлая — тёплый
+   тёмный .45, тёмная — чёрный .6. Раньше здесь был отдельный чёрный .30,
+   и в тёмной теме он почти не читался. */
+#mgmt-dialog::backdrop, .v2-form-dialog::backdrop { background: var(--backdrop); }
 /* Диалог: короткий вход; выход мгновенный (частые формы — без лишнего движения) */
 #mgmt-dialog[open], .v2-form-dialog[open] { animation: mgmt-dialog-in var(--dur-enter) var(--ease); }
 @keyframes mgmt-dialog-in { from { transform: translateY(8px) scale(.98); opacity: 0; } }
@@ -88,7 +93,7 @@
 .mgmt-fields { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; }
 .mgmt-fields label { display: flex; flex-direction: column; min-width: 0; gap: 4px; font-size: 12px; }
 .mgmt-fields label:has(textarea) { grid-column: 1 / -1; }
-#mgmt-dialog :is(input,textarea,select), .v2-form-dialog :is(input,textarea,select) { min-width: 0; width: 100%; min-height: 38px; padding: 7px 9px; border: 1px solid var(--border-strong); border-radius: var(--r-sm); font: inherit; background: var(--surface); color: var(--text); }
+#mgmt-dialog :is(input,textarea,select), .v2-form-dialog :is(input,textarea,select) { min-width: 0; width: 100%; min-height: 38px; padding: 7px 9px; border: 1px solid var(--border-input); border-radius: var(--r-sm); font: inherit; background: var(--surface); color: var(--text); }
 #mgmt-dialog textarea, .v2-form-dialog textarea { resize: vertical; }
 /* Кнопки в диалогах управления и в админ-панели оставляем с нейтральным
    кольцом — это часть дизайна действий. У полей ввода кольцо акцентное и

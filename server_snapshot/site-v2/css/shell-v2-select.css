@@ -6,7 +6,7 @@ select.kb-select-native { display: none !important; }
 .kb-select-label { font-size: 12px; color: var(--muted, #5b6a61); cursor: pointer; }
 .kb-select-surface {
     box-sizing: border-box; width: 100%; min-width: 0;
-    margin: 0; padding: 0; border: 1px solid var(--border-strong, #aab5a8);
+    margin: 0; padding: 0; border: 1px solid var(--border-input, #7e867c);
     border-radius: var(--r-sm, 8px); background: var(--surface, #fffdf8);
     color: var(--text, #1b2a24); font: inherit;
 }
@@ -36,7 +36,9 @@ select.kb-select-native { display: none !important; }
     outline: 2px solid var(--muted); outline-offset: 2px;
 }
 .kb-select-trigger:disabled { opacity: .6; cursor: not-allowed; }
-.kb-select-surface:has(.kb-select-trigger:disabled) { border-color: var(--border-strong, #aab5a8); }
+/* Выключенный селект: рамка остаётся границей поля ввода (≥3:1), а не
+   декоративной --border-strong. */
+.kb-select-surface:has(.kb-select-trigger:disabled) { border-color: var(--border-input, #7e867c); }
 .kb-select-surface:has([aria-invalid="true"]) { border-color: var(--danger, #a83a24); }
 .kb-select-surface.is-open {
     position: fixed; inset: auto; z-index: 10000; margin: 0;
@@ -153,6 +155,19 @@ select.kb-select-native { display: none !important; }
     box-shadow: none;
 }
 
+/* Режим высокой контрастности: box-shadow там вырезается системой, и кольцо
+   фокуса у плоского поиска с лупой пропадало целиком. Кольцо рисуется через
+   outline системным цветом Highlight.
+   Блок стоит В КОНЦЕ файла намеренно: правила выше с тем же набором
+   селекторов (outline: none) идут позже и перебили бы это правило по порядку
+   в файле, а !important в v2 не любим. */
+@media (forced-colors: active) {
+    #view-board .kb-search input:focus-visible,
+    #view-fin .kb-search input:focus-visible {
+        outline: 2px solid Highlight; outline-offset: 1px; box-shadow: none;
+    }
+}
+
 /* Кольцо фокуса у прокручиваемой таблицы (region role=region tabindex=0)
    прижимается к кромке таблицы, а не очерчивает её отдельной рамкой со всех
    сторон. Базовое правило из shell-v2-prototype.html (outline-offset: -2px)
@@ -219,10 +234,11 @@ select.fprint-select:hover:not(:focus-visible),
 
 /* Ячейка даты в реестре: клик по дате подменяет кнопку на инпут — без
    своих правил браузер рисовал белый (светлая тема) или серый (тёмная)
-   прямоугольник с UA-рамкой внутри аккуратной таблицы. */
+   прямоугольник с UA-рамкой внутри аккуратной таблицы. Рамка поля ввода —
+   ≥3:1 (WCAG 1.4.11), поэтому --border-input, а не --border-strong. */
 #view-fin .fin-date-input {
     font: inherit; font-size: var(--font-ui); color: var(--text);
-    background: var(--surface); border: 1px solid var(--border-strong);
+    background: var(--surface); border: 1px solid var(--border-input);
     border-radius: var(--r-sm); padding: 2px 6px; min-height: 28px;
 }
 
@@ -249,7 +265,7 @@ select.fprint-select:hover:not(:focus-visible),
     height: 34px;
     padding: 0;
     border: 1px solid var(--border);
-    border-radius: 999px;
+    border-radius: var(--r-pill);
     background: var(--surface);
     color: var(--text);
     cursor: pointer;
@@ -262,7 +278,7 @@ select.fprint-select:hover:not(:focus-visible),
     min-width: 17px;
     height: 17px;
     padding: 0 4px;
-    border-radius: 999px;
+    border-radius: var(--r-pill);
     background: var(--accent);
     color: var(--accent-ink);
     font-size: 10px;
@@ -323,7 +339,7 @@ select.fprint-select:hover:not(:focus-visible),
     height: 34px;
     padding: 0;
     border: 1px solid var(--border);
-    border-radius: 999px;
+    border-radius: var(--r-pill);
     background: var(--surface);
     color: var(--text);
     cursor: pointer;
@@ -336,7 +352,7 @@ select.fprint-select:hover:not(:focus-visible),
     min-width: 17px;
     height: 17px;
     padding: 0 4px;
-    border-radius: 999px;
+    border-radius: var(--r-pill);
     background: var(--accent);
     color: var(--accent-ink);
     font-size: 10px;

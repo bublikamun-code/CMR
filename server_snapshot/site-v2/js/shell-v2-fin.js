@@ -682,7 +682,7 @@
             <td class="num">${money(r.amount)}</td><td class="num">Оплачено ${money(r.paid)}<small>Долг ${money(r.amount - r.paid)}</small></td>
             <td>${esc(r.store)}<small>${esc(r.estimate)}</small></td><td>${tnText(r)}</td>
             <td>${checkbox(r, 'calculated', 'Просчёт')}</td><td>${checkbox(r, 'posted', 'Списано')}</td>
-            <td><details><summary>Реквизиты и примечание</summary><p>${printLine(r)}</p><p>${authorityLine(r)}</p><textarea class="fin-note-edit" data-record="${r.id}" rows="3" placeholder="Примечание (сохраняется автоматически)">${esc(r.note || '')}</textarea></details></td>
+            <td><details><summary>Реквизиты и примечание</summary><p>${printLine(r)}</p><p>${authorityLine(r)}</p><textarea class="fin-note-edit" data-record="${r.id}" rows="3" aria-label="Примечание к оплате" placeholder="Примечание (сохраняется автоматически)">${esc(r.note || '')}</textarea></details></td>
         </tr>`;
     }
     function documentRowHtml(r, kanban) {
@@ -1145,7 +1145,7 @@
         const r = byId.get(button.dataset.record);
         if (!r) return;
         const iso = r.date.split('.').reverse().join('-');
-        button.outerHTML = `<input type="date" class="fin-date-input" data-record="${r.id}" value="${iso}">`;
+        button.outerHTML = `<input type="date" class="fin-date-input" data-record="${r.id}" value="${iso}" aria-label="Дата оплаты">`;
         const input = document.querySelector(`.fin-date-input[data-record="${r.id}"]`);
         input.finRecord = r;
         input.focus();
