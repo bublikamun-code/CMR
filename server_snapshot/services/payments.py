@@ -7,6 +7,7 @@ FastAPI как есть — коды ответов те же, что были �
 """
 
 import contextlib
+from datetime import timedelta
 
 from fastapi import HTTPException
 
@@ -368,6 +369,41 @@ def annul_group_writeoff(session, group, actor):
         return _annul_group_writeoff(session, group, actor)
 
 
+def _group_issue_card_ids(session, group, number, since=None, until=None):
+    """Карточки, покрытые ВЫПИСКОЙ ГРУППЫ — по журналу «Групповая накладная».
+
+    Карточка с долей 0 выходит из группы, не оставляя ни одной записи в
+    реестре: в группе её больше нет, а в реестре она ничем не помечена.
+    Вернуть её в группу при отмене можно только по журналу выписки — там
+    запись на каждую карточку группы.
+
+    Отбор точный: номер накладной + id группы. Иначе в отмену попадали бы
+    карточки ПРЕДЫДУЩЕЙ выписки этой группы (после отмены группу меняли и
+    выписывали заново — а журнал помнит обе выписки).
+
+    since/until — окно выписки (дата документа группы ±5 минут): журнал
+    растёт быстрее всех остальных таблиц проекта, поэтому окно отсекает
+    лишние строки. Tenant в отбор не входит: id группы уникален глобально,
+    а журнал выписки может писать админ другого tenant'а.
+    """
+    if not number:
+        return set()
+    number_marker = f"{number} на "
+    group_marker = f"(группа #{group.id})"
+    query = session.query(models.ActivityLog).filter(
+        models.ActivityLog.action == "Групповая накладная",
+    )
+    if since is not None:
+        query = query.filter(models.ActivityLog.created_at >= since)
+    if until is not None:
+        query = query.filter(models.ActivityLog.created_at <= until)
+    rows = query.all()
+    return {r.card_id for r in rows
+            if r.card_id is not None
+            and number_marker in (r.details or "")
+            and group_marker in (r.details or "")}
+
+
 def _annul_group_writeoff(session, group, actor):
     actor_id = actor.id if actor is not None else None
     actor_tenant_id = actor.tenant_id if actor is not None else None
@@ -376,14 +412,41 @@ def _annul_group_writeoff(session, group, actor):
 
     # 1. Документ группы. Берём все записи-документы группы: штатно она одна,
     # но повторная выписка поверх старой (или ручная копия) оставляла несколько.
-    docs = session.query(models.Transaction).filter(
+    #
+    # Заодно одним запросом читаем ДОЛИ группы — записи, созданные частичной
+    # выпиской (сумма задана по каждой карточке). Это не-документные строки,
+    # помеченные writeoff_group_id группы: их надо УДАЛИТЬ, а сумму вернуть в
+    # остаток карточки. При полной выписке таких строк нет, и ветка ничего не
+    # меняет — старое поведение отмены сохраняется как есть.
+    #
+    # Один SELECT на обе выборки — иначе отмена группы делала бы лишний
+    # запрос к реестру и ломала инвариант «не больше двух запросов к реестру»
+    # (tests/test_payments_tenant.py).
+    group_rows = session.query(models.Transaction).filter(
         models.Transaction.writeoff_group_id == group.id,
-        models.Transaction.is_document == True,  # noqa: E712
     ).order_by(models.Transaction.id.asc()).all()
+    docs = [r for r in group_rows if r.is_document]
+    shares = [r for r in group_rows if not r.is_document]
     doc_id = docs[0].id if docs else None
+    # Время выписки — по дате документа группы: журнал выписки ищем только
+    # с этого момента (журнал проекта растёт быстрее всех).
+    doc_dates = [d.date for d in docs if d.date is not None]
+    issued_at = min(doc_dates) if doc_dates else None
     for d in docs:
         doc_amount = round(doc_amount + float(d.amount or 0), 2)
         session.delete(d)
+    session.flush()
+
+    share_by_card = {}
+    for t in shares:
+        if t.card_id is None:
+            continue
+        share_by_card[t.card_id] = round(
+            share_by_card.get(t.card_id, 0.0) + float(t.amount or 0), 2
+        )
+    shares_amount = round(sum(share_by_card.values()), 2)
+    for t in shares:
+        session.delete(t)
     session.flush()
 
     # 2. Состояние группы.
@@ -395,11 +458,43 @@ def _annul_group_writeoff(session, group, actor):
     # Раньше на каждую карточку уходил свой SELECT — на группе из 30 сделок
     # это 30 запросов плюс по одному на остальные шаги цикла.
     group_cards = list(group.cards)
-    card_ids = [c.id for c in group_cards]
+    group_card_ids = {c.id for c in group_cards}
+
+    # Карточки, ВЫШЕДШИЕ из группы при частичной выписке: их больше нет в
+    # group.cards, но их доли надо откатить, а сами карточки — вернуть в
+    # группу (иначе группа осталась бы без своей части сделок).
+    affected_ids = set(group_card_ids) | set(share_by_card)
+    if share_by_card:
+        # Карточка с долей 0 выходит из группы, не оставляя ни одной записи
+        # в реестре, — вернуть её в группу иначе нечем. След о ней остаётся
+        # только в журнале выписки группы.
+        affected_ids |= _group_issue_card_ids(
+            session, group, number,
+            since=(issued_at - timedelta(minutes=5)) if issued_at else None,
+            until=(issued_at + timedelta(minutes=5)) if issued_at else None,
+        )
+
+    extra_cards = []
+    if affected_ids - group_card_ids:
+        extra_cards = tenant_query(session, models.Card, actor).filter(
+            models.Card.id.in_(sorted(affected_ids - group_card_ids))
+        ).all()
+    restored_ids = []
+    for card in extra_cards:
+        # Карточку, ушедшую в другую группу, не забираем — откатываем только
+        # её долю (сумма возвращается в остаток).
+        if card.writeoff_group_id is None:
+            card.writeoff_group_id = group.id
+            if card not in group.cards:
+                group.cards.append(card)
+            restored_ids.append(card.id)
+
+    all_cards = sorted(group_cards + extra_cards, key=lambda c: c.id)
+    card_ids = [c.id for c in all_cards]
     rows_by_card = ledger_rows_by_card(session, card_ids)
 
     cards_report = []
-    for card in group_cards:
+    for card in all_cards:
         rows = rows_by_card.get(card.id, [])
 
         # «Выписано» после отмены групповой ТН — только настоящие накладные
@@ -465,12 +560,16 @@ def _annul_group_writeoff(session, group, actor):
         if card.status in ("На списание", "Закрыто"):
             card.status = writeoff_status_for(card, kept)
 
+        share_note = ""
+        if card.id in share_by_card:
+            share_note = f", доля {share_by_card[card.id]:.2f} BYN возвращена"
         session.add(models.ActivityLog(
             user_id=actor_id, card_id=card.id, tenant_id=actor_tenant_id,
             action="Групповая накладная отменена",
             details=(f"{number} на {doc_amount:.2f} BYN (группа #{group.id}) — удалена; "
                      f"статус «{card.status}»"
-                     + (f", остаток {rest:.2f} BYN" if rest is not None else "")),
+                     + (f", остаток {rest:.2f} BYN" if rest is not None else "")
+                     + share_note),
         ))
         cards_report.append({"id": card.id, "status": card.status,
                              "rest": rest, "issued": issued})
@@ -484,6 +583,24 @@ def _annul_group_writeoff(session, group, actor):
     session.flush()
     recompute_group_total(session, group, rows_by_card)
 
+    # FIX (S4): агрегаты ДРУГИХ групп, куда ушли затронутые карточки.
+    # Карточка, вышедшая из аннулируемой группы в другую группу, получила
+    # остаток обратно — итог той группы тоже изменился, а без пересчёта её
+    # плитка на доске показывала устаревшую сумму (по образцу
+    # touched_group_ids в delete_transaction).
+    other_group_ids = set()
+    for card in all_cards:
+        if card.writeoff_group_id is not None and card.writeoff_group_id != group.id:
+            other_group_ids.add(card.writeoff_group_id)
+    for other_id in sorted(other_group_ids):
+        other_group = tenant_query(session, models.WriteoffGroup, actor).filter(
+            models.WriteoffGroup.id == other_id
+        ).first()
+        if other_group is None:
+            continue
+        session.flush()
+        recompute_group_total(session, other_group)
+
     session.commit()
     return {
         "detail": "Групповая накладная отменена",
@@ -492,6 +609,9 @@ def _annul_group_writeoff(session, group, actor):
         "invoice_number": number,
         "amount": doc_amount,
         "documents_deleted": len(docs),
+        "shares_deleted": len(shares),
+        "shares_amount": shares_amount,
+        "cards_restored": restored_ids,
         "cards": cards_report,
     }
 

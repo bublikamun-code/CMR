@@ -688,6 +688,17 @@ class WriteoffGroupCreate(BaseModel):
     card_ids: List[int]
     name: Optional[str] = None
 
+class WriteoffGroupPart(BaseModel):
+    """Доля карточки в групповой накладной (частичная выписка).
+
+    Сумма в рублях; для карточки, выписанной не полностью, это меньше её
+    остатка — карточка выходит из группы и ждёт обычную одиночную накладную.
+    """
+    card_id: int
+    amount: float
+    model_config = ConfigDict(from_attributes=True)
+
+
 class WriteoffGroupResponse(BaseModel):
     id: int
     name: str
@@ -705,6 +716,12 @@ class WriteoffGroupResponse(BaseModel):
     # /payments/transactions/{id группы} сносил постороннюю запись реестра).
     # В остальных ответах (список/чтение группы) — None.
     invoice_transaction_id: Optional[int] = None
+    # Доли выписанной накладной по карточкам — ответ частичной выписки
+    # (POST /writeoffs/groups/{id}/issue-invoice с полем parts). Колонки у
+    # writeoff_groups нет: поле заполняется ad-hoc атрибутом group.parts в
+    # ответе выписки, в остальных ответах (список/чтение группы) — пустой
+    # список. Фронт рисует по нему, какая доля какой сделки ушла в накладную.
+    parts: List[WriteoffGroupPart] = []
     cards: List[WriteoffGroupCard] = []
     created_at: datetime
     model_config = ConfigDict(from_attributes=True)

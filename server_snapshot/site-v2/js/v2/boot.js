@@ -306,9 +306,27 @@
             if (d.writeoff_group_id == null || d.card_id != null) return;
             if (!docByGroup[d.writeoff_group_id]) docByGroup[d.writeoff_group_id] = d;
         });
+        // Суммы выписки по карточкам группы (поле parts в ответе группы:
+        // POST /writeoffs/groups/{id}/issue-invoice и GET /writeoffs/groups/).
+        // КОНТРАКТ: parts[].amount — РУБЛИ (float, два знака), по одной
+        // записи на карточку; покрытие во фронте хранится в КОПЕЙКАХ — так
+        // же, как остаток карточки и сумма группы. Если сервер parts не
+        // прислал (поле отсутствует или список пуст) — покрытие неизвестно
+        // (null), в дровере показывается «—», как раньше.
+        const groupPartsByCard = function (g) {
+            const out = {};
+            const parts = Array.isArray(g.parts) ? g.parts : [];
+            if (!parts.length) return out;
+            parts.forEach(function (p) {
+                if (p.card_id == null) return;
+                out[String(p.card_id)] = Math.round((Number(p.amount) || 0) * 100);
+            });
+            return out;
+        };
         const groups = (payload.groups || []).map(function (g) {
             const groupClient = g.client_id ? clientById['cl-' + g.client_id] : null;
             const groupDoc = docByGroup[g.id] || null;
+            const coverByCard = groupPartsByCard(g);
             return {
                 id: 'gr-' + g.id,
                 serverId: g.id,
@@ -335,10 +353,15 @@
                 docTxId: groupDoc ? groupDoc.id : null,
                 tnHere: Boolean(groupDoc && groupDoc.is_invoice_doc),
                 billHere: Boolean(groupDoc && groupDoc.is_bill_doc),
-                // Покрытие по карточкам сервер не хранит — известна только сумма
-                // группы. Отмена группы идёт через сервер, а не локальным
-                // пересчётом остатков.
-                covers: (g.cards || []).map(function (c) { return { cardId: String(c.id), amount: null }; })
+                // Покрытие по карточкам: суммы выписки по каждой карточке
+                // (parts, рубли → копейки). Если сервер их не прислал (поле
+                // отсутствует или список пуст) — покрытие неизвестно (null),
+                // в дровере показывается «—». Отмена группы идёт через сервер,
+                // а не локальным пересчётом остатков.
+                covers: (g.cards || []).map(function (c) {
+                    const kop = coverByCard[String(c.id)];
+                    return { cardId: String(c.id), amount: kop === undefined ? null : kop };
+                })
             };
         });
 
@@ -1320,7 +1343,12 @@
                         async function () {
                             // Сервер живёт по префиксу /writeoffs/groups (не /writeoff-groups).
                             const g = await window.V2Api.api('/writeoffs/groups/', { method: 'POST', body: { card_ids: payload.cards, name: payload.name } });
-                            await window.V2Api.api('/writeoffs/groups/' + g.id + '/issue-invoice', { method: 'POST', body: { invoice_number: payload.number, invoice_date: payload.date, amount: payload.amount } });
+                            // Сумма — по каждой карточке (parts); старый общий
+                            // amount остаётся рабочим, когда частей нет.
+                            const body = { invoice_number: payload.number, invoice_date: payload.date };
+                            if (Array.isArray(payload.parts) && payload.parts.length) body.parts = payload.parts;
+                            else body.amount = payload.amount;
+                            await window.V2Api.api('/writeoffs/groups/' + g.id + '/issue-invoice', { method: 'POST', body: body });
                             let txId = null;
                             try {
                                 const docs = await window.V2Api.api('/payments/documents');

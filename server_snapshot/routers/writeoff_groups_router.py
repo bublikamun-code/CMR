@@ -12,7 +12,14 @@ from constants import MONEY_EPSILON
 from database import get_db
 from services.payments import annul_group_writeoff
 from services.sqlite_writer import reserve_model_rows, sqlite_write_transaction
-from services.writeoffs import card_group_key, card_remaining_amount, recompute_group_total
+from services.writeoffs import (
+    card_group_key,
+    card_remaining_amount,
+    group_parts_by_group,
+    issue_group_invoice_parts,
+    recompute_group_total,
+    validate_group_parts,
+)
 from tenant_policy import assign_tenant, get_tenant_object, tenant_query
 
 router = APIRouter(
@@ -31,10 +38,29 @@ class AddCardRequest(BaseModel):
     card_id: int
 
 
+class GroupPartRequest(BaseModel):
+    """Доля карточки в групповой накладной (рублями)."""
+
+    card_id: int
+    amount: float
+
+    @field_validator("amount", mode="before")
+    @classmethod
+    def validate_amount(cls, v):
+        # Ноль допустим: карточка с долей 0 выходит из группы, остаток цел.
+        return schemas.validate_money(
+            v, field_name="Сумма по карточке", allow_zero=True
+        )
+
+
 class IssueGroupInvoiceRequest(BaseModel):
     invoice_number: str
     invoice_date: Optional[str] = None
     amount: Optional[float] = None
+    # НОВОЕ: доли выписки по КАЖДОЙ карточке группы. Если список передан и
+    # непустой — работает частичная выписка (сумма задаётся по карточкам);
+    # если не передан — старое поведение (выписка на весь остаток группы).
+    parts: Optional[List[GroupPartRequest]] = None
 
     @field_validator("amount", mode="before")
     @classmethod
@@ -186,7 +212,12 @@ def list_groups(db: Session = Depends(get_db), current_user: models.User = Depen
     # Группа без участников не отдаётся: участники могли быть выведены
     # в обход API, и пустая плитка с устаревшей total_amount рисовалась
     # на доске списания, раздувая итог «к списанию» склада.
-    return [g for g in groups if g.cards]
+    groups = [g for g in groups if g.cards]
+    # Доли выписанной накладной — ОДНИМ запросом на все группы (без N+1).
+    parts_by_group = group_parts_by_group(db, [g.id for g in groups])
+    for g in groups:
+        g.parts = parts_by_group.get(g.id, [])
+    return groups
 
 
 @router.get("/{group_id}", response_model=schemas.WriteoffGroupResponse)
@@ -194,6 +225,9 @@ def get_group(group_id: int, db: Session = Depends(get_db), current_user: models
     group = get_tenant_object(db, models.WriteoffGroup, group_id, current_user, detail="Группа не найдена")
     if not group:
         raise HTTPException(status_code=404, detail="Группа не найдена")
+    # Доли выписанной накладной — те же, что и в ответе выписки (единый
+    # источник: записи реестра, помеченные writeoff_group_id группы).
+    group.parts = group_parts_by_group(db, [group.id]).get(group.id, [])
     return group
 
 
@@ -274,6 +308,65 @@ def remove_card_from_group(group_id: int, card_id: int, db: Session = Depends(ge
     return group
 
 
+def _issue_group_invoice_whole(db: Session, group: models.WriteoffGroup, amount: float,
+                              number: str, invoice_date, actor_id, actor_tenant_id):
+    """Полная выписка групповой накладной — старый сценарий (без долей).
+
+    Выписка идёт на остаток группы целиком, все карточки закрываются.
+    Частичная выписка (доли по карточкам) — отдельная ветка, в services.
+    """
+    # Единственное условное изменение состояния: только один запрос может
+    # перевести открытую группу в закрытое/идущее состояние. Всё остальное
+    # внутри той же транзакции откатится вместе с проигравшим contender'ом.
+    if not _claim_group_issue(db, group.id):
+        raise HTTPException(status_code=400, detail="По группе уже выписана накладная")
+    group.written_off = True
+
+    # Закрываем все отдельные записи по карточкам группы.
+    # Фидбек 18.09: is_written_off НЕ трогаем — галочка «Списание» в
+    # реестре оплат ставится только вручную менеджером и не привязана
+    # к выписке накладных (ни одиночной, ни групповой).
+    card_ids = sorted(card.id for card in group.cards)
+    db.query(models.Transaction).filter(
+        models.Transaction.card_id.in_(card_ids),
+        models.Transaction.is_document == False  # noqa: E712
+    ).update({
+        "is_warehouse_writeoff": True,
+        "is_invoice_issued": True,
+    }, synchronize_session=False)
+
+    # Документ групповой накладной.
+    doc = models.Transaction(
+        company_name=group.name,
+        amount=amount,
+        store_location=group.store_location,
+        invoice_number=number,
+        invoice_date=invoice_date or None,
+        is_document=True,
+        is_invoice_issued=True,
+        is_warehouse_writeoff=True,
+        is_written_off=True,
+        writeoff_group_id=group.id,
+        tenant_id=actor_tenant_id,
+    )
+    db.add(doc)
+
+    group.invoice_number = number
+    group.invoice_date = invoice_date or None
+
+    cards = sorted(group.cards, key=lambda card: card.id)
+    for card in cards:
+        card.status = "Закрыто"
+        db.add(models.ActivityLog(
+            user_id=actor_id,
+            card_id=card.id,
+            action="Групповая накладная",
+            details=f"{number} на {amount:.2f} BYN (группа #{group.id})",
+            tenant_id=actor_tenant_id,
+        ))
+    return doc
+
+
 @router.post("/{group_id}/issue-invoice", response_model=schemas.WriteoffGroupResponse)
 def issue_group_invoice(group_id: int, payload: IssueGroupInvoiceRequest, db: Session = Depends(get_db), current_user: models.User = Depends(get_current_user)):
     with sqlite_write_transaction(db):
@@ -299,66 +392,38 @@ def issue_group_invoice(group_id: int, payload: IssueGroupInvoiceRequest, db: Se
                 status_code=400,
                 detail="У карточек группы нет остатка к выписке — накладная не нужна",
             )
-        amount = round(float(payload.amount or group_total), 2)
-        if amount <= 0:
-            raise HTTPException(status_code=400, detail="Сумма накладной должна быть больше нуля")
-        if abs(amount - group_total) > MONEY_EPSILON:
-            raise HTTPException(
-                status_code=400,
-                detail=f"Групповая накладная выписывается на остаток группы целиком: {group_total:.2f} BYN "
-                       "(частичную выписку делайте одиночной накладной до объединения в группу)"
+        if payload.parts:
+            # ЧАСТИЧНАЯ выписка: сумма задаётся ПО КАЖДОЙ карточке группы.
+            # Список долей проверяется ДО изменения состояния — ошибка не
+            # должна оставить за собой ни одной записи.
+            validated, _parts_total = validate_group_parts(
+                db, group, payload.parts, group_total=group_total,
             )
-
-        # Единственное условное изменение состояния: только один запрос может
-        # перевести открытую группу в закрытое/идущее состояние. Всё остальное
-        # внутри той же транзакции откатится вместе с проигравшим contender'ом.
-        if not _claim_group_issue(db, group.id):
-            raise HTTPException(status_code=400, detail="По группе уже выписана накладная")
-        group.written_off = True
-
-        # Закрываем все отдельные записи по карточкам группы.
-        # Фидбек 18.09: is_written_off НЕ трогаем — галочка «Списание» в
-        # реестре оплат ставится только вручную менеджером и не привязана
-        # к выписке накладных (ни одиночной, ни групповой).
-        card_ids = sorted(card.id for card in group.cards)
-        db.query(models.Transaction).filter(
-            models.Transaction.card_id.in_(card_ids),
-            models.Transaction.is_document == False  # noqa: E712
-        ).update({
-            "is_warehouse_writeoff": True,
-            "is_invoice_issued": True,
-        }, synchronize_session=False)
-
-        # Документ групповой накладной.
-        doc = models.Transaction(
-            company_name=group.name,
-            amount=amount,
-            store_location=group.store_location,
-            invoice_number=number,
-            invoice_date=payload.invoice_date or None,
-            is_document=True,
-            is_invoice_issued=True,
-            is_warehouse_writeoff=True,
-            is_written_off=True,
-            writeoff_group_id=group.id,
-            tenant_id=actor_tenant_id,
-        )
-        db.add(doc)
-
-        group.invoice_number = number
-        group.invoice_date = payload.invoice_date or None
-
-        cards = sorted(group.cards, key=lambda card: card.id)
-        for card in cards:
-            card.status = "Закрыто"
-            db.add(models.ActivityLog(
-                user_id=actor_id,
-                card_id=card.id,
-                action="Групповая накладная",
-                details=f"{number} на {amount:.2f} BYN (группа #{group.id})",
-                tenant_id=actor_tenant_id,
-            ))
-
+            if not _claim_group_issue(db, group.id):
+                raise HTTPException(status_code=400, detail="По группе уже выписана накладная")
+            group.written_off = True
+            doc = issue_group_invoice_parts(
+                db, group, validated,
+                number=number,
+                invoice_date=payload.invoice_date,
+                actor_id=actor_id,
+                actor_tenant_id=actor_tenant_id,
+            )
+        else:
+            # ПОЛНАЯ выписка — старое поведение, без изменений.
+            amount = round(float(payload.amount or group_total), 2)
+            if amount <= 0:
+                raise HTTPException(status_code=400, detail="Сумма накладной должна быть больше нуля")
+            if abs(amount - group_total) > MONEY_EPSILON:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Групповая накладная выписывается на остаток группы целиком: {group_total:.2f} BYN "
+                           "(частичную выписку делайте одиночной накладной до объединения в группу)"
+                )
+            doc = _issue_group_invoice_whole(
+                db, group, amount, number, payload.invoice_date,
+                actor_id, actor_tenant_id,
+            )
         db.commit()
     db.refresh(group)
     # P0-хотфикс 23.09 (часть B): настоящий id документа группы в ответе.
@@ -368,6 +433,11 @@ def issue_group_invoice(group_id: int, payload: IssueGroupInvoiceRequest, db: Se
     # DELETE /payments/transactions/{id группы}, снося постороннюю запись
     # реестра с тем же номером (дефект 1 реестра V2-WORKPLAN-2026-09-22).
     group.invoice_transaction_id = doc.id
+    # Доли выписанной накладной по карточкам — для фронта. Источник тот же,
+    # что и в ответах чтения группы (записи реестра, помеченные
+    # writeoff_group_id группы), поэтому после перезагрузки страницы
+    # покрытие по карточкам не теряется.
+    group.parts = group_parts_by_group(db, [group.id]).get(group.id, [])
     return group
 
 

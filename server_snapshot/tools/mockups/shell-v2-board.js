@@ -3682,10 +3682,13 @@
                         var card = cards.find(function (x) { return x.id === cov.cardId; });
                         if (!card) return;
                         card.groupId = null;
-                        // Разбивку группы по карточкам сервер не отдаёт
-                        // (covers[].amount === null в boot), поэтому вычитать
-                        // cov.amount не из чего — деньги берём из оставшихся
-                        // docs, иначе карточка терялась в очереди (дефект 7).
+                        // Разбивку группы по карточкам сервер отдаёт (parts →
+                        // boot раскладывает в covers[].amount, копейки), но
+                        // документ групповой накладной в реестре лежит с
+                        // card_id = NULL и в docs карточки не значится —
+                        // поэтому деньги после отмены берём из оставшихся
+                        // docs (recalcCardMoney), иначе карточка терялась в
+                        // очереди (дефект 7).
                         recalcCardMoney(card);
                         var w = writeoffStatus();
                         if (hasRemaining(card) && card.stage === 'done' && w) card.stage = w.id;
@@ -4440,6 +4443,14 @@
     // возможен на любом из шагов: флаг занятости общий, его ставят здесь, а
     // снимают в issueGroup.
     var groupIssueBusy = false;
+    // Пересчёт итога диалога групповой ТН (нужен после отказа сервера, чтобы
+    // вернуть кнопку в состояние по текущей сумме).
+    var groupIssueRefresh = null;
+    // Сумма групповой накладной задаётся ПО КАЖДОЙ карточке: по умолчанию
+    // это остаток карточки, но выписать можно и часть (кейс: карточка
+    // 321,23 выписывается целиком, с 3333,07 — меньше). Доли держим в
+    // КОПЕЙКАХ (как остатки карточек), в поля ввода — рубли с двумя
+    // знаками, как в диалоге одиночной выписки (openIssue).
     function openGroupIssue() {
         var picks = groupPick.map(function (id) { return cards.find(function (c) { return c.id === id; }); }).filter(Boolean);
         if (picks.length < 2) return;
@@ -4463,50 +4474,162 @@
         var clients = picks.map(function (c) { return c.client; }).filter(function (v, i, arr) { return arr.indexOf(v) === i; });
         var stores = picks.map(function (c) { return KBData.storeName(c.store); }).filter(function (v, i, arr) { return arr.indexOf(v) === i; });
         window.KBSelect.close();
+        // По каждой карточке — свой ввод суммы; значение по умолчанию —
+        // остаток карточки (money() даёт рубли с двумя знаками, как в
+        // одиночной выписке, а parseMoney такой ввод разбирает).
+        var partsHTML = picks.map(function (c, i) {
+            return '<div class="kb-group-part">' +
+                '<div class="kb-group-part-info"><b>' + esc(c.id + ' · ' + (c.title || '')) + '</b>' +
+                '<span>К выписке ' + money(cardRemaining(c)) + ' BYN</span></div>' +
+                '<div class="kb-field kb-group-part-field"><label for="kb-g-part-' + i + '">Выписываем, BYN</label>' +
+                '<input id="kb-g-part-' + i + '" class="kb-g-part" data-part="' + i + '" type="text" inputmode="decimal" autocomplete="off" value="' + money(cardRemaining(c)) + '"></div>' +
+                '</div>';
+        }).join('');
         dialog.innerHTML = '<h2 id="kb-dialog-title">Групповая накладная · ' + picks.length + ' карточек</h2>' +
-            '<dl class="kb-kv kb-group-kv"><dt>Карточки</dt><dd>' + picks.map(function (c) { return esc(c.id + ' · ' + moneyOrDash(cardRemaining(c)) + ' BYN'); }).join('<br>') + '</dd>' +
-            '<dt>Клиент</dt><dd>' + esc(clients.length === 1 ? (clients[0] || 'Не указан') : 'Разные клиенты') + '</dd>' +
-            '<dt>Магазин</dt><dd>' + esc(stores.length === 1 ? (stores[0] || 'Не указан') : 'Разные магазины') + '</dd></dl>' +
-            '<p class="kb-detail-hint">Одна накладная на всю группу — как «группы списаний» на проде. Сумма: ' + money(totalAmount) + ' BYN (Σ остатков карточек — уже выписанное по ним не учитывается).</p>' +
+            '<dl class="kb-kv kb-group-kv"><dt>Клиент</dt><dd>' + esc(clients.length === 1 ? (clients[0] || 'Не указан') : 'Разные клиенты') + '</dd>' +
+            '<dt>Магазин</dt><dd>' + esc(stores.length === 1 ? (stores[0] || 'Не указан') : 'Разные магазины') + '</dd>' +
+            '<dt>Остаток группы</dt><dd>' + money(totalAmount) + ' BYN</dd></dl>' +
+            '<p class="kb-detail-hint">Одна накладная на всю группу — как «группы списаний» на проде. Сумму можно задать по каждой карточке: по умолчанию это её остаток (уже выписанное по карточке не учитывается), но выписать можно и часть.</p>' +
             '<form id="kb-group-form" class="kb-form"><div class="kb-field"><label for="kb-g-date">Дата выписки</label><input id="kb-g-date" type="date" required></div>' +
             '<div class="kb-field"><label for="kb-g-number">Номер накладной</label><input id="kb-g-number" maxlength="50" required></div>' +
-            '<div class="kb-field"><label for="kb-g-amount">Сумма, BYN</label><input id="kb-g-amount" value="' + money(totalAmount) + '" disabled></div>' +
+            '<div class="kb-group-parts">' + partsHTML + '</div>' +
+            '<p class="kb-group-total">Итого к выписке: <b id="kb-g-total">' + money(totalAmount) + ' BYN</b></p>' +
+            '<p class="kb-group-warn" id="kb-g-warn" hidden></p>' +
             '<p class="kb-form-error" id="kb-g-error" role="alert"></p>' +
             '<button class="btn btn-primary" type="submit">Выписать на группу</button><button class="btn btn-ghost" type="button" data-close>Отмена</button></form>';
         document.getElementById('kb-g-date').focus();
+        // Итог накладной = Σ введённых значений (не Σ остатков группы) —
+        // пересчитывается на каждый ввод.
+        var readParts = function () {
+            return picks.map(function (c, i) {
+                var input = document.getElementById('kb-g-part-' + i);
+                // parseMoney отдаёт КОПЕЙКИ (или null, если ввод не число).
+                return { card: c, rem: cardRemaining(c), kop: parseMoney(input ? input.value : '') };
+            });
+        };
+        var updateTotals = function (live) {
+            var rows = readParts();
+            var sum = 0;
+            var bad = false;
+            rows.forEach(function (r) {
+                if (r.kop === null || r.kop < 0) { bad = true; return; }
+                sum += r.kop;
+            });
+            var over = !bad && sum > totalAmount;
+            var partial = !bad && !over && sum < totalAmount;
+            var totalEl = document.getElementById('kb-g-total');
+            if (totalEl) totalEl.textContent = money(bad ? 0 : sum) + ' BYN';
+            var warnEl = document.getElementById('kb-g-warn');
+            if (warnEl) {
+                if (partial) {
+                    // Предупреждение (не ошибка): часть карточек будет
+                    // выписана не полностью — они останутся в «На списание»
+                    // со своим остатком и выйдут из группы.
+                    warnEl.hidden = false;
+                    warnEl.textContent = 'Часть карточек будет выписана не полностью: они останутся в «На списание» со своим остатком и выйдут из группы.';
+                } else {
+                    warnEl.hidden = true;
+                    warnEl.textContent = '';
+                }
+            }
+            var errEl = document.getElementById('kb-g-error');
+            if (errEl && live) errEl.textContent = over ? 'Сумма больше остатка по группе.' : '';
+            var btn = document.querySelector('#kb-group-form button[type="submit"]');
+            if (btn) btn.disabled = groupIssueBusy || bad || sum <= 0;
+            return { rows: rows, sum: sum, bad: bad, over: over, partial: partial };
+        };
+        var partsBox = document.querySelector('.kb-group-parts');
+        if (partsBox) partsBox.addEventListener('input', function () { updateTotals(true); });
+        groupIssueRefresh = updateTotals;
+        updateTotals(false);
         document.getElementById('kb-group-form').onsubmit = function (e) {
             e.preventDefault();
             if (groupIssueBusy) return;
             var number = document.getElementById('kb-g-number').value.trim();
             var date = document.getElementById('kb-g-date').value;
-            // Item #3: проверка дубля — с учётом пустой серии в серверных группах.
+            var st = updateTotals(false);
             var error = !number || !date ? 'Заполните дату и номер.' :
-                KBData.groups.some(function (g) {
-                    var gNum = (g.number || '').toLowerCase();
-                    return gNum && gNum === number.toLowerCase();
-                }) ? 'Накладная с таким номером уже выписана.' : '';
+                st.bad ? 'Суммы по карточкам должны быть неотрицательными числами (не больше двух знаков).' :
+                st.over ? 'Сумма больше остатка по группе.' :
+                st.sum <= 0 ? 'Итоговая сумма должна быть больше нуля.' : '';
+            if (!error) {
+                var tooMuch = st.rows.filter(function (r) { return r.kop > r.rem; })[0];
+                if (tooMuch) error = 'Сумма по карточке ' + tooMuch.card.id + ' больше её остатка.';
+            }
+            // Item #3: проверка дубля — с учётом пустой серии в серверных группах.
+            if (!error && KBData.groups.some(function (g) {
+                var gNum = (g.number || '').toLowerCase();
+                return gNum && gNum === number.toLowerCase();
+            })) error = 'Накладная с таким номером уже выписана.';
             if (error) { document.getElementById('kb-g-error').textContent = error; return; }
+            // parts — по одной записи на КАЖДУЮ выбранную карточку (даже с
+            // нулевой долей), сумма в рублях с двумя знаками; dolls — те же
+            // суммы в копейках (для локального пересчёта карточек).
+            var parts = st.rows.map(function (r) { return { card_id: Number(r.card.id), amount: r.kop / 100 }; });
+            var dolls = st.rows.map(function (r) { return r.kop; });
             // Флаг живёт на уровне модуля, а не формы: сбрасывать его должен и
             // отказ в issueGroup, иначе кнопка «Выписать на группу» после
             // первой же ошибки осталась бы навсегда нажатой.
             groupIssueBusy = true;
-            issueGroup(picks, number, date, totalAmount);
+            issueGroup(picks, number, date, st.sum, parts, dolls);
         };
         if (!dialog.open) dialog.showModal();
     }
-    function issueGroup(picks, number, date, totalAmount) {
+    // Откат группы-сироты: выписка отказалась, а группа уже создана — её
+    // карточки остались бы заперты в группе до ручной чистки. Сначала пробуем
+    // распустить группу целиком (DELETE /writeoffs/groups/{id} — только для
+    // admin/superadmin); если роль не даёт, выводим карточки из группы по
+    // одной: группа без карточек распускается сама (remove_card_from_group
+    // удаляет её). Не удалось — вызывающий сообщит, что группу надо разобрать
+    // руками.
+    function rollbackGroup(groupId, cardIds) {
+        return window.V2Api.api('/writeoffs/groups/' + groupId, { method: 'DELETE' })
+            .then(function () { return { ok: true }; })
+            .catch(function () {
+                var failed = [];
+                return (cardIds || []).reduce(function (chain, cid) {
+                    return chain.then(function () {
+                        return window.V2Api.api('/writeoffs/groups/' + groupId + '/cards/' + cid, { method: 'DELETE' })
+                            .then(function () { return null; })
+                            .catch(function (e) {
+                                failed.push(cid + ' — ' + ((e && (e.detail || e.message)) || 'ошибка'));
+                                return null;
+                            });
+                    });
+                }, Promise.resolve()).then(function () {
+                    if (failed.length) throw new Error('не выведены карточки: ' + failed.join('; '));
+                    return { ok: true };
+                });
+            });
+    }
+    function issueGroup(picks, number, date, totalAmount, parts, dolls) {
         // Item #3: прямые API-вызовы с правильными путями /writeoffs/groups
         // (boot template мапит 'group-issue' на старые /writeoff-groups).
         var cardIds = picks.map(function (c) { return Number(c.id); });
         var submitBtn = dialog.querySelector('#kb-group-form button[type="submit"]');
         if (submitBtn) submitBtn.disabled = true;
+        // Группа создаётся ПЕРВЫМ шагом, выписка — вторым. Если выписка
+        // отказалась, созданная группа осталась бы в БД сиротой, а её
+        // карточки — заперты в группе. id группы держим здесь, чтобы откатить
+        // её в .catch.
+        var createdGroupId = null;
+        // Накладка принята сервером — группа выписана, откатывать нечего
+        // (даже если дальше сбой в локальной обработке).
+        var invoiceAccepted = false;
         window.V2Api.api('/writeoffs/groups', { method: 'POST', body: { card_ids: cardIds } })
             .then(function (g) {
                 if (!g || !g.id) throw new Error('Группа не создана');
+                createdGroupId = g.id;
                 return window.V2Api.api('/writeoffs/groups/' + g.id + '/issue-invoice', {
                     method: 'POST',
-                    body: { invoice_number: number, invoice_date: date, amount: totalAmount / 100 }
+                    // Суммы — ПО КАЖДОЙ карточке (parts): по одной записи на
+                    // карточку, даже если доля нулевая; amount в рублях с
+                    // двумя знаками. Старый общий amount сервер ещё принимает,
+                    // но фронт шлёт только parts.
+                    body: { invoice_number: number, invoice_date: date, parts: parts }
                 }).then(function (result) {
+                    invoiceAccepted = true;
+                    createdGroupId = null;
                     // Обновляем локальный кэш групп.
                     // P0-хотфикс 23.09 (часть A): serverTxId — НАСТОЯЩИЙ id
                     // записи-документа группы из ответа сервера, а не id группы.
@@ -4528,26 +4651,79 @@
                         store: KBData.storeName(picks[0].store) || '',
                         series: '', number: number, date: ruFromIso(String(date).slice(0, 10)), amount: totalAmount,
                         writtenOff: true,
-                        covers: picks.map(function (c) { return { cardId: c.id, amount: null }; })
+                        // Покрытие по карточкам — доля выписки в КОПЕЙКАХ
+                        // (как amount группы и остатки карточек).
+                        covers: picks.map(function (c, i) { return { cardId: c.id, amount: dolls[i] }; })
                     };
                     KBData.groups.push(groupEntry);
                     // Дефект 7 реестра (симметричная часть, закрытая здесь):
                     // раньше деньги только инвалидировались, и карточка
                     // оставалась без остатка в обеих очередях до перезагрузки.
-                    picks.forEach(function (c) {
-                        c.groupId = 'gr-' + g.id;
-                        coverCardByGroupIssue(c);
+                    // Теперь выписка может быть ЧАСТИЧНОЙ: карточка, выписанная
+                    // не целиком, остаётся в «На списание» со своим остатком и
+                    // выходит из группы (по ней дальше — обычная накладная).
+                    var rems = picks.map(function (c) { return cardRemaining(c); });
+                    var partialCount = 0;
+                    picks.forEach(function (c, i) {
+                        var doll = dolls[i];
+                        if (doll > 0 && doll < rems[i]) partialCount++;
+                        if (doll > 0 && doll >= rems[i]) {
+                            // Выписано целиком — карточка закрыта (как раньше).
+                            c.groupId = 'gr-' + g.id;
+                            coverCardByGroupIssue(c);
+                            return;
+                        }
+                        // Частично (или вовсе не выписано) — карточка выходит
+                        // из группы и остаётся в очереди «На списание».
+                        c.groupId = null;
+                        if (doll <= 0) return;
+                        var issuedKop = cardIssued(c) + doll;
+                        c.issued = issuedKop;
+                        c.issued_total = issuedKop / 100;
+                        c.remaining_kop = Math.max(0, rems[i] - doll);
+                        c.stage = 'writeoff';
                     });
                     groupPick = [];
                     closeDialog(); refresh();
-                    notify('Групповая ТН ' + number + ' выписана на ' + picks.length + ' карточек · ' + money(totalAmount) + ' BYN.');
+                    notify('Групповая ТН ' + number + ' выписана на ' + picks.length + ' карточек · ' + money(totalAmount) + ' BYN.' +
+                        (partialCount ? ' Частично выписаны карточки: ' + partialCount + ' — они остались в «На списание» со своим остатком.' : ''));
+                    // Флаг снимаем и ПОСЛЕ УСПЕХА: иначе следующий диалог
+                    // «Групповая накладная» открылся бы с навсегда серой
+                    // кнопкой (btn.disabled = groupIssueBusy || …), а onsubmit
+                    // выходил бы по if (groupIssueBusy) return. Защита от
+                    // двойного сабмита при этом цела: на время запроса флаг
+                    // стоит, а кнопка погашена (submitBtn.disabled = true).
+                    groupIssueBusy = false;
                 });
             })
             .catch(function (err) {
-                if (submitBtn) submitBtn.disabled = false;
                 groupIssueBusy = false;
-                var errEl = document.getElementById('kb-g-error');
-                if (errEl) errEl.textContent = (err && (err.detail || err.message)) || 'Не удалось выписать групповую накладную.';
+                var message = (err && (err.detail || err.message)) || 'Не удалось выписать групповую накладную.';
+                var showError = function (text) {
+                    var errEl = document.getElementById('kb-g-error');
+                    if (errEl) errEl.textContent = text;
+                    // Кнопку возвращаем в состояние по текущему итогу (итог <= 0 —
+                    // она остаётся неактивной), а не просто «включаем обратно».
+                    if (groupIssueRefresh) groupIssueRefresh(false);
+                    else if (submitBtn) submitBtn.disabled = false;
+                };
+                if (invoiceAccepted) {
+                    // Накладку сервер уже принял, сбой — в локальной обработке
+                    // ответа: откатывать нечего, нужен пересчёт данных.
+                    showError(message + ' Накладная уже выписана — обновите данные.');
+                    return;
+                }
+                if (!createdGroupId) { showError(message); return; }
+                // Группа создана, а выписка отказалась — откатываем её, иначе
+                // карточки остались бы заперты в группе до ручной чистки.
+                rollbackGroup(createdGroupId, cardIds)
+                    .then(function () {
+                        showError(message + ' Группа распущена, карточки вернулись в очередь.');
+                    })
+                    .catch(function (rollbackErr) {
+                        var reason = (rollbackErr && (rollbackErr.detail || rollbackErr.message)) || 'ошибка отката';
+                        showError(message + ' Группа #' + createdGroupId + ' осталась в системе — разберите её вручную (карточки заперты в группе). Причина: ' + reason);
+                    });
             });
     }
     // Админка правит справочники → доска и фильтры перерисовываются.

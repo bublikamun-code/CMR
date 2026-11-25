@@ -4,7 +4,11 @@
 (Фаза 4). Механический перенос без изменения логики.
 """
 
+from fastapi import HTTPException
+
 import models
+from constants import MONEY_EPSILON
+from services.invoices import find_duplicate_invoice
 
 # FIX 2026-09-26 (аудит денег): MONEY_EPSILON — это ДОПУСК СРАВНЕНИЯ («почти
 # равно»), а не «существует ли остаток». Смешивать эти два смысла нельзя:
@@ -197,3 +201,305 @@ def recompute_group_total(session, group: models.WriteoffGroup, rows_by_card=Non
         total += max(0.0, round(card_total - issued, 2))
     group.total_amount = round(total, 2)
     return group.total_amount
+
+
+# ---------------------------------------------------------------------------
+# Частичная выписка групповой накладной (доли по карточкам)
+# ---------------------------------------------------------------------------
+
+def _remainder_row(rows):
+    """Запись-остаток карточки: без номера накладной.
+
+    Записей-остатков на карточке не больше одной (индекс
+    uq_remainder_per_card), но строка без номера может остаться и с
+    поднятым складским флагом — тогда берём её как запасной вариант.
+    """
+    fallback = None
+    for row in rows:
+        if (row.invoice_number or "").strip():
+            continue
+        if not row.is_warehouse_writeoff:
+            return row
+        if fallback is None:
+            fallback = row
+    return fallback
+
+
+def group_parts_by_group(session, group_ids):
+    """Доли выписанной накладной по карточкам: {group_id: [{card_id, amount}]}.
+
+    Источник — не-документные записи реестра, помеченные writeoff_group_id
+    группы: и доли частичной выписки, и записи-остатки, превращённые в
+    накладные (полное покрытие). Сумма — в РУБЛЯХ, два знака.
+
+    Один запрос на все группы (чанками по 500 id — SQLite ограничивает число
+    переменных в IN(...)). Без этого список групп из 30 штук стоил бы 30
+    SELECT'ов — инвариант «≤N запросов» в tests/test_payments_tenant.py.
+
+    Для группы без выписанной накладной записи нет — в ответе пустой список.
+    """
+    result = {}
+    if not group_ids:
+        return result
+    totals = {}
+    for chunk in _chunks(list(group_ids)):
+        rows = session.query(
+            models.Transaction.writeoff_group_id,
+            models.Transaction.card_id,
+            models.Transaction.amount,
+        ).filter(
+            models.Transaction.writeoff_group_id.in_(chunk),
+            models.Transaction.is_document == False,  # noqa: E712
+            models.Transaction.card_id.isnot(None),
+        ).all()
+        for group_id, card_id, amount in rows:
+            key = (group_id, card_id)
+            totals[key] = round(totals.get(key, 0.0) + float(amount or 0), 2)
+    for (group_id, card_id), amount in totals.items():
+        result.setdefault(group_id, []).append({"card_id": card_id, "amount": amount})
+    for parts in result.values():
+        parts.sort(key=lambda part: part["card_id"])
+    return result
+
+
+def validate_group_parts(session, group: models.WriteoffGroup, parts, group_total=None):
+    """Проверить доли частичной групповой накладной.
+
+    parts — список {card_id, amount} по КАЖДОЙ карточке группы. amount в
+    рублях; 0 допустим (карточка выходит из группы, остаток цел), больше
+    остатка карточки — нет.
+
+    Возвращает ([(card, remaining, share), ...], total):
+      card      — карточка группы;
+      remaining — её остаток к выписке на момент выписки;
+      share     — доля этой карточки в накладной.
+
+    Ошибки — HTTPException(400) с русским текстом (сообщения видит менеджер).
+    """
+    cards = sorted(group.cards, key=lambda card: card.id)
+    by_id = {card.id: card for card in cards}
+
+    shares = {}
+    for part in parts:
+        card_id = int(part.card_id)
+        if card_id not in by_id:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Карточка #{card_id} не входит в группу",
+            )
+        if card_id in shares:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Карточка #{card_id} указана в списке дважды",
+            )
+        shares[card_id] = round(float(part.amount or 0), 2)
+
+    for card in cards:
+        if card.id not in shares:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Не указана сумма по карточке #{card.id}",
+            )
+
+    result = []
+    total = 0.0
+    for card in cards:
+        remaining = card_remaining_amount(session, card)
+        share = shares[card.id]
+        if share > remaining:
+            raise HTTPException(
+                status_code=400,
+                detail=(f"Сумма по карточке #{card.id} ({share:.2f}) больше "
+                        f"остатка ({remaining:.2f})"),
+            )
+        total += share
+        result.append((card, remaining, share))
+    total = round(total, 2)
+
+    if total <= 0:
+        raise HTTPException(
+            status_code=400,
+            detail="Сумма накладной должна быть больше нуля",
+        )
+
+    if group_total is None:
+        group_total = recompute_group_total(session, group)
+    if total - group_total > MONEY_EPSILON:
+        raise HTTPException(
+            status_code=400,
+            detail=(f"Сумма накладной ({total:.2f}) больше остатка группы "
+                    f"({group_total:.2f})"),
+        )
+
+    return result, total
+
+
+def issue_group_invoice_parts(session, group: models.WriteoffGroup, validated, *,
+                              number, invoice_date, actor_id, actor_tenant_id):
+    """Выписать групповую накладную по долям карточек.
+
+    validated — результат validate_group_parts: [(card, remaining, share)].
+
+    Правила применения доли (R — остаток карточки, d — её доля):
+      d == 0   — ничего не выписываем, карточка выходит из группы, её
+                 остаток не трогаем;
+      0 < d < R — доля отдельной записью реестра с номером накладной,
+                 запись-остаток уменьшается на d, карточка выходит из группы;
+      d == R   — запись-остаток превращается в накладную (номер, дата,
+                 флаги), карточка остаётся в группе и закрывается.
+
+    Возвращает документ накладной. Доли для ответа группа отдаёт
+    group_parts_by_group — единый источник для всех ответов.
+    """
+    total = round(sum(share for _card, _rest, share in validated), 2)
+    store = group.store_location
+    rows_by_card = ledger_rows_by_card(
+        session, [card.id for card, _rest, _share in validated]
+    )
+
+    # Номер накладной не должен быть уже на карточках группы — по тем же
+    # правилам, что и одиночная выписка (services/payments.py::_issue_invoice,
+    # FIX 2026-09-12). Иначе на карточке остаются две записи с одним
+    # номером: «выписано» считается по СУММЕ записей с номером, сумма
+    # закрывается дважды, а последующая одиночная выписка с этим номером
+    # отвергается (починить можно только удалением).
+    for card, _rest, _share in validated:
+        duplicate = find_duplicate_invoice(rows_by_card.get(card.id, []), number)
+        if duplicate is not None:
+            raise HTTPException(
+                status_code=400,
+                detail=(f"Накладная {number} уже выписана по этой сделке "
+                        f"(запись #{duplicate.id} на "
+                        f"{float(duplicate.amount or 0):.2f} BYN). "
+                        "Чтобы исправить её, удалите существующую и выпишите заново."),
+            )
+
+    # Документ групповой накладной — ровно как при полной выписке, но его
+    # сумма равна Σ долей.
+    doc = models.Transaction(
+        company_name=group.name,
+        amount=total,
+        store_location=store,
+        invoice_number=number,
+        invoice_date=invoice_date or None,
+        is_document=True,
+        is_invoice_issued=True,
+        is_warehouse_writeoff=True,
+        is_written_off=True,
+        writeoff_group_id=group.id,
+        tenant_id=actor_tenant_id,
+    )
+    session.add(doc)
+
+    for card, remaining, share in validated:
+        rows = rows_by_card.get(card.id, [])
+        card_store = card.store_location or store
+
+        if share <= 0:
+            # Доли нет — карточка просто выходит из группы и ждёт обычную
+            # одиночную накладную. Запись-остаток не трогаем.
+            card.writeoff_group_id = None
+            card.status = writeoff_status_for(card, rows)
+
+        elif share < remaining:
+            # Частичная доля — отдельная запись-доля с номером накладной
+            # (как частичная отгрузка в services/payments.py::_issue_invoice),
+            # запись-остаток уменьшается на d.
+            share_row = models.Transaction(
+                company_name=card.title,
+                amount=share,
+                store_location=card_store,
+                invoice_number=number,
+                invoice_date=invoice_date or None,
+                is_invoice_issued=True,
+                is_warehouse_writeoff=False,
+                writeoff_group_id=group.id,
+                card_id=card.id,
+                tenant_id=card.tenant_id,
+            )
+            session.add(share_row)
+            # flush до UPDATE остатка: индекс uq_remainder_per_card запрещает
+            # две записи-остатка на карточку, а INSERT новой записи идёт
+            # раньше UPDATE существующей.
+            session.flush()
+
+            remainder = _remainder_row(rows)
+            if remainder is not None:
+                # Сумма записи-остатка — это остаток карточки; уменьшаем
+                # его на выписанную долю (R − d).
+                remainder.amount = round(remaining - share, 2)
+                remainder.store_location = card_store
+            else:
+                session.add(models.Transaction(
+                    company_name=card.title,
+                    amount=round(remaining - share, 2),
+                    store_location=card_store,
+                    card_id=card.id,
+                    tenant_id=card.tenant_id,
+                ))
+
+            card.writeoff_group_id = None
+            card.status = writeoff_status_for(card, rows + [share_row])
+
+        else:
+            # Доля равна остатку: запись-остаток становится накладной.
+            remainder = _remainder_row(rows)
+            if remainder is not None:
+                remainder.invoice_number = number
+                remainder.invoice_date = invoice_date or None
+                remainder.is_invoice_issued = True
+                remainder.is_warehouse_writeoff = True
+                remainder.writeoff_group_id = group.id
+                remainder.store_location = card_store
+                # Сумму записи-остатка ПРИВОДИМ к остатку карточки: запись
+                # могла разойтись с суммой сделки (правки суммы в обход
+                # реестра, опечатки в боевых данных). Иначе накладная была бы
+                # на меньшую сумму, чем остаток сделки: сделка получила бы
+                # статус «Закрыто», а выписано было бы меньше её суммы —
+                # деньги пропадали бы из оборота.
+                remainder.amount = round(remaining, 2)
+                ledger = rows
+            else:
+                invoice_row = models.Transaction(
+                    company_name=card.title,
+                    amount=share,
+                    store_location=card_store,
+                    invoice_number=number,
+                    invoice_date=invoice_date or None,
+                    is_invoice_issued=True,
+                    is_warehouse_writeoff=True,
+                    writeoff_group_id=group.id,
+                    card_id=card.id,
+                    tenant_id=card.tenant_id,
+                )
+                session.add(invoice_row)
+                ledger = rows + [invoice_row]
+            # Статус — ПО ФАКТУ, тем же правилом, что и в ветке частичной
+            # доли (writeoff_status_for). Жёсткое «Закрыто» здесь было бы
+            # враньём: остаток карточки не обязательно обнуляется (например,
+            # запись-остаток помечена складским флагом — тогда «выписано»
+            # считает эту же строку, и доли на остаток НЕ хватает, чтобы
+            # закрыть сделку).
+            card.status = writeoff_status_for(card, ledger)
+            if card.status != "Закрыто":
+                # Остаток не покрыт — карточка выходит из группы и ждёт
+                # обычную одиночную накладную (как при частичной доле).
+                card.writeoff_group_id = None
+
+        session.add(models.ActivityLog(
+            user_id=actor_id,
+            card_id=card.id,
+            action="Групповая накладная",
+            details=(f"{number} на {share:.2f} BYN (группа #{group.id}), "
+                     f"доля {share:.2f} из {remaining:.2f} BYN"),
+            tenant_id=actor_tenant_id,
+        ))
+
+    group.invoice_number = number
+    group.invoice_date = invoice_date or None
+    # Итог группы — сумма выписанной накладной (Σ долей).
+    group.total_amount = total
+    session.flush()
+
+    return doc
+

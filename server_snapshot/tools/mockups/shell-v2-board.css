@@ -298,6 +298,23 @@
 .kb-doc-edit label { display: flex; flex-direction: column; gap: 4px; font-size: var(--font-ui); color: var(--muted); margin-bottom: var(--s2); }
 .kb-doc-edit input { font: inherit; color: var(--text); background: var(--surface-2); border: 1px solid var(--border-strong); border-radius: var(--r-md); padding: 7px 9px; width: 100%; box-sizing: border-box; }
 .kb-group-kv { margin-bottom: var(--s3); max-height: 30vh; overflow: auto; }
+/* Групповая накладная: сумма по КАЖДОЙ карточке (частичная выписка).
+   Список и итог — на всю ширину формы (.kb-form — сетка в две колонки). */
+.kb-form .kb-group-parts, .kb-form .kb-group-total, .kb-form .kb-group-warn { grid-column: 1 / -1; }
+.kb-group-parts { display: flex; flex-direction: column; gap: var(--s2); max-height: 34vh; overflow: auto; }
+.kb-group-part {
+    display: flex; align-items: flex-end; gap: var(--s3); flex-wrap: wrap;
+    padding: var(--s2) var(--s3); border: 1px solid var(--border); border-radius: var(--r-md);
+}
+.kb-group-part-info { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 160px; }
+.kb-group-part-info span { color: var(--muted); font-size: var(--font-micro); }
+.kb-group-part-field { flex: 1 1 150px; }
+.kb-group-total { font-size: var(--font-ui); }
+.kb-group-total b { font-size: var(--font-body); }
+.kb-group-warn {
+    margin: 0; padding: var(--s2) var(--s3); border-radius: var(--r-md);
+    background: var(--warn-soft); color: var(--warn); font-size: var(--font-micro);
+}
 
 /* ---------- Табличные виды «Список»/«Архив» (пункт 13) ---------- */
 .kb-list {
