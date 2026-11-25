@@ -118,9 +118,13 @@
 #kb-dialog .kb-edit-field > span { font-size: 12px; color: var(--muted); }
 #kb-dialog .kb-edit-field :is(input, select, textarea) { width: 100%; min-width: 0; min-height: 36px; padding: 7px 9px; font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--r-sm); }
 #kb-dialog .kb-edit-field textarea { resize: vertical; }
-/* Neutral form interaction states in this drawer, including the issue form. */
-#kb-dialog :is(input, select, textarea):is(:hover, :focus) { border-color: var(--muted); box-shadow: none; }
-#kb-dialog.kb-dialog :is(input, select, textarea):focus-visible { outline: 2px solid var(--muted); outline-offset: 2px; }
+/* Neutral form interaction states in this drawer, including the issue form.
+   Серая граница поля — только на hover; при фокусе граница становится
+   акцентной, и вместе с кольцом фокуса это одна рамка (общее правило
+   в shell-v2-select.css), а не серая рамка плюс серая рамка снаружи. */
+#kb-dialog :is(input, select, textarea):not([type="checkbox"], [type="radio"]):hover { border-color: var(--muted); box-shadow: none; }
+#kb-dialog :is(input, select, textarea):not([type="checkbox"], [type="radio"]):focus { border-color: var(--accent); box-shadow: none; }
+#kb-dialog.kb-dialog :is(input, select, textarea):not([type="checkbox"], [type="radio"]):focus-visible { outline: 2px solid var(--focus-ring, var(--accent)); outline-offset: -1px; }
 #kb-dialog.kb-dialog :is(input, select, textarea)[aria-invalid="true"] { border-color: var(--danger); }
 #kb-dialog .kb-originals { display: flex; align-items: center; gap: 6px; min-height: 36px; font-size: 12px; }
 #kb-dialog .kb-originals input { width: 18px; height: 18px; accent-color: var(--muted); }

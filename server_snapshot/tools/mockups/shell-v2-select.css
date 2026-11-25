@@ -103,6 +103,68 @@ select.kb-select-native { display: none !important; }
     box-shadow: none;
 }
 
+/* ============================================================
+   Фокус у текстовых полей — одна акцентная рамка вместо двойной серой.
+   Раньше у сфокусированного поля рисовались две серые рамки: своя
+   серая граница поля и серое кольцо снаружи (outline: 2px var(--muted)).
+   Теперь граница поля и кольцо сливаются в одну акцентную рамку:
+   outline с отрицательным отступом ложится на собственную границу поля.
+   Нейтральное кольцо (--muted) остаётся у действий — кнопок, рельса,
+   триггера кастомного селекта: там это часть дизайна, а не дефект поля.
+   Правило стоит сразу после общего «единого фокуса» выше и перебивает
+   по специфичности правила в card.css, management.css и search.css.
+   Checkbox/radio не трогаем — у них остаётся общее нейтральное кольцо.
+   Плоский поиск с лупой (.kb-search, .fin-search) исключён: там кольцо
+   рисует сам input (box-shadow), иначе получилось бы две рамки.
+   ============================================================ */
+#view-fin :is(input, select, textarea):not([type="checkbox"], [type="radio"]):not(:where(.kb-search, .fin-search) *):focus-visible,
+#view-board :is(input, select, textarea):not([type="checkbox"], [type="radio"]):not(:where(.kb-search, .fin-search) *):focus-visible,
+#kb-dialog :is(input, select, textarea):not([type="checkbox"], [type="radio"]):not(:where(.kb-search, .fin-search) *):focus-visible,
+#view-admin :is(input, select, textarea):not([type="checkbox"], [type="radio"]):not(:where(.kb-search, .fin-search) *):focus-visible,
+#mgmt-dialog :is(input, select, textarea):not([type="checkbox"], [type="radio"]):not(:where(.kb-search, .fin-search) *):focus-visible,
+.v2-form-dialog :is(input, select, textarea):not([type="checkbox"], [type="radio"]):not(:where(.kb-search, .fin-search) *):focus-visible,
+[data-mgmt] :is(input, select, textarea):not([type="checkbox"], [type="radio"]):not(:where(.kb-search, .fin-search) *):focus-visible,
+.v2-search :is(input, select, textarea):not([type="checkbox"], [type="radio"]):not(:where(.kb-search, .fin-search) *):focus-visible,
+:where(input, select, textarea):not([type="checkbox"], [type="radio"]):not(:where(.kb-search, .fin-search) *):focus-visible {
+    outline: 2px solid var(--focus-ring, var(--accent));
+    outline-offset: -1px;
+    border-color: var(--focus-ring, var(--accent));
+}
+
+/* Поле с ошибкой: рамка фокуса остаётся красной. Индикация валидации
+   важнее акцента — иначе на сфокусированном поле ошибка пропадала бы.
+   Цвет задаётся переменной, а не отдельным правилом: так его не перебивает
+   более специфичное правило из соседнего файла. */
+:where(input, select, textarea)[aria-invalid="true"] { --focus-ring: var(--danger); }
+
+/* Плоский поиск с лупой (доска): кольцо рисует сам input (box-shadow) —
+   внешняя рамка поверх серой обводки поля давала двойную рамку. Общее
+   правило «единого фокуса» выше перебивает .kb-search input:focus-visible
+   из shell-v2-controls.css (специфичность выше), поэтому дублируем здесь.
+   Фокус мышью кольцо по-прежнему подавляет. */
+#view-board .kb-search input:focus-visible,
+#view-fin .kb-search input:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 2px var(--focus-ring, var(--accent));
+}
+#view-board .kb-search input.is-pointer-focus:focus-visible,
+#view-fin .kb-search input.is-pointer-focus:focus-visible {
+    outline: none;
+    box-shadow: none;
+}
+
+/* Кольцо фокуса у прокручиваемой таблицы (region role=region tabindex=0)
+   прижимается к кромке таблицы, а не очерчивает её отдельной рамкой со всех
+   сторон. Базовое правило из shell-v2-prototype.html (outline-offset: -2px)
+   перебивалось общим правилом выше: у него специфичность выше (id + :is),
+   а порядок подключения файлов не меняем. Поэтому дублируем правило здесь,
+   сразу после перекрывающего. */
+#view-fin .table-scroll:focus-visible,
+#view-board .table-scroll:focus-visible {
+    outline: 2px solid var(--muted);
+    outline-offset: -2px;
+}
+
 select.fprint-select,
 #kb-store-select,
 #mgmt-email-status,
@@ -122,9 +184,12 @@ select.fprint-select,
     background: var(--surface-2, #1a1f27);
     color-scheme: dark;
 }
-select.fprint-select:hover,
-#kb-store-select:hover,
-[data-view] .tbl select:hover { border-color: var(--muted); }
+/* Серая граница селекта — только на hover. Пока поле сфокусировано с
+   клавиатуры, действует акцентная рамка фокуса выше: серый hover не должен
+   перебивать её (иначе снова две рамки). */
+select.fprint-select:hover:not(:focus-visible),
+#kb-store-select:hover:not(:focus-visible),
+[data-view] .tbl select:hover:not(:focus-visible) { border-color: var(--muted); }
 
 .fin-date-edit-link { cursor: pointer; }
 .fin-date-edit-link:hover { color: var(--accent); }
@@ -147,6 +212,19 @@ select.fprint-select:hover,
 }
 
 .fin-check, .kb-check-row label, .pill { user-select: none; }
+
+/* Клик по дате и по имени клиента не оставляет выделенное слово —
+   числа и названия в обычных ячейках остаются выделяемыми (их копируют). */
+#view-fin :is(.fin-date-edit-link, .fin-row-open) { user-select: none; }
+
+/* Ячейка даты в реестре: клик по дате подменяет кнопку на инпут — без
+   своих правил браузер рисовал белый (светлая тема) или серый (тёмная)
+   прямоугольник с UA-рамкой внутри аккуратной таблицы. */
+#view-fin .fin-date-input {
+    font: inherit; font-size: var(--font-ui); color: var(--text);
+    background: var(--surface); border: 1px solid var(--border-strong);
+    border-radius: var(--r-sm); padding: 2px 6px; min-height: 28px;
+}
 
 /* Флайаут навигации: не перекрывает клики, всегда поверх контента */
 .flyout { pointer-events: none; z-index: 90; }

@@ -8,7 +8,12 @@ html[data-theme="dark"] { color-scheme: dark; }
 ::-webkit-scrollbar-thumb:hover { background: var(--muted); }
 ::-webkit-scrollbar-corner { background: var(--surface-2); }
 :where(button, input, summary, [tabindex]):focus-visible { outline: 2px solid var(--muted); outline-offset: 3px; }
-::selection { background: var(--border-strong); color: var(--text); }
+/* Выделение текста — тёплый акцент темы. Правило из базовой части
+   (build_site_v2.py, V2_EXTRA_CSS) перекрывалось этим: в светлой теме
+   выделение рисовалось серым блоком --border-strong, в тёмной — акцентом,
+   и темы расходились между собой. Значения — те же, что в базе. */
+::selection { background: rgba(198, 92, 59, .18); color: var(--text); }
+html[data-theme="dark"] ::selection { background: rgba(217, 107, 69, .32); color: var(--text); }
 /* The active board owns the remaining viewport, not a guessed pixel height. */
 body:has(#view-board.active) { overflow: hidden; }
 body:has(#view-board.active) .app { height: 100dvh; min-height: 0; }
@@ -61,9 +66,12 @@ html[data-theme="dark"] #view-board { --muted: #9daea3; --faint: #7c8a80; }
     transition: width 180ms var(--ease), opacity 180ms;
 }
 .kb-search input::placeholder { color: var(--faint); }
+/* Кольцо фокуса у поиска на доске рисует сам input (box-shadow), потому что
+   поле без собственной границы: внешняя рамка поверх серой обводки давала
+   двойную рамку. Цвет кольца — акцентный, как у остальных текстовых полей. */
 .kb-search input:focus-visible {
     outline: none;
-    box-shadow: 0 0 0 2px var(--muted);
+    box-shadow: 0 0 0 2px var(--focus-ring, var(--accent));
 }
 .kb-search input.is-pointer-focus:focus-visible { outline: none; box-shadow: none; }
 .kb-search.is-open input {

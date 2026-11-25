@@ -90,7 +90,17 @@
 .mgmt-fields label:has(textarea) { grid-column: 1 / -1; }
 #mgmt-dialog :is(input,textarea,select), .v2-form-dialog :is(input,textarea,select) { min-width: 0; width: 100%; min-height: 38px; padding: 7px 9px; border: 1px solid var(--border-strong); border-radius: var(--r-sm); font: inherit; background: var(--surface); color: var(--text); }
 #mgmt-dialog textarea, .v2-form-dialog textarea { resize: vertical; }
-#mgmt-dialog :is(button,input,textarea,select):focus-visible, .v2-form-dialog :is(button,input,textarea,select):focus-visible, [data-mgmt] :is(button,input):focus-visible { outline: 2px solid var(--muted); outline-offset: 2px; box-shadow: none; }
+/* Кнопки в диалогах управления и в админ-панели оставляем с нейтральным
+   кольцом — это часть дизайна действий. У полей ввода кольцо акцентное и
+   сливается с границей поля в одну рамку (общее правило в
+   shell-v2-select.css); здесь дублируем его для файлов, где правило
+   перекрывается более специфичным. */
+#mgmt-dialog :is(button):focus-visible,
+.v2-form-dialog :is(button):focus-visible,
+[data-mgmt] :is(button):focus-visible { outline: 2px solid var(--muted); outline-offset: 2px; box-shadow: none; }
+#mgmt-dialog :is(input, textarea, select):not([type="checkbox"], [type="radio"]):focus-visible,
+.v2-form-dialog :is(input, textarea, select):not([type="checkbox"], [type="radio"]):focus-visible,
+[data-mgmt] :is(input):not([type="checkbox"], [type="radio"]):focus-visible { outline: 2px solid var(--focus-ring, var(--accent)); outline-offset: -1px; border-color: var(--focus-ring, var(--accent)); box-shadow: none; }
 .mgmt-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
 #mgmt-error, #cl-form-error { color: var(--danger); font-size: 12px; }
 #view-fin .fin-check input { accent-color: var(--muted); }
