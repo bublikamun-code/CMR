@@ -4,8 +4,8 @@
 `server_snapshot/site-v2/` — генерируемый каталог (см. `build_site_v2.py`), но
 в git он лежит обычными файлами, и расхождение с источниками
 (`tools/mockups/` + шаблоны `tools/v2-{head,api,boot}-template.js` + сам сборщик)
-не ловил ни один существующий гейт: `stamp_assets.py` проверяет хэши ссылок
-legacy-фронта, а `tools/check_js.sh` — только синтаксис.
+не ловил ни один существующий гейт: штамповальщик статики проверял хэши
+ссылок легаси-фронта, а проверка синтаксиса JS — только синтаксис.
 
 Цена расхождения — тихий разъезд прода и репозитория: `tools/deploy.sh v2`
 пересобирает артефакт перед выкладкой, а docker-образ бэкенда
@@ -38,7 +38,7 @@ DEFAULT_ROOT = Path(__file__).resolve().parents[1]
 BUILDER = Path("tools") / "build_site_v2.py"
 OUT_DIR = Path("site-v2")
 # Входы сборщика: всё, чья правка обязана сопровождаться пересборкой.
-# Прочие файлы tools/ (stamp_assets.py и пр.) на site-v2 не влияют.
+# Прочие файлы tools/ на site-v2 не влияют.
 INPUTS = (
     Path("tools") / "mockups",
     Path("tools") / "v2-head-template.js",

@@ -400,13 +400,7 @@ async def add_headers(request: Request, call_next):
         )
     path = request.url.path
 
-    if path.startswith(("/css/", "/js/")):
-        # Static assets are referenced with ?v=<sha1 of content> (see
-        # tools/stamp_assets.py), so a given URL can never change meaning.
-        # Caching them for a year removes ~250 KB CSS + 20 JS requests from
-        # every page load. Any edit changes the hash and busts the cache.
-        response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
-    elif path.startswith("/api/"):
+    if path.startswith("/api/"):
         response.headers["Cache-Control"] = "no-store, private"
     else:
         # HTML must never be cached: it carries the asset hashes above, so a

@@ -71,3 +71,6 @@ docker-compose.override.yml
 .coverage
 .coverage.*
 htmlcov/
+
+# Временный каталог локального гейта (scripts/check.sh)
+.check-*/
