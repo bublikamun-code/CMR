@@ -19,7 +19,7 @@
 .kb-filters-panel select {
     font: inherit; font-size: var(--font-ui); font-weight: 600; color: var(--text);
     background: var(--surface); border: 1px solid var(--border-input);
-    border-radius: var(--r-pill); padding: 7px 12px; min-width: 150px;
+    border-radius: var(--r-pill); padding: var(--s2) var(--s3); min-width: 150px;
 }
 .kb-filters-panel {
     display: flex; width: 100%; flex-shrink: 0; flex-wrap: wrap; align-items: center;
@@ -46,9 +46,11 @@
     height: calc(100vh - 240px); min-height: 420px;
     overflow-x: auto; /* узкие экраны: скроллится доска, не body */
 }
+/* Колонка доски: граница контейнера, от которого отталкиваются карточки, —
+   на --border (1.55:1) колонка сливалась с фоном, поэтому --border-strong. */
 .kb-col {
     display: flex; flex-direction: column; min-width: 210px; min-height: 0;
-    background: var(--surface-2); border: 1px solid var(--border);
+    background: var(--surface-2); border: 1px solid var(--border-strong);
     border-radius: var(--r-lg);
 }
 .kb-col-head {
@@ -59,8 +61,10 @@
        на 109px против 117px в остальных видах — на 8px левее. Глаз ведёт
        по заголовку раздела, и при переходе «Клиенты → Доска» левое поле
        прыгало. Внутри колонки карточки остаются на 8px (.kb-cards): они
-       плотнее по устройству, отступ заголовка их не должен сдвигать. */
-    padding: var(--s2) var(--s5); border-bottom: 1px solid var(--border);
+       плотнее по устройству, отступ заголовка их не должен сдвигать.
+       Граница под шапкой структурная — --border-strong: на --border (1.55:1)
+       шапка и тело колонки не читались как разные уровни. */
+    padding: var(--s2) var(--s5); border-bottom: 1px solid var(--border-strong);
 }
 .kb-col-title { font-size: var(--font-body); font-weight: 700; letter-spacing: -.2px; }
 .kb-col-count {
@@ -140,7 +144,7 @@
 /* ---------- Карточка ---------- */
 .kb-card {
     display: block; width: 100%; text-align: left; position: relative;
-    background: var(--surface); border: 1px solid var(--border);
+    background: var(--surface); border: 1px solid var(--border-strong);
     border-radius: var(--r-md); padding: var(--s2) var(--s3);
     box-shadow: var(--sh-1); transition: border-color 140ms var(--ease), box-shadow 140ms var(--ease);
     /* Пункт 3 («Стоимость отрисовки»): плитки вне полосы прокрутки колонки не
@@ -197,12 +201,12 @@
 .kb-card { transition: border-color 140ms var(--ease), box-shadow 140ms var(--ease), transform 140ms var(--ease); }
 .kb-card:hover { border-color: var(--border-strong); box-shadow: var(--sh-2); transform: translateY(-1px); }
 .kb-card-title { font-size: var(--font-body); font-weight: 700; line-height:1.35; overflow-wrap: anywhere; padding-right: 26px; }
-.kb-card-meta { display: flex; flex-wrap: wrap; gap: 4px var(--s2); margin-top: 3px; font-size: var(--font-micro); color: var(--muted); }
+.kb-card-meta { display: flex; flex-wrap: wrap; gap: 4px var(--s2); margin-top: var(--s1); font-size: var(--font-micro); color: var(--muted); }
 .kb-card-meta .num { white-space: nowrap; }
-.kb-card-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; }
+.kb-card-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: var(--s1); }
 .kb-card-chips .pill { padding: 1px 8px; }
 .kb-card-foot {
-    display: flex; flex-wrap: wrap; gap: 4px var(--s2); margin-top: 5px;
+    display: flex; flex-wrap: wrap; gap: 4px var(--s2); margin-top: var(--s1);
     font-size: var(--font-micro); color: var(--muted);
 }
 .kb-card-foot b { font-size: var(--font-h2); }
@@ -266,12 +270,12 @@
 .kb-root.kb-normal .kb-card { padding: var(--s3) var(--s4); }
 .kb-root.kb-normal .kb-card-title { font-size: 14px; }
 .kb-root.kb-normal .kb-cards { gap: var(--s3); padding: var(--s3); }
-.kb-root.kb-normal .kb-card-chips { margin-top: 7px; }
-.kb-root.kb-normal .kb-card-foot { margin-top: 7px; }
-.kb-root.kb-normal .kb-card-meta { margin-top: 5px; font-size: var(--font-ui); }
+.kb-root.kb-normal .kb-card-chips { margin-top: var(--s2); }
+.kb-root.kb-normal .kb-card-foot { margin-top: var(--s2); }
+.kb-root.kb-normal .kb-card-meta { margin-top: var(--s1); font-size: var(--font-ui); }
 
 /* ---------- Очередь выписки ---------- */
-.kb-queue { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-lg); padding: var(--s3) var(--s4); }
+.kb-queue { background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--r-lg); padding: var(--s3) var(--s4); }
 .kb-queue summary {
     cursor: pointer; font-size: var(--font-body); font-weight: 700;
     display: flex; align-items: center; gap: var(--s2); list-style: none;
@@ -281,7 +285,7 @@
 .kb-queue[open] summary::after { transform: rotate(90deg); }
 .kb-q-row {
     display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3);
-    padding: var(--s2) 0; border-top: 1px solid var(--border); font-size: var(--font-ui);
+    padding: var(--s2) 0; border-top: 1px solid var(--border-strong); font-size: var(--font-ui);
 }
 .kb-q-row:first-child { border-top: none; }
 .kb-q-row .num { white-space: nowrap; }
@@ -290,7 +294,7 @@
 /* Панель групповой выписки в очереди. Горизонтальный отступ 16px — как у
    .kb-q-row (controls.css), иначе «Выбрать все» выпадает из колонки галочек. */
 .kb-q-toolbar { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); padding: var(--s2) 16px; }
-.kb-q-check { display: inline-flex; align-items: center; gap: 6px; font-size: var(--font-ui); color: var(--muted); cursor: pointer; }
+.kb-q-check { display: inline-flex; align-items: center; gap: var(--s2); font-size: var(--font-ui); color: var(--muted); cursor: pointer; }
 .kb-q-check input, .kb-q-pick { width: 16px; height: 16px; accent-color: var(--accent); cursor: pointer; }
 /* Строка очереди открывает карточку целиком; галочка внутри строки — нет. */
 .kb-q-row[data-card] { cursor: pointer; }
@@ -302,7 +306,7 @@
 #kb-dialog .kb-detail-note .kb-group-join { margin-top: var(--s3); }
 /* Инлайн-правка накладной в карточке */
 .kb-doc-edit label { display: flex; flex-direction: column; gap: 4px; font-size: var(--font-ui); color: var(--muted); margin-bottom: var(--s2); }
-.kb-doc-edit input { font: inherit; color: var(--text); background: var(--surface-2); border: 1px solid var(--border-input); border-radius: var(--r-md); padding: 7px 9px; width: 100%; box-sizing: border-box; }
+.kb-doc-edit input { font: inherit; color: var(--text); background: var(--surface-2); border: 1px solid var(--border-input); border-radius: var(--r-md); padding: var(--s2) var(--s2); width: 100%; box-sizing: border-box; }
 .kb-group-kv { margin-bottom: var(--s3); max-height: 30vh; overflow: auto; }
 /* Групповая накладная: сумма по КАЖДОЙ карточке (частичная выписка).
    Список и итог — на всю ширину формы (.kb-form — сетка в две колонки). */
@@ -312,7 +316,7 @@
     display: flex; align-items: flex-end; gap: var(--s3); flex-wrap: wrap;
     padding: var(--s2) var(--s3); border: 1px solid var(--border); border-radius: var(--r-md);
 }
-.kb-group-part-info { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 160px; }
+.kb-group-part-info { display: flex; flex-direction: column; gap: var(--s1); min-width: 0; flex: 1 1 160px; }
 .kb-group-part-info span { color: var(--muted); font-size: var(--font-micro); }
 .kb-group-part-field { flex: 1 1 150px; }
 .kb-group-total { font-size: var(--font-ui); }
@@ -324,7 +328,7 @@
 
 /* ---------- Табличные виды «Список»/«Архив» (пункт 13) ---------- */
 .kb-list {
-    background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-lg);
+    background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--r-lg);
     padding: var(--s3) var(--s4);
 }
 /* Общий [hidden] { display: none !important } добавляет сборщик в site-v2;
@@ -332,7 +336,7 @@
 .kb-list[hidden] { display: none; }
 .kb-list-table { width: 100%; border-collapse: collapse; font-size: var(--font-ui); }
 .kb-list-table th, .kb-list-table td {
-    text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--border);
+    text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--border-strong);
     vertical-align: top; overflow-wrap: anywhere;
 }
 .kb-list-table th { font-size: var(--font-micro); font-weight: 700; color: var(--muted); white-space: nowrap; }
@@ -354,7 +358,7 @@
 /* Сохранённые виды — список в диалоге #kb-views-dlg. */
 .kb-views-list { margin-top: var(--s3); display: flex; flex-direction: column; max-height: 40vh; overflow: auto; }
 .kb-views-row { display: flex; align-items: center; gap: var(--s3); padding: var(--s2) 0; border-top: 1px solid var(--border); }
-.kb-views-info { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.kb-views-info { min-width: 0; display: flex; flex-direction: column; gap: var(--s1); }
 .kb-views-sum { color: var(--muted); font-size: var(--font-micro); overflow-wrap: anywhere; }
 .kb-views-row .btn { margin-left: auto; flex: none; }
 /* Узкие экраны: таблица живёт без горизонтального скролла — менее важные
@@ -383,13 +387,13 @@
 .kb-form input {
     font: inherit; font-size: var(--font-body); color: var(--text);
     background: var(--surface-2); border: 1px solid var(--border-input);
-    border-radius: var(--r-md); padding: 8px 10px; width: 100%; min-width: 0;
+    border-radius: var(--r-md); padding: var(--s2) var(--s3); width: 100%; min-width: 0;
 }
 .kb-form input[aria-invalid="true"] { border-color: var(--danger); }
 .kb-form-error { color: var(--danger); font-size: var(--font-ui); font-weight: 600; grid-column: 1 / -1; }
 .kb-form-hint { color: var(--muted); font-size: var(--font-micro); grid-column: 1 / -1; }
 .kb-dialog-foot { display: flex; justify-content: flex-end; gap: var(--s2); margin-top: var(--s5); }
-.kb-check-row { display: flex; align-items: center; gap: var(--s2); padding: 5px 0; font-size: var(--font-body); }
+.kb-check-row { display: flex; align-items: center; gap: var(--s2); padding: var(--s1) 0; font-size: var(--font-body); }
 .kb-check-row input { width: 16px; height: 16px; accent-color: var(--accent); }
 .kb-kv { display: grid; grid-template-columns: auto 1fr; gap: 4px var(--s3); font-size: var(--font-ui); margin-top: var(--s2); }
 .kb-kv dt { color: var(--muted); }
@@ -407,7 +411,7 @@
 .kb-toast {
     position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);
     background: var(--text); color: var(--bg); border-radius: var(--r-md);
-    padding: 10px 16px; font-size: var(--font-ui); font-weight: 600;
+    padding: var(--s3) var(--s4); font-size: var(--font-ui); font-weight: 600;
     box-shadow: var(--sh-2); display: flex; align-items: center; gap: var(--s3); z-index: 60;
 }
 .kb-toast .btn-quiet { color: var(--bg); text-decoration: underline; }
@@ -448,14 +452,14 @@
 #kb-assembly-dialog::backdrop { background: rgb(0 0 0 / .3); }
 #kb-assembly-dialog[open], #kb-assembly-dialog[open]::backdrop { animation: kb-confirm-in var(--dur-enter) var(--ease); }
 #kb-assembly-dialog h2 { font-size: 18px; letter-spacing: -.2px; margin: 0 0 12px; overflow-wrap: anywhere; }
-#kb-assembly-dialog .kb-asm-field { display: flex; flex-direction: column; gap: 4px; margin-top: 14px; }
+#kb-assembly-dialog .kb-asm-field { display: flex; flex-direction: column; gap: 4px; margin-top: var(--s4); }
 #kb-assembly-dialog .kb-asm-field label { font-size: var(--font-ui); font-weight: 600; }
 #kb-assembly-dialog .kb-asm-field input {
     font: inherit; font-size: var(--font-body); color: var(--text);
     background: var(--surface-2); border: 1px solid var(--border-input);
-    border-radius: var(--r-md); padding: 8px 10px; width: 100%; min-width: 0;
+    border-radius: var(--r-md); padding: var(--s2) var(--s3); width: 100%; min-width: 0;
 }
-#kb-assembly-dialog .kb-asm-error { color: var(--danger); font-size: var(--font-ui); font-weight: 600; margin: 6px 0 0; min-height: 0; }
+#kb-assembly-dialog .kb-asm-error { color: var(--danger); font-size: var(--font-ui); font-weight: 600; margin: var(--s2) 0 0; min-height: 0; }
 #kb-assembly-dialog .kb-asm-error:empty { display: none; }
 #kb-assembly-dialog .kb-confirm-foot { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--s2); margin-top: 20px; }
 

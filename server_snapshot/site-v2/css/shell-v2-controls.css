@@ -60,18 +60,23 @@ body:has(#view-board.active) .content { flex: 1; min-height: 0; padding-bottom: 
    «капсулы в капсуле» и второго выделения больше нет: кольцо фокуса рисует
    сам input общим правилом :focus-visible, как соседние контролы тулбара. */
 .kb-search { position: relative; display: flex; align-items: center; flex: none; min-width: 0; }
+/* Поле поиска на доске — носитель формы, поэтому рамка обязана набирать
+   ≥3:1 (WCAG 1.4.11): --border-input. Раньше рамки не было вовсе
+   (border: 1px solid transparent), и в открытом виде поле не читалось
+   как поле. Закрытое поле свёрнуто (width: 0) — рамка видна только
+   в открытом состоянии. */
 .kb-search input {
     width: 0; min-width: 0; height: 38px; padding: 0; opacity: 0; visibility: hidden;
     font: inherit; font-size: var(--font-body); color: var(--text);
-    background: transparent; border: 1px solid transparent; border-radius: var(--r-pill);
+    background: transparent; border: 1px solid var(--border-input); border-radius: var(--r-pill);
     transition: width 180ms var(--ease), opacity 180ms;
 }
 /* Плейсхолдер поиска — это текст: --faint давал 3.01:1 на --surface (мелкий
    текст ниже порога 4.5:1), --muted — 5.61:1. */
 .kb-search input::placeholder { color: var(--muted); }
-/* Кольцо фокуса у поиска на доске рисует сам input (box-shadow), потому что
-   поле без собственной границы: внешняя рамка поверх серой обводки давала
-   двойную рамку. Цвет кольца — акцентный, как у остальных текстовых полей. */
+/* Кольцо фокуса у поиска на доске рисует сам input (box-shadow): внешняя
+   рамка поверх серой обводки давала двойную рамку. Цвет кольца — акцентный,
+   как у остальных текстовых полей. */
 .kb-search input:focus-visible {
     outline: none;
     box-shadow: 0 0 0 2px var(--focus-ring, var(--accent));
@@ -87,7 +92,7 @@ body:has(#view-board.active) .content { flex: 1; min-height: 0; padding-bottom: 
 }
 .kb-search.is-open input {
     width: 220px; padding: 0 34px 0 10px; opacity: 1; visibility: visible;
-    background: var(--surface); border-color: transparent;
+    background: var(--surface); border-color: var(--border-input);
 }
 /* У input[type=search] WebKit рисует свои лупу и крестик — это и был второй
    «крестик сброса» поверх нашего. Единственный — кнопка ниже. */
@@ -104,21 +109,30 @@ body:has(#view-board.active) .content { flex: 1; min-height: 0; padding-bottom: 
 .kb-search.is-open .kb-search-clear { display: grid; }
 .kb-search-clear:hover { color: var(--text); background: var(--surface-3); }
 @media (pointer: coarse) { .kb-search-clear { width: 44px; height: 44px; right: 0; } }
+/* Поля входа: рамка поля — единственный носитель формы, поэтому ≥3:1
+   (WCAG 1.4.11) → --border-input, а не --border-strong (2.09:1).
+   Разметку оверлея входа и базовые стили поля добавляет сборщик
+   (build_site_v2.py, V2_EXTRA_CSS), а правки в сборщике запрещены
+   конвенцией проекта — поэтому перекрывающее правило живёт здесь:
+   controls.css подключается после shell-v2-base.css и перебивает базу
+   тем же селектором. */
+.login-box input[type="text"], .login-box input[type="password"] { border-color: var(--border-input); }
+
 .kb-store-menu { position: relative; }
-#kb-store { display: flex; gap: 6px; align-items: center; min-height: 38px; padding: 0 10px; border-radius: var(--r-md); background: var(--surface); }
+#kb-store { display: flex; gap: var(--s2); align-items: center; min-height: 38px; padding: 0 var(--s3); border-radius: var(--r-md); background: var(--surface); }
 .kb-queue { flex: 1; min-height: 0; padding: 0; overflow: auto; overscroll-behavior: contain; background: var(--surface); }
 #kb-queue-body > .kb-note { position: sticky; top: 0; z-index: 1; max-width: none; padding: 12px 16px; background: var(--surface); border-bottom: 1px solid var(--border); }
 .kb-q-row { padding: 12px 16px; }
 .kb-q-row { gap: 16px; }
 .kb-q-row > div:first-child { min-width: 0; overflow-wrap: anywhere; }
 .kb-card-foot b { font-size: var(--font-h2); letter-spacing: -.3px; }
-.kb-card-meta { margin-top: 5px; }
+.kb-card-meta { margin-top: var(--s1); }
 @media (max-width: 600px) {
   /* На телефоне перенос вместо горизонтальной прокрутки: полоса скролла в
      тулбаре доски неочевидна, а пункт, до которого надо доскроллить, легко
      не заметить. С переносом все режимы видны сразу. */
   .kb-modes { flex-wrap: wrap; border-radius: var(--r-lg); justify-content: flex-start; }
-  .kb-modes button { padding: 8px 9px; font-size: 12px; }
+  .kb-modes button { padding: var(--s2) var(--s2); font-size: 12px; }
   .kb-tools { margin-left: 0; width: 100%; }
   .kb-search.is-open { flex: 1 1 100%; }
   .kb-search.is-open input { flex: 1; width: auto; min-width: 0; }

@@ -82,7 +82,7 @@
     .rail-item small { font-size: 10px; }
     .main { width: 100%; }
     body:has(#view-board.active) .main { flex: 1; height: auto; }
-    .topbar { padding: 10px 12px; min-height: 66px; }
+    .topbar { padding: var(--s3) var(--s3); min-height: 66px; }
     #shell-calendar { scroll-margin-top: 88px; }
     .shell-skip { left: 8px; }
 

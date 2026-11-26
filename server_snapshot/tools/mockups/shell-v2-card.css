@@ -22,7 +22,7 @@
 #kb-dialog .kb-detail-head > div { min-width: 0; }
 #kb-dialog h2 { padding: 0; margin: 0; font-size: var(--font-h1); font-weight: 800; line-height: 1.4; letter-spacing: -.4px; overflow-wrap: anywhere; }
 #kb-dialog .kb-detail-meta { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s3); margin-bottom: var(--s3); font-size: var(--font-ui); font-weight: 700; }
-#kb-dialog .kb-detail-badge { background: var(--accent-soft); color: var(--accent); padding: 4px 10px; border-radius: var(--r-pill); }
+#kb-dialog .kb-detail-badge { background: var(--accent-soft); color: var(--accent); padding: var(--s1) var(--s3); border-radius: var(--r-pill); }
 #kb-dialog .kb-detail-close { flex: 0 0 44px; width: 44px; height: 44px; display: grid; place-items: center; border: 1px solid var(--border); border-radius: var(--r-pill); background: var(--surface-2); }
 #kb-dialog .kb-detail-close:hover { background: var(--accent-soft); color: var(--accent); }
 #kb-dialog .kb-detail-summary { padding: var(--s5); border-radius: var(--r-lg); background: var(--surface-2); border: 1px solid var(--border); }
@@ -44,7 +44,9 @@
 #kb-dialog .kb-detail-note p { white-space: pre-wrap; }
 #kb-dialog .kb-detail-hint { margin: var(--s3) 0 0; font-size: var(--font-ui); color: var(--text); opacity: .8; }
 
-#kb-dialog .kb-check-item { margin-top: var(--s3); padding: var(--s4); border: 1px solid var(--border); border-radius: var(--r-md); }
+/* Пункт закупки в дровере: граница структурная — на --border (1.55:1)
+   соседние пункты не читались как отдельные записи. */
+#kb-dialog .kb-check-item { margin-top: var(--s3); padding: var(--s4); border: 1px solid var(--border-strong); border-radius: var(--r-md); }
 #kb-dialog .kb-check-row { flex-wrap: wrap; gap: var(--s4); padding: var(--s2) 0 0; }
 #kb-dialog .kb-check-row label { display: inline-flex; align-items: center; gap: var(--s2); min-height: 44px; cursor: pointer; }
 #kb-dialog .kb-check-row input { width: 18px; height: 18px; accent-color: var(--muted); }
@@ -57,7 +59,7 @@
 #kb-dialog .kb-detail-doc span { display: block; font-size: var(--font-ui); margin-top: 4px; }
 #kb-dialog .kb-detail-doc strong { flex-shrink: 0; font-variant-numeric: tabular-nums; }
 /* Сумма и кнопка отмены ТН — столбиком у правого края строки документа. */
-#kb-dialog .kb-doc-side { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; flex-shrink: 0; }
+#kb-dialog .kb-doc-side { display: flex; flex-direction: column; align-items: flex-end; gap: var(--s2); flex-shrink: 0; }
 #kb-dialog .kb-doc-side [data-armed] { border-color: var(--danger); color: var(--danger); }
 #kb-dialog .kb-detail-doc small { font-size: var(--font-micro); font-weight: 500; }
 #kb-dialog .kb-detail-history { list-style: none; padding: 0; margin: 0; }
@@ -116,7 +118,7 @@
 #kb-dialog .kb-detail-controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: end; gap: 12px; margin-top: 12px; }
 #kb-dialog .kb-edit-field { display: flex; flex-direction: column; min-width: 0; gap: 4px; }
 #kb-dialog .kb-edit-field > span { font-size: 12px; color: var(--muted); }
-#kb-dialog .kb-edit-field :is(input, select, textarea) { width: 100%; min-width: 0; min-height: 36px; padding: 7px 9px; font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--border-input); border-radius: var(--r-sm); }
+#kb-dialog .kb-edit-field :is(input, select, textarea) { width: 100%; min-width: 0; min-height: 36px; padding: var(--s2) var(--s2); font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--border-input); border-radius: var(--r-sm); }
 #kb-dialog .kb-edit-field textarea { resize: vertical; }
 /* Neutral form interaction states in this drawer, including the issue form.
    Серая граница поля — только на hover; при фокусе граница становится
@@ -126,28 +128,28 @@
 #kb-dialog :is(input, select, textarea):not([type="checkbox"], [type="radio"]):focus { border-color: var(--accent); box-shadow: none; }
 #kb-dialog.kb-dialog :is(input, select, textarea):not([type="checkbox"], [type="radio"]):focus-visible { outline: 2px solid var(--focus-ring, var(--accent)); outline-offset: -1px; }
 #kb-dialog.kb-dialog :is(input, select, textarea)[aria-invalid="true"] { border-color: var(--danger); }
-#kb-dialog .kb-originals { display: flex; align-items: center; gap: 6px; min-height: 36px; font-size: 12px; }
+#kb-dialog .kb-originals { display: flex; align-items: center; gap: var(--s2); min-height: 36px; font-size: 12px; }
 #kb-dialog .kb-originals input { width: 18px; height: 18px; accent-color: var(--muted); }
 #kb-dialog .kb-detail-tabs { flex-shrink: 0; gap: 16px; }
 #kb-dialog .kb-detail-tabs button { padding: 8px 0; min-height: 40px; }
 #kb-dialog .kb-detail-content { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 12px 4px; }
-#kb-dialog .kb-detail-section-title { margin-bottom: 10px; font-size: 14px; }
-#kb-dialog .kb-overview-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+#kb-dialog .kb-detail-section-title { margin-bottom: var(--s3); font-size: 14px; }
+#kb-dialog .kb-overview-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: var(--s3); }
 #kb-dialog .kb-overview-head .kb-detail-section-title { margin: 0; }
 #kb-dialog #kb-hide-filled { min-height: 36px; padding: 6px 9px; border: 1px solid var(--border-strong); border-radius: var(--r-sm); font-size: 12px; }
 #kb-dialog #kb-hide-filled:hover { background: var(--surface-2); }
-#kb-dialog .kb-deal-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 12px; }
+#kb-dialog .kb-deal-fields { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s3) var(--s3); }
 #kb-dialog .kb-edit-field:has(#kb-deal-note) { grid-column: 1 / -1; }
 #kb-dialog .kb-check-item { margin-top: 8px; padding: 8px 12px; }
 #kb-dialog .kb-check-row { padding-top: 4px; }
 #kb-dialog .kb-check-row label { min-height: 32px; }
 #kb-dialog .kb-detail-empty { padding: 16px; }
-#kb-dialog .kb-dialog-foot { flex-shrink: 0; padding-top: 10px; gap: 8px; }
+#kb-dialog .kb-dialog-foot { flex-shrink: 0; padding-top: var(--s3); gap: 8px; }
 #kb-dialog .kb-dialog-foot .kb-detail-hint { font-size: 11px; }
 #kb-dialog .kb-dialog-foot .btn { min-height: 38px; }
 @media (max-width: 540px) {
     #kb-dialog.kb-dialog { padding: 12px; padding-bottom: max(12px, env(safe-area-inset-bottom)); }
-    #kb-dialog .kb-detail-money { gap: 6px; }
+    #kb-dialog .kb-detail-money { gap: var(--s2); }
     #kb-dialog .kb-detail-money dt { font-size: 11px; }
     #kb-dialog .kb-detail-money dd, #kb-dialog .kb-detail-total dd { font-size: 16px; }
     #kb-dialog .kb-detail-money small { font-size: 10px; }
@@ -167,21 +169,21 @@
 
 /* История сделки: журнал из CRM; текст письма из «Импорт почты» — с переносами */
 .kb-history-full { max-height: 420px; overflow: auto; }
-.kb-history-date { opacity: .72; margin: 2px 0 0; }
-.kb-history-details { white-space: pre-wrap; overflow-wrap: anywhere; margin: 6px 0 0; }
+.kb-history-date { opacity: .72; margin: var(--s1) 0 0; }
+.kb-history-details { white-space: pre-wrap; overflow-wrap: anywhere; margin: var(--s2) 0 0; }
 /* Комментарии по сделке (волна F-1): композер и кнопки в ленте истории. */
 .kb-comment-box { display: flex; flex-direction: column; gap: var(--s2); margin-bottom: var(--s4); }
 #kb-dialog .kb-comment-box textarea {
-    width: 100%; min-width: 0; min-height: 36px; padding: 7px 9px; resize: vertical;
+    width: 100%; min-width: 0; min-height: 36px; padding: var(--s2) var(--s2); resize: vertical;
     font: inherit; color: var(--text); background: var(--surface);
     border: 1px solid var(--border-input); border-radius: var(--r-sm);
 }
 .kb-comment-box .btn { align-self: flex-start; }
-.kb-comment-actions { display: inline-flex; gap: var(--s2); margin-top: 6px; }
+.kb-comment-actions { display: inline-flex; gap: var(--s2); margin-top: var(--s2); }
 .kb-comment-act { min-height: 28px; padding: 0 8px; font-size: 12px; }
-.kb-comment-edit { display: flex; flex-direction: column; gap: var(--s2); margin-top: 6px; }
+.kb-comment-edit { display: flex; flex-direction: column; gap: var(--s2); margin-top: var(--s2); }
 #kb-dialog .kb-comment-edit-input {
-    width: 100%; min-width: 0; padding: 7px 9px; resize: vertical;
+    width: 100%; min-width: 0; padding: var(--s2) var(--s2); resize: vertical;
     font: inherit; color: var(--text); background: var(--surface);
     border: 1px solid var(--border-input); border-radius: var(--r-sm);
 }
@@ -196,7 +198,7 @@ button.kb-att-dl {
     background: var(--surface);
     border: 1px solid var(--border);
     border-radius: var(--r-md);
-    padding: 8px 10px;
+    padding: var(--s2) var(--s3);
     cursor: pointer;
     color: var(--text);
     display: flex;
@@ -205,13 +207,13 @@ button.kb-att-dl {
     font: inherit;
 }
 button.kb-att-dl:hover { border-color: var(--accent); }
-button.kb-att-dl-compact { flex: 1; min-width: 0; justify-content: center; gap: 6px; background: transparent; border-color: transparent; padding: 4px 0; }
+button.kb-att-dl-compact { flex: 1; min-width: 0; justify-content: center; gap: var(--s2); background: transparent; border-color: transparent; padding: 4px 0; }
 
 /* Кнопка «Загрузить файлы» (label со скрытым input) — зона прикрепления;
    .kb-drop-hot — подсветка при перетаскивании файла на пункт закупки
    (.kb-check-item) или зону вложений (.kb-att-upload). */
 .kb-att-upload-btn {
-    display: inline-flex; align-items: center; gap: 6px;
+    display: inline-flex; align-items: center; gap: var(--s2);
     font: inherit; font-size: 13px; color: var(--accent); cursor: pointer;
     border: 1px dashed var(--accent); border-radius: 8px; padding: 6px 12px;
 }

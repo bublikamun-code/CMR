@@ -46,7 +46,7 @@
 .mgmt-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: var(--s4); min-width: 0; }
 .mgmt-col { min-width: 0; }
 .mgmt-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--s2); }
-.mgmt-list li { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s1) var(--s2); font-size: var(--font-ui); border: 1px solid var(--border); border-radius: var(--r-md); padding: 7px 10px; min-width: 0; }
+.mgmt-list li { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s1) var(--s2); font-size: var(--font-ui); border: 1px solid var(--border-strong); border-radius: var(--r-md); padding: var(--s2) var(--s3); min-width: 0; }
 .mgmt-list li .mgmt-li-main { flex: 1 1 120px; min-width: 0; overflow-wrap: anywhere; }
 .mgmt-list li .mgmt-li-note { flex: 1 1 100%; color: var(--muted); font-size: var(--font-micro); }
 /* Пояснение внутри формы-диалога («когда сервер не даст сменить тип поля»,
@@ -54,7 +54,7 @@
    ошибка: состояние ошибки остаётся красным и отдельным. */
 .v2-form-dialog .mgmt-form-hint, #mgmt-dialog .mgmt-form-hint { margin: var(--s3) 0 0; color: var(--muted); font-size: var(--font-ui); line-height: 1.45; max-width: 92ch; }
 /* Набор чекбоксов событий в форме вебхука: 13 пунктов столбцом слишком высоко. */
-.mgmt-checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 2px var(--s3); }
+.mgmt-checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: var(--s1) var(--s3); }
 .mgmt-check { display: flex; align-items: center; gap: var(--s2); min-height: 30px; font-size: var(--font-ui); font-weight: 500; color: var(--text); }
 .mgmt-check input { width: 18px; height: 18px; flex: 0 0 18px; accent-color: var(--accent); }
 /* Группа чекбоксов ведёт себя как подписанное поле формы: та же колонка и
@@ -93,7 +93,7 @@
 .mgmt-fields { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; }
 .mgmt-fields label { display: flex; flex-direction: column; min-width: 0; gap: 4px; font-size: 12px; }
 .mgmt-fields label:has(textarea) { grid-column: 1 / -1; }
-#mgmt-dialog :is(input,textarea,select), .v2-form-dialog :is(input,textarea,select) { min-width: 0; width: 100%; min-height: 38px; padding: 7px 9px; border: 1px solid var(--border-input); border-radius: var(--r-sm); font: inherit; background: var(--surface); color: var(--text); }
+#mgmt-dialog :is(input,textarea,select), .v2-form-dialog :is(input,textarea,select) { min-width: 0; width: 100%; min-height: 38px; padding: var(--s2) var(--s2); border: 1px solid var(--border-input); border-radius: var(--r-sm); font: inherit; background: var(--surface); color: var(--text); }
 #mgmt-dialog textarea, .v2-form-dialog textarea { resize: vertical; }
 /* Кнопки в диалогах управления и в админ-панели оставляем с нейтральным
    кольцом — это часть дизайна действий. У полей ввода кольцо акцентное и
@@ -126,17 +126,17 @@
 .col-actions { width: 104px; } .col-access { width: 112px; } .col-user-actions { width: 252px; }
 .col-wide-actions { width: 268px; } .col-type { width: 132px; } .col-required { width: 128px; }
 .col-field-actions { width: 200px; } .col-workflow-actions { width: 280px; }
-.cal-legend { display: flex; flex-wrap: wrap; gap: 12px; font-size: var(--font-micro); color: var(--muted); margin-top: 14px; }
-.cal-legend-item { display: flex; align-items: center; gap: 5px; }
-.cal-legend-dot { padding: 0 6px; }
+.cal-legend { display: flex; flex-wrap: wrap; gap: 12px; font-size: var(--font-micro); color: var(--muted); margin-top: var(--s4); }
+.cal-legend-item { display: flex; align-items: center; gap: var(--s1); }
+.cal-legend-dot { padding: 0 var(--s2); }
 .fin-note-compact { margin: 4px 0; }
 .fin-inc-files { list-style: none; padding: 0; margin: 4px 0; display: flex; flex-direction: column; gap: 4px; }
 /* Фото накладной: до загрузки — маленький SVG-значок, после — миниатюра
    44×44. Полноразмерное фото открывается по клику в новой вкладке, в строке
    реестра оно больше не раздувает таблицу. */
 .fin-inc-photo {
-    display: inline-flex; align-items: center; gap: 6px;
-    min-height: 28px; padding: 3px 8px;
+    display: inline-flex; align-items: center; gap: var(--s2);
+    min-height: 28px; padding: var(--s1) var(--s2);
     font: inherit; font-size: 12px; line-height: 1.3; color: var(--text);
     background: var(--surface); border: 1px solid var(--border);
     border-radius: 8px; cursor: pointer;
@@ -156,13 +156,14 @@
 .row-tight { gap: 2px; }
 .stat-danger { color: var(--danger); }
 .group-hd-tight { padding-top: 0; }
-.cl-cash-controls { gap: 6px; align-items: center; }
-.cl-cash-amount { width: 130px; font: inherit; font-size: var(--font-micro); padding: 5px 8px; border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--surface); color: var(--text); }
+.cl-cash-controls { gap: var(--s2); align-items: center; }
+/* Сумма наличных — поле ввода: рамка — носитель формы (≥3:1) → --border-input. */
+.cl-cash-amount { width: 130px; font: inherit; font-size: var(--font-micro); padding: var(--s1) var(--s2); border: 1px solid var(--border-input); border-radius: var(--r-sm); background: var(--surface); color: var(--text); }
 .drawer-overline { font-size: var(--font-micro); }
-.drawer-title-row { margin-top: 6px; }
+.drawer-title-row { margin-top: var(--s2); }
 .drawer-client-title { font-size: 17px; letter-spacing: -.3px; }
 .drawer-reset, .drawer-print { margin-left: auto; }
-.drawer-meta { gap: 10px; font-size: var(--font-micro); color: var(--muted); }
+.drawer-meta { gap: var(--s3); font-size: var(--font-micro); color: var(--muted); }
 .kpi-item-compact { padding: 0 12px; }
 .kpi-value-large { font-size: 20px; }
 .dialog-title { font-size: 20px; letter-spacing: -.3px; }
@@ -170,7 +171,7 @@
 .task-form { margin: 0; }
 .task-form-title { grid-column: 1 / -1; }
 .cal .cal-day-empty { background: transparent; }
-.payment-row { gap: 6px; margin: 0 0 10px; }
+.payment-row { gap: var(--s2); margin: 0 0 var(--s3); }
 .payment-amount { width: 150px; }
 
 /* ============================================================
