@@ -93,7 +93,7 @@
     /* Палитра — CRM Call (терракота на бумаге), решение владельца 24.11:
        полу-рескин. Меняются ЦВЕТ и ШРИФТЫ, форма интерфейса остаётся нашей:
        скругления (--r-*) и мягкие тени (--sh-*) прежние.
-       Источник значений — site/css/tokens.css проекта CRM Call
+       Источник значений — tokens.css проекта CRM Call
        (--bg #f5f2eb, --surface #fffdf8, --ink #1b2a24, --accent #c65c3b). */
     --bg: #f5f2eb;
     --surface: #fffdf8;
@@ -153,7 +153,7 @@
     --dur-exit: 120ms;   /* выход дровера */
 }
 html[data-theme="dark"] {
-    /* Тёмная тема — те же токены CRM Call (site/css/tokens.css:65-80). */
+    /* Тёмная тема — те же токены CRM Call (tokens.css:65-80). */
     --bg: #131a16;
     --surface: #1b241f;
     --surface-2: #202b24;

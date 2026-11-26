@@ -230,7 +230,7 @@ def update_task(task_id: int, data: schemas.TaskUpdate, db: Session = Depends(ge
     # `'X' in data.model_fields_set`, по образцу card_details_router.update_card.
     # Пока поле было не-null-гейтировано, null в теле означал «не прислали», и
     # снять срок / ответственного / привязку к сделке или клиенту было нельзя:
-    # legacy-форма (site/js/tasks.js:525, payload строится на 498-520) шлёт null
+    # прежняя форма задач (payload строит клиент) шлёт null
     # именно как «пользователь очистил поле» и получала 200 без изменений —
     # тот же тихий no-op, что оказался у sender_email в карточке. Теперь
     # намерение задаёт присутствие ключа, а значение null — это очистка.

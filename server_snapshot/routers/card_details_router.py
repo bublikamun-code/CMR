@@ -527,8 +527,8 @@ def _update_card_locked(db, card, card_update, current_user):
     # напрямую, минуя PATCH /cards/{id}/payment — то есть мимоя проверки баланса
     # клиента и без writer slot. Поскольку баланс клиента выводится из
     # Σ paid_amount его карточек, этим обходилось списание: кредит уходил в
-    # минус. Оба фронта (v2 и legacy) шлют оплату только в /payment — проверил
-    # по tools/mockups/shell-v2-board.js и site/js/card_modal.js, — поэтому
+    # минус. Оба фронта (v2 и прежний) шлют оплату только в /payment — проверил
+    # по tools/mockups/shell-v2-board.js, — поэтому
     # запрет здесь ничего не ломает, а обход закрывает.
     if 'paid_amount' in card_update.model_fields_set or \
             'payment_status' in card_update.model_fields_set:

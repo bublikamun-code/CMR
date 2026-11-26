@@ -15,8 +15,8 @@
     var clTab = 'deals';
     var calStart = todayUTC();
     var cal = { y: calStart.getUTCFullYear(), m: calStart.getUTCMonth() };
-    // Фильтр списка задач: 'all' | 'overdue' (паритет с legacy
-    // site/js/tasks.js: просрочена невыполненная задача с истёкшим сроком).
+    // Фильтр списка задач: 'all' | 'overdue' (паритет с прежним фронтом:
+    // просрочена невыполненная задача с истёкшим сроком).
     var taskFilter = 'all';
 
     function esc(s) {

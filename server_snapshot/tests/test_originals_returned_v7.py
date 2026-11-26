@@ -10,8 +10,7 @@
     → tools/v2-boot-template.js:757-760);
   * «ТН у нас» — финансы v2 (site-v2/js/shell-v2-fin.js:50,198,418, чтение
     из того же is_invoice_doc: tools/v2-boot-template.js:271 и :559);
-  * колонка «ТН» (title «Накладная (ТН)») — «Документы» legacy
-    (site/index.html:299, site/js/documents.js:185,282).
+  * колонка «ТН» (title «Накладная (ТН)») — «Документы» прежнего фронта.
 
 Почему не колонка: в кодировке проекта «invoice» = накладная (invoice_number —
 № ТН, issue_invoice — выписать накладную), поэтому имя колонки читается как

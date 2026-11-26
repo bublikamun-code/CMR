@@ -1297,8 +1297,8 @@ def test_card_sender_email_change_is_logged(client, manager, db, make_card):
 # --- очистка полей задачи через null (пункт 6.1, 23.09) --------------------
 #
 # До правки update_task гейтил каждое поле `if data.<поле> is not None`, то
-# есть null в теле читался как «поле не прислали». Legacy-форма шлёт null
-# именно когда пользователь стёр значение (site/js/tasks.js:498-520) и получала
+# есть null в теле читался как «поле не прислали». Прежняя форма шлёт null
+# именно когда пользователь стёр значение и получала
 # 200 без изменений — снять срок, ответственного или привязку к сделке было
 # невозможно. Теперь гейт `'поле' in data.model_fields_set`, как в
 # card_details_router.update_card; тесты ниже падают при возврате к is not None.
@@ -1328,8 +1328,8 @@ def test_task_update_null_clears_the_fields(client, manager, db, make_card, make
 
     Было (до 23.09, пункт 6.1): update_task гейтил каждое поле
     `if data.<поле> is not None`, то есть null в теле читался как «поле не
-    прислали». Legacy-форма шлёт null именно когда пользователь стёр значение
-    (site/js/tasks.js:498-520) и получала 200 без изменений — снять срок,
+    прислали». Прежняя форма шлёт null именно когда пользователь стёр значение
+    и получала 200 без изменений — снять срок,
     ответственного или привязку к сделке было невозможно. Теперь гейт —
     `'поле' in data.model_fields_set`, как в card_details_router.update_card.
 
@@ -1364,8 +1364,8 @@ def test_task_update_absent_keys_leave_the_values(client, manager, db, make_card
     """Отсутствие ключа в теле — не «очистить»: model_fields_set решает.
 
     Это вторая половина того же контракта: если перевести гейты на «поле
-    пришло» слишком ретиво, любой частичный PATCH (legacy меняет только
-    статус: site/js/tasks.js:289) затёр бы остальные семь полей.
+    пришло» слишком ретиво, любой частичный PATCH (прежняя форма меняла только
+    статус) затёр бы остальные семь полей.
     """
     user, h = manager
     executor, _ = make_user("manager", username="task_executor_absent")
@@ -1433,11 +1433,11 @@ def test_task_update_applies_every_field(client, manager, db, make_card, make_us
 
 def test_task_update_legacy_full_payload_clears_only_what_user_emptied(
         client, manager, db, make_card, make_user):
-    """Форма legacy шлёт все шесть полей сразу — затирания не должно быть.
+    """Прежняя форма шлёт все шесть полей сразу — затирания не должно быть.
 
-    Ровно этот запрос строит site/js/tasks.js:498-520: title/description/
+    Ровно этот запрос строила прежняя форма: title/description/
     assignee_id/due_date всегда присутствуют в теле, а card_id/client_id
-    доезжают исходными, если текст связи не трогали (ветка 510-514). Здесь
+    доезжают исходными, если текст связи не трогали. Здесь
     пользователь стёр только описание: остальные значения обязаны пережить
     правку, иначе перевод гейтов на model_fields_set превратился бы в
     массовое молчаливое очистилище.

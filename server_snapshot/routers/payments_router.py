@@ -539,7 +539,7 @@ def update_transaction_checkboxes(transaction_id: int, updates: schemas.Transact
         # V7 (пункт 17 плана v2): is_invoice_doc / is_bill_doc — флаги
         # «оригинал ТН у нас» и «оригинал счёта у нас». Каноническое место
         # хранения — запись-документ (is_document=True): её читают «Документы»
-        # legacy (site/js/documents.js:185), «ТН у нас» в финансах v2
+        # прежнего фронта, «ТН у нас» в финансах v2
         # (shell-v2-fin.js:198) и «Оригинал ТН возвращён» в карточке v2
         # (shell-v2-board.js:918). Это ОДИН бизнес-факт под тремя подписями,
         # отдельной колонки не будет — решение и разбор в V2-PLAN-RECON §6.
@@ -900,8 +900,8 @@ def remove_card_from_writeoff(card_id: int, db: Session = Depends(get_db), curre
     а документы продолжали висеть.
 
     V11 (пункт 17 плана v2): массовое удаление записей реестра — операция
-    админская, как и DELETE /transactions/{id}. Ручка осталась только в legacy
-    («Списание», site/js/writeoffs.js:401 и site/js/payments.js:297) — v2 её
+    админская, как и DELETE /transactions/{id}. Ручка осталась только в прежнем
+    фронте («Списание») — v2 её
     не зовёт; если владелец решит вернуть складу право отмены списания,
     гейт снимается одной строкой (см. V2-PLAN-RECON §6).
 

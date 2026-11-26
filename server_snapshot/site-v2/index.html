@@ -5,16 +5,16 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Свет в доме · CRM v2</title>
-<script src="js/v2/head.js?v=ca15470285"></script>
-<link rel="stylesheet" href="css/shell-v2-base.css?v=ca15470285">
-<link rel="stylesheet" href="css/shell-v2-board.css?v=ca15470285">
-<link rel="stylesheet" href="css/shell-v2-controls.css?v=ca15470285">
-<link rel="stylesheet" href="css/shell-v2-card.css?v=ca15470285">
-<link rel="stylesheet" href="css/shell-v2-navigation.css?v=ca15470285">
-<link rel="stylesheet" href="css/shell-v2-select.css?v=ca15470285">
-<link rel="stylesheet" href="css/shell-v2-payment.css?v=ca15470285">
-<link rel="stylesheet" href="css/shell-v2-procurement.css?v=ca15470285">
-<link rel="stylesheet" href="css/shell-v2-search.css?v=ca15470285">
+<script src="js/v2/head.js?v=87b2d014f2"></script>
+<link rel="stylesheet" href="css/shell-v2-base.css?v=87b2d014f2">
+<link rel="stylesheet" href="css/shell-v2-board.css?v=87b2d014f2">
+<link rel="stylesheet" href="css/shell-v2-controls.css?v=87b2d014f2">
+<link rel="stylesheet" href="css/shell-v2-card.css?v=87b2d014f2">
+<link rel="stylesheet" href="css/shell-v2-navigation.css?v=87b2d014f2">
+<link rel="stylesheet" href="css/shell-v2-select.css?v=87b2d014f2">
+<link rel="stylesheet" href="css/shell-v2-payment.css?v=87b2d014f2">
+<link rel="stylesheet" href="css/shell-v2-procurement.css?v=87b2d014f2">
+<link rel="stylesheet" href="css/shell-v2-search.css?v=87b2d014f2">
 <!-- Предзагрузка модулей второй волны. Сборщик вырезает из прототипа все
      <script src="./shell-v2-*"> — их подключает загрузчик сам (APP_SCRIPTS),
      и без preload браузер узнаёт о 169 КБ модулей только после ответа API,
@@ -36,9 +36,9 @@
      Здесь они срабатывали при разборе index.html — то есть ~106 КБ gzip кода
      приложения уезжали человеку на экране входа, который мог и не войти.
      Расстановка приоритетов сохранена целиком, изменился момент списания. -->
-<script src="js/v2/api.js?v=ca15470285" defer></script>
-<script src="js/v2/boot.js?v=ca15470285" defer></script>
-<link rel="stylesheet" href="css/shell-v2-management.css?v=ca15470285">
+<script src="js/v2/api.js?v=87b2d014f2" defer></script>
+<script src="js/v2/boot.js?v=87b2d014f2" defer></script>
+<link rel="stylesheet" href="css/shell-v2-management.css?v=87b2d014f2">
 </head>
 <body>
 <a class="shell-skip" href="#shell-content">К содержимому</a>
@@ -401,7 +401,7 @@
           <p id="fin-incoming-empty" class="fin-note" role="status" aria-live="polite" hidden>Ничего не найдено. Измените поиск.</p>
         </div>
 
-        <!-- Вкладка «Контроль» (паритет с legacy site/js/control.js): дебиторка по
+        <!-- Вкладка «Контроль» (паритет с прежним фронтом): дебиторка по
              сделкам в сборке и в ожидании оплаты. Строки строит fin-скрипт при
              ПЕРВОМ открытии вкладки — на ленивость раздела это не влияет. -->
         <div class="card" id="fin-control" data-fin-panel hidden>
@@ -572,7 +572,7 @@
           <!-- Пункт 15 плана: авто-синк почты в v2 делает не браузер, а
                сервер — внешний cron (scripts/watchdog_crm.sh:47-55) раз в
                5 минут зовёт POST /email-parser/sync-all. Клиентский таймер
-               legacy (site/js/email_parser.js:184) был бы вторым, лишним
+               прежнего фронта был бы вторым, лишним
                путём; здесь только пояснение и ручная кнопка. -->
           <p class="mgmt-hint">Автоимпорт писем выполняет сервер: он забирает почту сам, раз в 5 минут. Кнопка «Синхронизировать сейчас» нужна, чтобы проверить ящик немедленно, не дожидаясь очереди.</p>
         </div>
