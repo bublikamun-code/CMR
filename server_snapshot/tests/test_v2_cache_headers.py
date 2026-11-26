@@ -70,7 +70,7 @@ def test_immutable_prefixes_contract():
     """Список префиксов — часть контракта: всё в нём обязано нести штамп в URL.
 
     Новый префикс без `?v=` в ссылке закэшировал бы файл навсегда (ровно та
-    ошибка, из-за которой /static/logo.svg в legacy отдаётся без immutable).
+    ошибка, из-за которой файлы без штампа отдавались без immutable).
     """
     import main
 
@@ -91,24 +91,18 @@ def test_v2_policy_overrides_general_static_policy(client, asset_urls):
 
 
 def test_non_v2_paths_keep_their_own_policy(client):
-    """Middleware v2 не протекает на соседние пути: у legacy-политики свои значения."""
-    legacy_css = client.get("/css/style.css").headers["cache-control"]
-    assert legacy_css == "public, max-age=31536000, immutable"
-
-    legacy_html = client.get("/legacy").headers["cache-control"]
-    assert legacy_html == "no-cache, must-revalidate"
+    """Middleware v2 не протекает на соседние пути: у прочих маршрутов свои значения."""
+    root = client.get("/", follow_redirects=False)
+    assert root.headers["cache-control"] == "no-cache, must-revalidate"
 
 
-def test_root_redirect_to_v2_is_not_cached(client, monkeypatch):
+def test_root_redirect_to_v2_is_not_cached(client):
     """/ → /v2/ не кэшируется: иначе переключатель фронта залип бы в браузере.
 
     Редирект (а не FileResponse) нужен потому, что ассеты v2 лежат
     относительными путями внутри /v2/ и на корне резолвились бы в маунты
     старого фронта /css и /js.
     """
-    import main
-
-    monkeypatch.setattr(main, "FRONTEND_MODE", "v2")
     response = client.get("/", follow_redirects=False)
     assert response.status_code == 302, response.text
     assert response.headers["location"] == "/v2/"

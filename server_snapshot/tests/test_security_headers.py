@@ -28,7 +28,7 @@ def _csp(response):
 
 def test_csp_present_on_html_static_and_api(client):
     """Middleware ставит CSP на всех путях, включая ответы без авторизации."""
-    for path in ["/v2/", "/manifest.json", "/health", "/kanban/cards"]:
+    for path in ["/v2/", "/v2/js/v2/boot.js", "/health", "/kanban/cards"]:
         assert "content-security-policy" in client.get(path).headers, path
 
 
@@ -60,27 +60,27 @@ def test_csp_keeps_strict_directives(client):
         policy = _csp(client.get(path))
         assert policy["script-src"] == ["'self'"]
         assert policy["style-src"] == ["'self'"]
-    assert "'unsafe-inline'" in _csp(client.get("/legacy"))["script-src"]
-    assert "'unsafe-inline'" in _csp(client.get("/v20"))["script-src"]
 
 
-def test_legacy_csp_keeps_inline_compatibility(client, monkeypatch):
-    """Legacy — единственное исключение, где unsafe-inline допустим."""
-    for path in ("/legacy", "/legacy/admin"):
+def test_api_docs_are_the_only_loose_csp(client):
+    """`unsafe-inline` остался ровно в API-документации (Swagger/Redoc) —
+    их собственный UI без него не рендерится. Всё приложение — строгое."""
+    for path in ("/docs", "/redoc"):
         policy = _csp(client.get(path))
-        assert set(policy["script-src"]) == {"'self'", "'unsafe-inline'"}
-        assert "'unsafe-inline'" in policy["style-src"]
-    import main
-    monkeypatch.setattr(main, "FRONTEND_MODE", "legacy")
-    for path in ("/", "/admin"):
-        response = client.get(path, follow_redirects=False)
-        assert response.status_code == 200
-        assert "'unsafe-inline'" in _csp(response)["script-src"]
+        assert "'unsafe-inline'" in policy["script-src"], path
+        assert "'unsafe-inline'" in policy["style-src"], path
 
 
-def test_v2_mode_redirects_receive_strict_csp(client, monkeypatch):
-    import main
-    monkeypatch.setattr(main, "FRONTEND_MODE", "v2")
+def test_no_unsafe_inline_outside_api_docs(client):
+    """После удаления легаси unsafe-inline не осталось ни на одном маршруте
+    приложения: старый фронт был единственным исключением."""
+    for path in ("/", "/admin", "/v2/", "/v2/js/v2/head.js"):
+        policy = _csp(client.get(path))
+        assert "'unsafe-inline'" not in policy["script-src"], path
+        assert "'unsafe-inline'" not in policy["style-src"], path
+
+
+def test_v2_mode_redirects_receive_strict_csp(client):
     for path in ("/", "/admin"):
         response = client.get(path, follow_redirects=False)
         assert response.status_code == 302

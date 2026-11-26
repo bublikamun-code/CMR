@@ -73,8 +73,8 @@ logger = logging.getLogger(__name__)
 #
 # FastAPI по умолчанию открывает /docs, /redoc и /openapi.json любому, кто знает
 # адрес. Для CRM это полная карта API: все эндпоинты, параметры, структуры
-# моделей и имена эндпоинтов служебных подсистем. Ни фронт v2, ни legacy эти
-# маршруты не используют (проверено grep'ом по site/, site-v2/ и
+# моделей и имена эндпоинтов служебных подсистем. Ни фронт v2 эти
+# маршруты не использует (проверено grep'ом по site-v2/ и
 # tools/mockups/), поэтому закрыть их ничего не ломает.
 #
 #   disabled  — маршрутов документации нет вообще (404);
@@ -294,32 +294,17 @@ app.include_router(workflows_router.router)
 app.include_router(webhooks_router.router)
 app.include_router(nakladnye_router.router)
 
-# Какой фронтенд считать основным на "/". Переключение — этап 4 плана замены
-# (design-plans/frontend-replacement-plan.md), Пакет G. С 19.09.2026 основным
-# считается v2 — решение владельца после закрытия P0/V1–V10 и верификации на
-# копии прод-БД. Дефолт "v2" фиксирует выбор в КОДЕ: потеря/сброс .pm2.env не
-# откатывает корень на старый фронт молча. Осознанный откат — CRM_FRONTEND=legacy
-# в .pm2.env + pm2 restart crm; старый фронт заморожен и живёт на /legacy.
-FRONTEND_MODE = os.environ.get("CRM_FRONTEND", "v2")
-
-# CSP v2 собран без inline-скриптов, inline-стилей и style-атрибутов. Legacy
-# остаётся совместимым с замороженным интерфейсом, поэтому unsafe-inline
-# сохраняется только для legacy-маршрутов и не-v2 режима.
+# Старый фронт (legacy) удалён 26.11.2026 по решению владельца: на "/" и
+# "/admin" теперь всегда отдаётся v2, отдельного режима CRM_FRONTEND больше
+# нет — переключать нечего. Код легаси остаётся в истории git (тег
+# legacy-front-final), если понадобится поднять его обратно.
+#
+# CSP собран без inline-скриптов, inline-стилей и style-атрибутов:
+# unsafe-inline больше не нужен ни для одного маршрута приложения.
 CSP_V2 = (
     "default-src 'self'; "
     "script-src 'self'; "
     "style-src 'self'; "
-    "font-src 'self' https://fonts.gstatic.com data:; "
-    "img-src 'self' data: blob: https:; "
-    "connect-src 'self'; "
-    "object-src 'none'; "
-    "frame-ancestors 'none'; "
-    "base-uri 'self'"
-)
-CSP_LEGACY = (
-    "default-src 'self'; "
-    "script-src 'self' 'unsafe-inline'; "
-    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
     "font-src 'self' https://fonts.gstatic.com data:; "
     "img-src 'self' data: blob: https:; "
     "connect-src 'self'; "
@@ -346,55 +331,25 @@ CSP_API_DOCS = (
 DOCS_PATHS = ("/docs", "/redoc", "/openapi.json")
 
 
-def _uses_v2_csp(path: str) -> bool:
-    """Выбирает строгий CSP для v2-страницы и его редиректов."""
-    if path == "/v2" or path.startswith("/v2/"):
-        return True
-    return FRONTEND_MODE == "v2" and path in {"/", "/admin"}
-
-
 def _csp_for(path: str) -> str:
-    """Политика CSP для маршрута: документация, v2 или legacy."""
+    """Политика CSP для маршрута: документация или строгая v2."""
     if path in DOCS_PATHS:
         return CSP_API_DOCS
-    return CSP_V2 if _uses_v2_csp(path) else CSP_LEGACY
+    return CSP_V2
 
 
 @app.get("/")
 def serve_frontend():
-    if FRONTEND_MODE == "v2":
-        # Редирект, а не FileResponse: ассеты v2 лежат относительными путями
-        # внутри /v2/ и на корне резолвились бы в маунты старого фронта /css и /js.
-        return RedirectResponse("/v2/", status_code=302)
-    return FileResponse("index.html")
-
-
-@app.get("/legacy")
-def serve_legacy_frontend():
-    # Старый фронт на период приёмки. Его ассеты смонтированы на /css и /js
-    # абсолютными путями, поэтому работают и с корня, и из /legacy.
-    return FileResponse("index.html")
-
-
-@app.get("/legacy/admin")
-def serve_legacy_admin():
-    return FileResponse("admin.html")
+    # Редирект, а не FileResponse: ассеты v2 лежат относительными путями
+    # внутри /v2/ и на корне резолвились бы не туда.
+    return RedirectResponse("/v2/", status_code=302)
 
 
 @app.get("/admin")
 def serve_admin():
-    if FRONTEND_MODE == "v2":
-        # Админка v2 — раздел «Пульт» в SPA; старую админку держим только
-        # на /legacy/admin, чтобы закладка /admin не вела в замороженный UI.
-        return RedirectResponse("/v2/", status_code=302)
-    return FileResponse("admin.html")
-
-@app.get("/manifest.json")
-def serve_manifest():
-    # PWA-манифест, на который ссылается index.html. Отдельный роут нужен
-    # потому, что StaticFiles смонтирован только на /css и /js — без него
-    # браузер получал 404 и установка приложения не работала.
-    return FileResponse("manifest.json", media_type="application/manifest+json")
+    # Админка — раздел «Пульт» внутри SPA v2; отдельной страницы админки
+    # больше нет.
+    return RedirectResponse("/v2/", status_code=302)
 
 # Отдельные страницы /settings.html, /workflows.html и /custom_objects.html удалены:
 # на проде этих файлов нет и роуты отдавали HTTP 500. Настройки, воркфлоу и кастомные
@@ -461,9 +416,8 @@ async def add_headers(request: Request, call_next):
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"
     # UI FIX 2026-08-31: заголовки из аудита. CSP выбирается по маршруту:
-    # v2 получает строгую политику, а замороженный legacy сохраняет
-    # unsafe-inline и внешние Google Fonts. frame-ancestors дублирует
-    # X-Frame-Options.
+    # приложение получает строгую политику, документация — свою (внешний
+    # CDN). frame-ancestors дублирует X-Frame-Options.
     # blob: в img-src (22.09.2026): фото входящих накладных и предпросмотр
     # выбранного файла в закупке v2 рисуются через URL.createObjectURL — без
     # blob: браузер блокировал 14 миниатюр ещё на загрузке страницы. На
@@ -473,16 +427,9 @@ async def add_headers(request: Request, call_next):
     response.headers["Content-Security-Policy"] = _csp_for(path)
     return response
 
-app.mount("/css", StaticFiles(directory="css"), name="css")
-app.mount("/js", StaticFiles(directory="js"), name="js")
-# /static/logo.svg нужен manifest.json (иконка) и admin.html (логотип в шапке).
-# Без маунта оба запроса отдавали 404: роутов на отдельные файлы нет, а
-# StaticFiles был смонтирован только на /css и /js.
-app.mount("/static", StaticFiles(directory="static"), name="static")
-# Новый фронт (site-v2, Этап 0/4 плана замены — design-plans/frontend-replacement-plan.md):
-# nginx проксирует всё на приложение, поэтому каталог вебрута сам по себе не
-# отдаётся — нужен маунт. html=True открывает /v2/ на index.html. Старый фронт
-# остаётся на / до переключения; откат /v2 — снятие маунта.
+# Новый фронт (site-v2): nginx проксирует всё на приложение, поэтому каталог
+# вебрута сам по себе не отдаётся — нужен маунт. html=True открывает /v2/ на
+# index.html.
 app.mount("/v2", StaticFiles(directory="site-v2", html=True), name="v2")
 
 # Кэш-политика /v2. HTML всегда no-cache — он держит штампы ?v= и должен
