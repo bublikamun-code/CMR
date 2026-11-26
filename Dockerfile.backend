@@ -26,16 +26,10 @@ ENV PATH=/home/app/.local/bin:$PATH \
 # Copy application code
 COPY server_snapshot/ .
 
-# Legacy-статика (site/) нужна main.py на старте: маунты /css, /js, /static и
-# FileResponse("index.html")/"admin.html" идут относительными путями от cwd.
-# Без этого контейнер падает с RuntimeError "Directory 'css' does not exist" —
-# прод-вебрут собирает плоский лейаут rsync-скриптом, а образ обязан быть
-# самодостаточным. tenants/ и uploads/ из site/ намеренно не копируем:
-# это рантайм-данные, живут в томах.
-COPY site/css/ ./css/
-COPY site/js/ ./js/
-COPY site/static/ ./static/
-COPY site/index.html site/admin.html site/manifest.json ./
+# Легаси-статика (site/) удалена 26.11.2026 — копировать больше нечего.
+# Каталог site-v2/ приезжает вместе с server_snapshot/ и раздаётся
+# приложением (маунт /v2 в main.py), поэтому отдельных COPY для статики не
+# требуется.
 
 # Run as an unprivileged user instead of root.
 RUN useradd --create-home --uid 10001 app \

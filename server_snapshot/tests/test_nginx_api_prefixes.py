@@ -17,9 +17,10 @@ import re
 ROOT = Path(__file__).resolve().parents[2]
 SNIPPET = ROOT / "nginx" / "snippets" / "app-locations.conf"
 
-# Префиксы, которые отдаёт не API, а сама статика nginx: их отсутствие в
-# списке — норма, а не пропуск.
-_NOT_API = {"css", "js", "v2", "legacy", "static", "manifest.json"}
+# Префиксы, которые отдаёт не API, а сама статика/монтирование приложения:
+# их отсутствие в списке — норма, а не пропуск. Легаси-монты /css, /js,
+# /static и манифест удалены вместе с легаси-фронтом (26.11.2026).
+_NOT_API = {"v2"}
 
 _LOCATION_RE = re.compile(
     r"location\s+~\s+\^/\((?P<prefixes>[^)]*)\)\(/\|\$\)", re.MULTILINE
