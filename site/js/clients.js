@@ -108,7 +108,7 @@ function renderClients() {
                         </div>
                         <div class="empty-state-title">${isSearch ? 'Клиенты не найдены' : 'Клиенты не найдены'}</div>
                         <div class="empty-state-desc">${isSearch ? 'Попробуйте изменить запрос поиска.' : 'В базе данных пока нет ни одного клиента. Добавьте первого клиента, чтобы начать работу.'}</div>
-                        ${isSearch ? '' : `<button class="empty-state-btn" data-handler="openClientModal">
+                        ${isSearch ? '' : `<button type="button" class="empty-state-btn" data-handler="openClientModal">
                             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
                             Новый клиент
                         </button>`}
@@ -125,16 +125,18 @@ function renderClients() {
         row.dataset.id = c.id;
         const ctCell = CRM_CONTACTS.renderCell(c.contact_person, c.phone, c.email);
         row.innerHTML = `
-            <td class="clickable-company" data-id="${c.id}" style="cursor:pointer" title="${escapeHtml(c.name)}">${escapeHtml(c.name)}</td>
+            <td class="clickable-company" data-id="${c.id}" style="cursor:pointer" title="${escapeHtml(c.name)}"
+                role="button" tabindex="0"
+                aria-label="Открыть карточки клиента: ${escapeHtml(c.name || 'без названия')}">${escapeHtml(c.name)}</td>
             <td>${escapeHtml(c.unp) || '—'}</td>
             <td>${ctCell}</td>
             <td>${escapeHtml(c.address) || '—'}</td>
             <td>${escapeHtml(c.note) || ''}</td>
             <td class="td-center row-actions">
-                <button class="row-action-btn btn-edit-client" data-id="${c.id}" title="Редактировать">
+                <button type="button" class="row-action-btn btn-edit-client" data-id="${c.id}" title="Редактировать клиента" aria-label="Редактировать клиента — ${escapeHtml(c.name || 'без названия')}">
                     <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 1 1 3 3L12 15l-4 1 1-4z"/></svg>
                 </button>
-                <button class="row-action-btn btn-delete-client" data-id="${c.id}" title="Удалить">
+                <button type="button" class="row-action-btn btn-delete-client" data-id="${c.id}" title="Удалить клиента" aria-label="Удалить клиента — ${escapeHtml(c.name || 'без названия')}">
                     <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
                 </button>
             </td>
@@ -155,6 +157,22 @@ function renderClients() {
             if (e.target.closest('.row-action-btn') || e.target.closest('.clickable-company')) return;
             openClientCards(parseInt(tr.dataset.id));
         };
+    });
+
+    // Клавиатура (аудит доступности 26.11, C5): кликабельная ячейка
+    // открывает карточки клиента по Enter/Space. Фокус вешаем НЕ на строку:
+    // у <tr> нет доступного имени, такая строка в дереве доступности
+    // читалась как «строка» без имени (52 таких на странице клиентов).
+    // Имя ячейки — «Открыть карточки клиента: <название>».
+    tbody.querySelectorAll('tr[data-id]').forEach(tr => {
+        tr.addEventListener('keydown', (e) => {
+            if (e.key !== 'Enter' && e.key !== ' ' && e.key !== 'Spacebar') return;
+            // Кнопки действий строки обрабатывают Enter/Space сами.
+            if (e.target.closest('.row-action-btn')) return;
+            const cell = e.target.closest('.clickable-company');
+            e.preventDefault();
+            (cell || tr).click();
+        });
     });
 
     tbody.querySelectorAll('.btn-edit-client').forEach(btn => {
@@ -200,7 +218,7 @@ async function openClientCards(clientId) {
         let html = '<table class="data-table"><thead><tr><th>Название</th><th>Статус</th><th>Сумма</th><th>Магазин</th><th>Дата</th></tr></thead><tbody>';
         cards.forEach(card => {
             const date = new Date(card.created_at).toLocaleDateString('ru-RU');
-            html += `<tr style="cursor:pointer" data-card-id="${card.id}" class="client-card-row">
+            html += `<tr style="cursor:pointer" data-card-id="${card.id}" class="client-card-row" tabindex="0">
                 <td><b>${escapeHtml(card.title)}</b></td>
                 <td>${escapeHtml(card.status)}</td>
                 <td class="tabular-nums">${formatMoneyBYN(parseFloat(card.total_amount) || 0)}</td>
@@ -212,6 +230,12 @@ async function openClientCards(clientId) {
         body.innerHTML = html;
         body.querySelectorAll('.client-card-row').forEach(row => {
             row.onclick = () => closeClientCardsAndOpenCard(parseInt(row.dataset.cardId));
+            // Клавиатура (аудит доступности 26.11): строка открывает сделку.
+            row.addEventListener('keydown', (e) => {
+                if (e.key !== 'Enter' && e.key !== ' ' && e.key !== 'Spacebar') return;
+                e.preventDefault();
+                row.click();
+            });
         });
     } catch (err) {
         body.innerHTML = `<p class="td-error">Ошибка: ${escapeHtml(err.message)}</p>`;

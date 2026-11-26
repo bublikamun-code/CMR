@@ -64,7 +64,7 @@ html {
     --text-primary: var(--text-color);
     --font-sans: 'Manrope', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
     --font-display: 'Cormorant Garamond', Georgia, 'Times New Roman', serif;
-    --text-muted: #64748b;
+    --text-muted: #5b6879;
     /* Семантические цвета AA 4.5:1 (бывш. блок «22») */
     --danger-color: #dc2626;
     --success-color: #047857;
@@ -161,6 +161,19 @@ html {
     --ring-strong: 0 0 0 3px rgba(79, 70, 229, 0.15);
     --border-strong: #cbd5e1;
     --text-disabled: #94a3b8;
+    /* Текстовые варианты семантических цветов (аудит доступности 26.11,
+       дефекты I10/I11 и контрастная таблица отчёта).
+       --danger-color/--primary-color/--success-color — это прежде всего ФОНЫ
+       кнопок, где текст белый: менять их нельзя, у белого текста на
+       осветлённом фоне контраст падал бы до 3.7:1. Как цвет ТЕКСТА в тёмной
+       теме они давали 2.34–2.41:1, поэтому для текста заведены отдельные
+       токены (значения проверены по WCAG 1.4.3 на типичных подложках). */
+    --danger-text: #b91c1c;
+    --primary-text: #4f46e5;
+    --success-text: #047857;
+    /* Кольцо фокуса: WCAG 1.4.11 требует 3:1 к подложке. В тёмной теме
+       --primary-color давал 2.41:1 — здесь отдельный светлый токен. */
+    --focus-ring-color: #4f46e5;
     --font-2xs: 10px;
 }
 
@@ -171,6 +184,15 @@ html {
     --text-color: #e2e8f0;
     --text-muted: #94a3b8;
     --text-faint: #8595ab;
+    /* Текстовые варианты семантических цветов для тёмной темы
+       (аудит доступности 26.11, I10/I11/C8). Проверены на карточке
+       #22262e, на --bg-secondary #252a35 и на тонированных подложках
+       вида rgba(239,68,68,.2) — везде ≥4.5:1 для текста и ≥3:1 для
+       кольца фокуса. */
+    --danger-text: #fca5a5;
+    --primary-text: #a5b4fc;
+    --success-text: #34d399;
+    --focus-ring-color: #a5b4fc;
     --card-bg: #22262e;
     --border-color: #2d3340;
     --border-light: #2d3340;
@@ -221,6 +243,7 @@ html {
     background-color: var(--table-row-hover);
     border-color: var(--border-interactive);
 }
+[data-theme="dark"] .kanban-column h2,
 [data-theme="dark"] .kanban-column h3 { color: var(--text-color); }
 [data-theme="dark"] .kanban-column { background-color: var(--bg-color); }
 [data-theme="dark"] .data-table th { background: var(--table-header-bg); color: var(--text-color); }
@@ -671,12 +694,12 @@ a.nav-btn { text-decoration: none; }
 }
 .btn-clear-search {
     position: absolute;
-    right: 6px;
+    right: 4px;
     top: 50%;
     transform: translateY(-50%);
-    width: 20px;
-    height: 20px;
-    line-height: 18px;
+    width: 24px;
+    height: 24px;
+    line-height: 22px;
     padding: 0;
     border: none;
     border-radius: 50%;
@@ -715,7 +738,7 @@ a.nav-btn { text-decoration: none; }
 
 .btn-secondary:hover {
     border-color: var(--primary-color);
-    color: var(--primary-color);
+    color: var(--primary-text);
     box-shadow: var(--shadow-sm);
 }
 
@@ -812,7 +835,7 @@ a.nav-btn { text-decoration: none; }
     transition: var(--transition-ui);
 }
 .data-table th.sortable:hover {
-    color: var(--primary-color);
+    color: var(--primary-text);
 }
 .data-table th.sortable::after {
     content: ' ↕';
@@ -820,8 +843,8 @@ a.nav-btn { text-decoration: none; }
     font-size: 11px;
     opacity: 0.4;
 }
-.data-table th.sort-asc::after { content: ' ↑'; opacity: 1; color: var(--primary-color); }
-.data-table th.sort-desc::after { content: ' ↓'; opacity: 1; color: var(--primary-color); }
+.data-table th.sort-asc::after { content: ' ↑'; opacity: 1; color: var(--primary-text); }
+.data-table th.sort-desc::after { content: ' ↓'; opacity: 1; color: var(--primary-text); }
 
 .data-table tbody tr {
     transition: background-color var(--transition-fast);
@@ -898,7 +921,7 @@ a.nav-btn { text-decoration: none; }
 }
 [data-theme="dark"] .list-actions-menu .list-action-archive:hover {
     background: rgba(248, 113, 113, 0.15);
-    color: var(--danger-color);
+    color: var(--danger-text);
 }
 
 .data-table tbody tr:nth-child(even) {
@@ -1038,7 +1061,7 @@ a.nav-btn { text-decoration: none; }
 }
 
 .td-error {
-    color: var(--danger-color);
+    color: var(--danger-text);
     text-align: center;
     padding: 20px;
 }
@@ -1174,7 +1197,7 @@ a.nav-btn { text-decoration: none; }
 }
 
 .modal-error {
-    color: var(--danger-color);
+    color: var(--danger-text);
     text-align: center;
     padding: 20px;
 }
@@ -1292,7 +1315,7 @@ a.nav-btn { text-decoration: none; }
 }
 
 .attachment-link:hover {
-    color: var(--primary-color);
+    color: var(--primary-text);
 }
 
 .btn-delete-attachment {
@@ -1449,7 +1472,7 @@ a.nav-btn { text-decoration: none; }
 .delete-checklist {
     background: none;
     border: none;
-    color: var(--danger-color);
+    color: var(--danger-text);
     cursor: pointer;
     font-size: 14px;
     padding: 2px 6px;
@@ -1537,7 +1560,7 @@ a.nav-btn { text-decoration: none; }
     flex-shrink: 0;
     border: none;
     background: none;
-    color: var(--danger-color);
+    color: var(--danger-text);
     cursor: pointer;
     font-size: 16px;
     line-height: 1;
@@ -1607,7 +1630,7 @@ a.nav-btn { text-decoration: none; }
 }
 .contact-link:hover {
     background: var(--primary-soft);
-    color: var(--primary-color);
+    color: var(--primary-text);
 }
 .contact-more {
     display: inline-flex;
@@ -1806,6 +1829,7 @@ a.nav-btn { text-decoration: none; }
     transition: background-color var(--transition-normal);
 }
 
+.kanban-column h2,
 .kanban-column h3 {
     display: flex;
     align-items: center;
@@ -1852,9 +1876,13 @@ a.nav-btn { text-decoration: none; }
 }
 
 /* Акцентные цвета колонок по статусу */
+.kanban-column[data-status="Новый запрос"] h2,
 .kanban-column[data-status="Новый запрос"] h3 { border-left-color: #6b7280; }
+.kanban-column[data-status="В работе"] h2,
 .kanban-column[data-status="В работе"] h3 { border-left-color: var(--primary-color); }
+.kanban-column[data-status="Ждет оплаты"] h2,
 .kanban-column[data-status="Ждет оплаты"] h3 { border-left-color: var(--warning-color); }
+.kanban-column[data-status="Сборка"] h2,
 .kanban-column[data-status="Сборка"] h3 { border-left-color: var(--success-color); }
 
 .kanban-cards {
@@ -1983,12 +2011,12 @@ a.nav-btn { text-decoration: none; }
 }
 
 .progress-label.done {
-    color: var(--success-color);
+    color: var(--success-text);
     font-weight: 600;
 }
 
 .progress-label.done.blue {
-    color: var(--primary-color);
+    color: var(--primary-text);
 }
 
 .progress-track {
@@ -2017,7 +2045,7 @@ a.nav-btn { text-decoration: none; }
    .card-hover-btn { color: var(--text-muted) } (0,1,0) по специфичности.
    !important здесь не нужен — это не патч поверх чужих правил. */
 .card-hover-btn.btn-delete-card {
-    color: var(--danger-color);
+    color: var(--danger-text);
 }
 
 /* UI Audit (2026-08-09, B.6) — канбан-крестики выровнены.
@@ -2175,7 +2203,7 @@ button:focus:not(:focus-visible), select:focus:not(:focus-visible), input:focus:
 }
 
 button:focus-visible, select:focus-visible, input:focus-visible {
-    outline: 2px solid var(--primary-color);
+    outline: 2px solid var(--focus-ring-color);
     outline-offset: 2px;
 }
 
@@ -2333,7 +2361,7 @@ input[type="text"]:focus, input[type="number"]:focus, input[type="date"]:focus {
 }
 
 .writeoff-column[data-status="true"] h4 {
-    color: var(--success-color);
+    color: var(--success-text);
 }
 
 .writeoff-cards {
@@ -2400,8 +2428,8 @@ input[type="text"]:focus, input[type="number"]:focus, input[type="date"]:focus {
 .toast-close {
     flex-shrink: 0;
     margin-left: auto;
-    width: 22px;
-    height: 22px;
+    width: 24px;
+    height: 24px;
     border: none;
     background: transparent;
     color: var(--text-muted);
@@ -2680,7 +2708,7 @@ input[type="text"]:focus, input[type="number"]:focus, input[type="date"]:focus {
 .dropdown-item.selected::after {
     content: '✓';
     margin-left: auto;
-    color: var(--primary-color);
+    color: var(--primary-text);
     font-weight: 700;
 }
 
@@ -2879,10 +2907,10 @@ input[type="text"]:focus, input[type="number"]:focus, input[type="date"]:focus {
 .trash-item-actions { display: flex; gap: 8px; flex-shrink: 0; }
 .btn-restore { padding: 5px 12px; border: 1px solid var(--primary-color); background: var(--primary-soft); color: var(--primary-dark); border-radius: var(--radius-sm); cursor: pointer; font-size: 12px; font-weight: 600; }
 .btn-restore:hover { background: var(--primary-color); color: white; }
-.btn-permanent-delete { padding: 5px 12px; border: 1px solid var(--danger-color); background: transparent; color: var(--danger-color); border-radius: var(--radius-sm); cursor: pointer; font-size: 12px; }
+.btn-permanent-delete { padding: 5px 12px; border: 1px solid var(--danger-color); background: transparent; color: var(--danger-text); border-radius: var(--radius-sm); cursor: pointer; font-size: 12px; }
 .btn-permanent-delete:hover { background: var(--danger-color); color: white; }
 .trash-empty, .trash-loading, .trash-error { text-align: center; padding: 30px; color: var(--text-muted); font-size: 14px; }
-.trash-error { color: var(--danger-color); }
+.trash-error { color: var(--danger-text); }
 /* ============================================================
    НОВЫЕ СТИЛИ v5: Теги, due_date, лог, дашборд, поставщики, мобильная
    ============================================================ */
@@ -2958,7 +2986,7 @@ input[type="text"]:focus, input[type="number"]:focus, input[type="date"]:focus {
 }
 .tag-add-btn:hover {
     border-color: var(--primary-color);
-    color: var(--primary-color);
+    color: var(--primary-text);
     background: var(--primary-soft);
 }
 
@@ -3095,7 +3123,7 @@ input[type="text"]:focus, input[type="number"]:focus, input[type="date"]:focus {
     color: var(--text-muted);
 }
 .pay-cell-rest {
-    color: var(--danger-color);
+    color: var(--danger-text);
     font-size: 10px;
 }
 #payments-table th:nth-child(4),
@@ -3133,7 +3161,7 @@ input[type="text"]:focus, input[type="number"]:focus, input[type="date"]:focus {
 .tag-dropdown-item:hover { background: var(--bg-color); }
 .tag-dropdown-create {
     border-top: 1px solid var(--border-color);
-    color: var(--primary-color);
+    color: var(--primary-text);
     font-weight: 600;
 }
 .tag-dot {
@@ -3328,7 +3356,7 @@ input[type="text"]:focus, input[type="number"]:focus, input[type="date"]:focus {
     margin-top: 2px;
     font-size: 11px;
     font-weight: 600;
-    color: var(--primary-color);
+    color: var(--primary-text);
     cursor: pointer;
     text-align: left;
 }
@@ -3353,7 +3381,7 @@ input[type="text"]:focus, input[type="number"]:focus, input[type="date"]:focus {
     border-radius: var(--radius-sm);
 }
 .activity-manage button:hover { color: var(--text-color); background: var(--bg-secondary); }
-.activity-comment-del:hover { color: var(--danger-color) !important; }
+.activity-comment-del:hover { color: var(--danger-text) !important; }
 /* Inline-редактор комментария */
 .activity-edit-box { margin-top: 6px; display: flex; flex-direction: column; gap: 6px; }
 .activity-edit-text {
@@ -3387,14 +3415,14 @@ input[type="text"]:focus, input[type="number"]:focus, input[type="date"]:focus {
     color: var(--text-muted);
     font-size: 13px;
 }
-.activity-error { color: var(--danger-color); }
+.activity-error { color: var(--danger-text); }
 
 /* --- ДАШБОРД --- */
 #page-dashboard { padding: 12px 20px; }
 #page-clients { padding: 12px 20px; }
 #page-suppliers { padding: 12px 20px; }
 .dashboard-loading, .dashboard-error { text-align: center; padding: 40px; color: var(--text-muted); font-size: 14px; }
-.dashboard-error { color: var(--danger-color); }
+.dashboard-error { color: var(--danger-text); }
 .dash-grid {
     display: grid;
     grid-template-columns: 1fr 1fr;
@@ -3449,7 +3477,7 @@ input[type="text"]:focus, input[type="number"]:focus, input[type="date"]:focus {
     height: 44px;
     border-radius: var(--radius-md);
     background: var(--primary-soft);
-    color: var(--primary-color);
+    color: var(--primary-text);
     flex-shrink: 0;
 }
 .dash-stat-info {
@@ -4155,7 +4183,7 @@ input[type="text"]:focus, input[type="number"]:focus, select:focus, textarea:foc
 .email-sync-icon {
     width: 44px; height: 44px; flex-shrink: 0;
     display: inline-flex; align-items: center; justify-content: center;
-    background: var(--primary-soft); color: var(--primary-color);
+    background: var(--primary-soft); color: var(--primary-text);
     border-radius: var(--radius-md);
 }
 .email-sync-icon svg { width: 22px; height: 22px; }
@@ -4235,7 +4263,7 @@ input[type="text"]:focus, input[type="number"]:focus, select:focus, textarea:foc
 }
 
 .status-never {
-    color: var(--danger-color);
+    color: var(--danger-text);
     font-weight: 700;
     background: #fef2f2;
     padding: 2px 8px;
@@ -4253,7 +4281,7 @@ input[type="text"]:focus, input[type="number"]:focus, select:focus, textarea:foc
 
 .sync-loading-text {
     text-align: center;
-    color: var(--primary-color);
+    color: var(--primary-text);
     font-weight: 600;
     padding: 40px;
     font-size: 14px;
@@ -4271,7 +4299,7 @@ input[type="text"]:focus, input[type="number"]:focus, select:focus, textarea:foc
 
 .sync-results-error {
     text-align: center;
-    color: var(--danger-color);
+    color: var(--danger-text);
     font-weight: 600;
     padding: 40px;
     font-size: 14px;
@@ -4320,7 +4348,7 @@ input[type="text"]:focus, input[type="number"]:focus, select:focus, textarea:foc
 
 .imported-icon {
     font-size: 20px;
-    color: var(--primary-color);
+    color: var(--primary-text);
 }
 
 .imported-details {
@@ -4343,7 +4371,7 @@ input[type="text"]:focus, input[type="number"]:focus, select:focus, textarea:foc
 
 .imported-link-arrow {
     font-size: 12px;
-    color: var(--primary-color);
+    color: var(--primary-text);
     font-weight: 600;
 }
 
@@ -4375,7 +4403,7 @@ input[type="text"]:focus, input[type="number"]:focus, select:focus, textarea:foc
     width: 56px;
     height: 56px;
     margin-bottom: 16px;
-    color: var(--primary-color);
+    color: var(--primary-text);
     background: var(--primary-soft);
     padding: 14px;
     border-radius: 50%;
@@ -4703,6 +4731,9 @@ input[type="text"]:focus, input[type="number"]:focus, select:focus, textarea:foc
     flex-wrap: wrap;
     gap: 4px;
     opacity: 0;
+    /* Аудит доступности 26.11 (C2): невидимые, но кликабельные кнопки
+       переноса — ловушка для мыши; вне hover/focus карточка их не ловит. */
+    pointer-events: none;
     transition: opacity 0.15s;
     z-index: 6;
     background: var(--card-bg);
@@ -4712,7 +4743,7 @@ input[type="text"]:focus, input[type="number"]:focus, select:focus, textarea:foc
     box-shadow: var(--shadow-lg);
 }
 .kanban-card:hover .card-move-actions,
-.kanban-card:focus-within .card-move-actions { opacity: 1; }
+.kanban-card:focus-within .card-move-actions { opacity: 1; pointer-events: auto; }
 .card-move-btn {
     flex: 1 1 auto;
     height: 26px;
@@ -4922,7 +4953,7 @@ input[type="text"]:focus, input[type="number"]:focus, select:focus, textarea:foc
 }
 .modal-payment-header .payment-actions button:hover {
     border-color: var(--primary-color);
-    color: var(--primary-color);
+    color: var(--primary-text);
 }
 .modal-payment-header .payment-form-inline {
     display: flex;
@@ -5096,7 +5127,7 @@ input[type="text"]:focus, input[type="number"]:focus, select:focus, textarea:foc
 .dropzone:hover, .dropzone.dragover {
     border-color: var(--primary-color);
     background: var(--primary-soft);
-    color: var(--primary-color);
+    color: var(--primary-text);
 }
 .dropzone input[type="file"] {
     display: none !important;
@@ -5164,6 +5195,11 @@ textarea.auto-expand-title:focus {
     word-break: break-word;
     white-space: normal;
     line-height: 1.3;
+    /* Заголовок — клавиатурная точка входа карточки (role=button),
+       поэтому он должен быть не меньше 24px по высоте (WCAG 2.5.8). */
+    min-height: 24px;
+    display: flex;
+    align-items: center;
 }
 
 /* Sender email on card */
@@ -5331,7 +5367,7 @@ textarea.auto-expand-title:focus {
 }
 
 .settings-tab.active {
-    color: var(--primary-color);
+    color: var(--primary-text);
     border-bottom-color: var(--primary-color);
 }
 
@@ -5368,7 +5404,7 @@ textarea.auto-expand-title:focus {
     transition: var(--transition-ui);
 }
 .notif-bell svg { width: 19px; height: 19px; }
-.notif-bell:hover { color: var(--primary-color); border-color: var(--primary-color); }
+.notif-bell:hover { color: var(--primary-text); border-color: var(--primary-color); }
 
 .notif-badge {
     position: absolute; top: -5px; right: -5px;
@@ -5408,7 +5444,7 @@ textarea.auto-expand-title:focus {
 }
 .notif-mark-all {
     background: none; border: none; cursor: pointer;
-    color: var(--primary-color); font-size: 13px;
+    color: var(--primary-text); font-size: 13px;
 }
 .notif-mark-all:hover { text-decoration: underline; }
 
@@ -5441,7 +5477,7 @@ textarea.auto-expand-title:focus {
     color: var(--text-muted); font-size: 12px; padding: 2px;
 }
 .notif-item:hover .notif-close { visibility: visible; }
-.notif-close:hover { color: var(--danger-color); }
+.notif-close:hover { color: var(--danger-text); }
 
 /* Задачи */
 .task-title-cell { font-weight: 500; margin-bottom: 6px; }
@@ -5457,7 +5493,7 @@ textarea.auto-expand-title:focus {
 .task-status-done   { background: #e7f6ec; color: #217346; border-color: #cdeadd; }
 
 tr.task-row-done .task-title-cell { text-decoration: line-through; color: var(--text-muted); }
-.task-overdue-date { color: var(--danger-color); font-weight: 600; }
+.task-overdue-date { color: var(--danger-text); font-weight: 600; }
 
 /* === ЗАДАЧИ: todo-доска === */
 .tasks-board {
@@ -5485,9 +5521,13 @@ tr.task-row-done .task-title-cell { text-decoration: line-through; color: var(--
     overflow-y: auto;
 }
 /* Цветовые акценты колонок — в том же стиле, что на доске сделок */
+.task-column[data-status="todo"] h2,
 .task-column[data-status="todo"] h3 { border-left-color: #6b7280; }
+.task-column[data-status="in_work"] h2,
 .task-column[data-status="in_work"] h3 { border-left-color: var(--primary-color); }
+.task-column[data-status="done"] h2,
 .task-column[data-status="done"] h3 { border-left-color: var(--success-color); }
+.task-column h2,
 .task-column h3 {
     display: flex;
     align-items: center;
@@ -5575,7 +5615,13 @@ tr.task-row-done .task-title-cell { text-decoration: line-through; color: var(--
     color: var(--text-muted); font-size: 11px;
 }
 .task-due-today { background: #fff4e5; color: #9a6700; }
-.task-due-overdue { background: #fde8e8; color: var(--danger-color); font-weight: 600; }
+.task-due-overdue { background: #fde8e8; color: var(--danger-text); font-weight: 600; }
+/* Тёмная тема (аудит доступности 26.11): светлые подложки чипов сроков
+   с тёмным текстом --danger-text (#fca5a5) давали бы «светлый текст на
+   светлом фоне». Здесь — тонированная подложка и светлый текст. */
+[data-theme="dark"] .task-due { background: var(--bg-secondary); color: var(--text-muted); }
+[data-theme="dark"] .task-due-today { background: rgba(251,191,36,.15); color: #fbbf24; }
+[data-theme="dark"] .task-due-overdue { background: rgba(239,68,68,.15); color: var(--danger-text); }
 .task-due-done { text-decoration: line-through; }
 
 /* Ссылка на сделку / клиент — аккуратный чип */
@@ -5583,7 +5629,7 @@ tr.task-row-done .task-title-cell { text-decoration: line-through; color: var(--
     display: inline-flex; align-items: center; gap: 4px;
     max-width: 140px;
     background: rgba(79, 124, 245, .08);
-    color: var(--primary-color);
+    color: var(--primary-text);
     border-radius: 999px;
     padding: 2px 8px;
     font-size: 11px;
@@ -5593,14 +5639,14 @@ tr.task-row-done .task-title-cell { text-decoration: line-through; color: var(--
 .task-chip span { overflow: hidden; text-overflow: ellipsis; }
 a.task-chip:hover { background: rgba(79, 124, 245, .18); }
 .task-chip-client { background: var(--bg-secondary, var(--bg-secondary)); color: var(--text-muted); }
-.task-link { font-size: 12px; color: var(--primary-color); text-decoration: none; }
+.task-link { font-size: 12px; color: var(--primary-text); text-decoration: none; }
 .task-link--muted { color: var(--text-muted); }
 .task-card-edit, .task-card-delete {
     cursor: pointer; color: var(--text-muted); font-size: 13px;
     display: inline-flex; align-items: center;
 }
-.task-card-edit:hover { color: var(--primary-color); }
-.task-card-delete:hover { color: var(--danger-color); }
+.task-card-edit:hover { color: var(--primary-text); }
+.task-card-delete:hover { color: var(--danger-text); }
 
 .task-progress { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
 .task-progress-bar {
@@ -5655,7 +5701,7 @@ a.task-chip:hover { background: rgba(79, 124, 245, .18); }
 .task-checklist-item.done .task-checklist-title { text-decoration: line-through; color: var(--text-muted); }
 .task-checklist-title { flex: 1; }
 .task-checklist-del { background: none; border: none; cursor: pointer; color: var(--text-muted); }
-.task-checklist-del:hover { color: var(--danger-color); }
+.task-checklist-del:hover { color: var(--danger-text); }
 .task-checklist-add { display: flex; gap: 8px; margin-top: 10px; }
 .task-checklist-add input {
     flex: 1; padding: 8px 10px;
@@ -5768,8 +5814,12 @@ a.task-chip:hover { background: rgba(79, 124, 245, .18); }
     margin-bottom: 12px;
 }
 
+.settings-card h2,
 .settings-card h3 {
-    font-size: 16px;
+    /* !important — из-за глобального `h2{font-size:20px!important}`: без него
+       заголовок-карточка в настройках стал крупнее после смены h3 → h2
+       (иерархия заголовков, аудит доступности 26.11). */
+    font-size: 16px !important;
     font-weight: 600;
     margin-bottom: 16px;
     color: var(--text-primary);
@@ -5795,11 +5845,11 @@ a.task-chip:hover { background: rgba(79, 124, 245, .18); }
 .wf-connector { text-align: center; padding: 4px; color: var(--text-muted); }
 .wf-run-row { display: flex; justify-content: space-between; align-items: center; padding: 8px 12px; border-bottom: 1px solid var(--border-color); }
 .wf-status-badge { padding: 4px 8px; border-radius: var(--radius-sm); font-size: 12px; font-weight: 600; }
-.wf-error-msg { color: var(--danger-color); font-size: 12px; }
+.wf-error-msg { color: var(--danger-text); font-size: 12px; }
 
 [data-theme="dark"] .wf-active { background: #064e3b !important; color: #a7f3d0 !important; }
 [data-theme="dark"] .wf-inactive { background: var(--table-row-hover) !important; color: var(--text-muted) !important; }
-[data-theme="dark"] .wf-error-msg { color: var(--danger-color) !important; }
+[data-theme="dark"] .wf-error-msg { color: var(--danger-text) !important; }
 [data-theme="dark"] .settings-table th { color: var(--text-muted) !important; border-bottom-color: var(--border-interactive); }
 [data-theme="dark"] .settings-table td { border-bottom-color: var(--border-interactive); }
 
@@ -5810,7 +5860,7 @@ a.task-chip:hover { background: rgba(79, 124, 245, .18); }
 .pagination-bar-bottom { border-bottom: none; border-top: 1px solid var(--border-color); justify-content: center; }
 .pagination-info { font-size: 13px; color: var(--text-muted); margin-right: 12px; }
 .pagination-btn { min-width: 32px; height: 32px; padding: 4px 8px; border-radius: var(--radius-sm); border: 1px solid var(--border-color); background: var(--card-bg); color: var(--text-color); cursor: pointer; }
-.pagination-btn:hover { background: var(--primary-soft); color: var(--primary-color); }
+.pagination-btn:hover { background: var(--primary-soft); color: var(--primary-text); }
 .pagination-active { background: var(--primary-color) !important; color: white !important; border-color: var(--primary-color) !important; }
 .pagination-dots { padding: 4px 6px; color: var(--text-muted); }
 
@@ -5821,10 +5871,10 @@ a.task-chip:hover { background: rgba(79, 124, 245, .18); }
 /* === PRIORITY LABELS === */
 .priority-low { color: #10b981; }
 .priority-mid { color: #f59e0b; }
-.priority-high { color: var(--danger-color); }
-[data-theme="dark"] .priority-low { color: var(--success-color) !important; }
+.priority-high { color: var(--danger-text); }
+[data-theme="dark"] .priority-low { color: var(--success-text) !important; }
 [data-theme="dark"] .priority-mid { color: var(--warning-color) !important; }
-[data-theme="dark"] .priority-high { color: var(--danger-color) !important; }
+[data-theme="dark"] .priority-high { color: var(--danger-text) !important; }
 
 /* === SETTINGS FORM INPUTS === */
 .input-settings {
@@ -5858,8 +5908,10 @@ a.task-chip:hover { background: rgba(79, 124, 245, .18); }
     padding: 16px;
     margin-bottom: 16px;
 }
+.settings-card h2,
 .settings-card h3 { margin-bottom: 12px; }
 .settings-card-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+.settings-card-header h2,
 .settings-card-header h2,
 .settings-card-header h3 { margin: 0; }
 .settings-card-header-actions { display: flex; gap: 8px; align-items: center; }
@@ -5946,7 +5998,7 @@ input, select, textarea {
 .kanban-card .card-amount {
     font-size: 16px;
     font-weight: 700;
-    color: var(--primary-color);
+    color: var(--primary-text);
     font-variant-numeric: tabular-nums;
 }
 
@@ -6070,14 +6122,14 @@ input, select, textarea {
 .filter-active {
     background: var(--primary-soft);
     border-color: var(--primary-color);
-    color: var(--primary-color);
+    color: var(--primary-text);
 }
 
 /* Dark theme для новых элементов */
 [data-theme="dark"] .card-tag-badge { background: rgba(255,255,255,0.1); }
-[data-theme="dark"] .due-badge-ok { background: rgba(16,185,129,0.2); color: var(--success-color); }
+[data-theme="dark"] .due-badge-ok { background: rgba(16,185,129,0.2); color: var(--success-text); }
 [data-theme="dark"] .due-badge-soon { background: rgba(245,158,11,0.2); color: var(--warning-color); }
-[data-theme="dark"] .due-badge-overdue { background: rgba(239,68,68,0.2); color: var(--danger-color); }
+[data-theme="dark"] .due-badge-overdue { background: rgba(239,68,68,0.2); color: var(--danger-text); }
 [data-theme="dark"] .filter-bar { background: var(--card-bg); border-color: var(--border-color); }
 [data-theme="dark"] .filter-bar select,
 [data-theme="dark"] .filter-bar input { background: var(--table-row-hover); color: var(--text-color); border-color: var(--border-interactive); }
@@ -6113,8 +6165,8 @@ input, select, textarea {
 [data-theme="dark"] .step-item { background: var(--table-row-odd); border-color: var(--border-color); }
 
 /* Run status */
-[data-theme="dark"] .run-completed { background: rgba(16,185,129,0.2); color: var(--success-color); }
-[data-theme="dark"] .run-failed { background: rgba(239,68,68,0.2); color: var(--danger-color); }
+[data-theme="dark"] .run-completed { background: rgba(16,185,129,0.2); color: var(--success-text); }
+[data-theme="dark"] .run-failed { background: rgba(239,68,68,0.2); color: var(--danger-text); }
 [data-theme="dark"] .run-running { background: rgba(245,158,11,0.2); color: var(--warning-color); }
 
 /* Section cards */
@@ -6128,11 +6180,11 @@ input, select, textarea {
 
 /* Бейджи со статусами (светлый фон + цветной текст) */
 [data-theme="dark"] .due-soon-badge { background: rgba(245,158,11,0.2); color: var(--warning-color); border-color: rgba(245,158,11,0.3); }
-[data-theme="dark"] .status-active { background: rgba(16,185,129,0.2); color: var(--success-color); border-color: rgba(16,185,129,0.3); }
-[data-theme="dark"] .status-never { background: rgba(239,68,68,0.15); color: var(--danger-color); border-color: rgba(239,68,68,0.3); }
+[data-theme="dark"] .status-active { background: rgba(16,185,129,0.2); color: var(--success-text); border-color: rgba(16,185,129,0.3); }
+[data-theme="dark"] .status-never { background: rgba(239,68,68,0.15); color: var(--danger-text); border-color: rgba(239,68,68,0.3); }
 [data-theme="dark"] .chk-sum-line { background: rgba(16,185,129,0.15); color: var(--text-color); }
 [data-theme="dark"] .sync-status { background: var(--table-row-odd); color: var(--text-color); border-color: var(--border-color); }
-[data-theme="dark"] .inv-empty { background: rgba(16,185,129,0.08); color: var(--success-color); }
+[data-theme="dark"] .inv-empty { background: rgba(16,185,129,0.08); color: var(--success-text); }
 [data-theme="dark"] .inv-badge { background: rgba(245,158,11,0.2); color: var(--warning-color); }
 /* UI FIX 2026-08-26: удалено [data-theme="dark"] .pay-badge
    { background: rgba(245,158,11,.2); color: var(--warning-color) } —
@@ -6142,7 +6194,7 @@ input, select, textarea {
 
 /* УЧЁТ/списание — file-dropzone, attachment — уже покрыто, но добавим явно */
 [data-theme="dark"] .checklist-invoice-add { background: var(--table-row-hover); color: var(--text-color); border-color: var(--border-interactive); }
-[data-theme="dark"] .checklist-invoice-dl { background: var(--table-row-hover); color: var(--primary-color); border-color: var(--border-interactive); }
+[data-theme="dark"] .checklist-invoice-dl { background: var(--table-row-hover); color: var(--primary-text); border-color: var(--border-interactive); }
 [data-theme="dark"] .checklist-invoice-dl:hover { background: var(--accent-indigo); color: #fff; }
 
 /* Sidebar header input-overdue уже покрыто через .input-overdue */
@@ -6150,6 +6202,7 @@ input, select, textarea {
 [data-theme="dark"] .old-card-badge { background: rgba(255,255,255,0.1); color: var(--text-muted); }
 
 /* Settings card headers */
+[data-theme="dark"] .settings-card h2,
 [data-theme="dark"] .settings-card h3 { color: var(--text-color); }
 
 /* Sidebar-header h2 в darke (если старая версия сплошного белого — градиентный текст уже удалён) */
@@ -6173,7 +6226,7 @@ input, select, textarea {
 [data-theme="dark"] .toast { color: white; }
 
 /* Overdue bar */
-[data-theme="dark"] .overdue-summary-bar { background: rgba(239,68,68,0.1); color: var(--danger-color); }
+[data-theme="dark"] .overdue-summary-bar { background: rgba(239,68,68,0.1); color: var(--danger-text); }
 
 /* Skeleton */
 [data-theme="dark"] .skeleton-line { background: linear-gradient(90deg, var(--border-color) 25%, var(--table-row-odd) 50%, var(--border-color) 75%); }
@@ -6210,6 +6263,7 @@ input, select, textarea {
 
 /* Kanban columns */
 [data-theme="dark"] .kanban-column { background: var(--bg-color); }
+[data-theme="dark"] .kanban-column h2,
 [data-theme="dark"] .kanban-column h3 { background: var(--table-row-hover); color: var(--text-color); }
 
 /* Command palette */
@@ -6446,15 +6500,15 @@ input, select, textarea {
 [data-theme="dark"] .card-priority-low { border-left-color: var(--success-color) !important; }
 
 /* Дедлайн badge */
-[data-theme="dark"] .due-badge-ok { background-color: rgba(16,185,129,0.2) !important; color: var(--success-color) !important; }
+[data-theme="dark"] .due-badge-ok { background-color: rgba(16,185,129,0.2) !important; color: var(--success-text) !important; }
 [data-theme="dark"] .due-badge-soon { background-color: rgba(245,158,11,0.2) !important; color: var(--warning-color) !important; }
-[data-theme="dark"] .due-badge-overdue { background-color: rgba(239,68,68,0.2) !important; color: var(--danger-color) !important; }
+[data-theme="dark"] .due-badge-overdue { background-color: rgba(239,68,68,0.2) !important; color: var(--danger-text) !important; }
 
 /* Skeleton */
 [data-theme="dark"] .skeleton-line { background: linear-gradient(90deg, var(--border-color) 25%, var(--table-row-odd) 50%, var(--border-color) 75%) !important; }
 
 /* Overdue bar */
-[data-theme="dark"] .overdue-summary-bar { background-color: rgba(239,68,68,0.1) !important; color: var(--danger-color) !important; }
+[data-theme="dark"] .overdue-summary-bar { background-color: rgba(239,68,68,0.1) !important; color: var(--danger-text) !important; }
 
 /* Фильтры */
 [data-theme="dark"] .filter-toggle { background-color: var(--table-row-hover) !important; color: var(--text-color) !important; border-color: var(--border-interactive) !important; }
@@ -6580,8 +6634,8 @@ input, select, textarea {
 [data-theme="dark"] .btn-writeoff-action { background-color: var(--table-row-hover) !important; color: var(--text-color) !important; border-color: var(--border-interactive) !important; }
 
 /* Кнопка удаления списания */
-[data-theme="dark"] .btn-delete-writeoff { background-color: transparent !important; color: var(--danger-color) !important; }
-[data-theme="dark"] .btn-delete-writeoff:hover { background-color: rgba(239,68,68,0.2) !important; color: var(--danger-color); }
+[data-theme="dark"] .btn-delete-writeoff { background-color: transparent !important; color: var(--danger-text) !important; }
+[data-theme="dark"] .btn-delete-writeoff:hover { background-color: rgba(239,68,68,0.2) !important; color: var(--danger-text); }
 
 /* === FILE INPUTS — скрыты, используется dropzone === */
 input[type="file"] {
@@ -6600,9 +6654,9 @@ input[type="file"] {
 /* Исключения — элементы которые должны иметь другой цвет */
 [data-theme="dark"] .kanban-card .card-amount { color: var(--accent-indigo) !important; }
 [data-theme="dark"] .kanban-card .store-badge { color: var(--text-color) !important; }
-[data-theme="dark"] .kanban-card .due-badge-ok { color: var(--success-color) !important; }
+[data-theme="dark"] .kanban-card .due-badge-ok { color: var(--success-text) !important; }
 [data-theme="dark"] .kanban-card .due-badge-soon { color: var(--warning-color) !important; }
-[data-theme="dark"] .kanban-card .due-badge-overdue { color: var(--danger-color) !important; }
+[data-theme="dark"] .kanban-card .due-badge-overdue { color: var(--danger-text) !important; }
 [data-theme="dark"] .kanban-card .old-card-badge { color: var(--text-muted) !important; }
 [data-theme="dark"] .kanban-card .paperclip-badge { color: var(--text-muted) !important; }
 [data-theme="dark"] .kanban-card .progress-fill.paid { background-color: var(--success-color) !important; }
@@ -6723,7 +6777,7 @@ input[type="file"] {
     font-size: 13px;
 }
 .calendar-weekday.weekend {
-    color: var(--danger-color);
+    color: var(--danger-text);
 }
 .calendar-cell {
     min-height: 90px;
@@ -6747,7 +6801,7 @@ input[type="file"] {
     border-color: var(--primary-color);
 }
 .calendar-cell.today .calendar-day-number {
-    color: var(--primary-color);
+    color: var(--primary-text);
     font-weight: 700;
 }
 .calendar-day-number {
@@ -6763,9 +6817,16 @@ input[type="file"] {
 }
 .calendar-chip {
     font-size: 10px;
+    /* Чип-событие — интерактивный элемент (role=button), поэтому его
+       высота не меньше 24px (WCAG 2.5.8, axe: target-size). */
+    min-height: 24px;
+    display: inline-flex;
+    align-items: center;
     padding: 2px 5px;
     background: var(--chip-bg);
-    color: var(--chip-color);
+    /* Текст чипа — отдельный цвет: как текст на своей подложке «яркий»
+       цвет типа давал 2.27:1 (аудит доступности 26.11). */
+    color: var(--chip-text, var(--chip-color));
     border-left: 2px solid var(--chip-color);
     border-radius: var(--radius-sm);
     cursor: pointer;
@@ -6773,6 +6834,9 @@ input[type="file"] {
     text-overflow: ellipsis;
     white-space: nowrap;
     line-height: 1.3;
+}
+[data-theme="dark"] .calendar-chip {
+    color: var(--chip-text-dark, var(--chip-color));
 }
 .calendar-chip-more {
     background: var(--bg-secondary);
@@ -6845,7 +6909,7 @@ button:focus-visible,
 a:focus-visible,
 select:focus-visible,
 textarea:focus-visible {
-    outline: 2px solid var(--primary-color);
+    outline: 2px solid var(--focus-ring-color);
     outline-offset: 2px;
 }
 
@@ -6888,7 +6952,7 @@ textarea:focus-visible {
 }
 .writeoff-card-meta .deal-ref {
     font-weight: 600;
-    color: var(--primary-color);
+    color: var(--primary-text);
 }
 .writeoff-card-meta .invoice-progress {
     padding: 1px 6px;
@@ -6967,7 +7031,7 @@ textarea:focus-visible {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    color: var(--primary-color);
+    color: var(--primary-text);
     text-decoration: none;
 }
 .related-open:hover { text-decoration: underline; }
@@ -6979,7 +7043,7 @@ textarea:focus-visible {
 .btn-link-card {
     border: 1px solid var(--primary-color);
     background: transparent;
-    color: var(--primary-color);
+    color: var(--primary-text);
     font-size: var(--font-xs);
     font-weight: 600;
     padding: 3px 10px;
@@ -7230,7 +7294,7 @@ textarea:focus-visible {
 .btn-writeoff-open:hover {
     background: var(--bg-secondary) !important;
     border-color: var(--primary-color) !important;
-    color: var(--primary-color) !important;
+    color: var(--primary-text) !important;
 }
 .badge-warning {
     display: inline-flex;
@@ -7328,7 +7392,7 @@ textarea:focus-visible {
     opacity: 0.55;
 }
 .activity-item.activity-cancel .activity-action {
-    color: var(--danger-color);
+    color: var(--danger-text);
     font-weight: 600;
 }
 
@@ -7469,7 +7533,7 @@ textarea:focus-visible {
     transition: var(--transition-ui);
 }
 .supplier-name-link:hover {
-    color: var(--primary-color);
+    color: var(--primary-text);
     border-bottom-color: var(--primary-color);
 }
 
@@ -7495,7 +7559,7 @@ textarea:focus-visible {
     font-variant-numeric: tabular-nums;
     color: var(--text-color);
 }
-.sup-pur-stat-value.ok { color: var(--success-color); }
+.sup-pur-stat-value.ok { color: var(--success-text); }
 .sup-pur-stat-value.warn { color: var(--warning-color); }
 [data-theme="dark"] .sup-pur-stat { background: rgba(255,255,255,0.04) !important; }
 [data-theme="dark"] .sup-pur-stat-value { color: var(--text-color); }
@@ -7598,24 +7662,66 @@ textarea:focus-visible {
   --progress-track-bg: rgba(255,255,255,.14);
 }
 
+/* --- Минимальная зона нажатия (WCAG 2.5.5, AAA) --------------------- */
+/* Аудит доступности 26.11 (I13): --tap-min был объявлен, но не
+   использовался ни в одном правиле. Применяем к изолированным мелким
+   кнопкам так же, как это уже сделано для .card-hover-btn и .close-btn:
+   псевдоэлемент расширяет зону нажатия, не меняя размер самого элемента.
+   У соседних кнопок (.row-action-btn, .btn-delete-row, .contact-del)
+   зона 44px перекрылась бы с соседней — их не трогаем: 32px и 28px
+   выше порога WCAG 2.5.8 (24px). */
+.list-menu-trigger,
+.theme-toggle,
+.compact-toggle {
+    position: relative;
+}
+.list-menu-trigger::before {
+    content: "";
+    position: absolute;
+    inset: calc((var(--tap-min) - 32px) / -2);
+}
+.theme-toggle::before,
+.compact-toggle::before {
+    content: "";
+    position: absolute;
+    inset: calc((var(--tap-min) - 36px) / -2);
+}
+.notif-bell::before {
+    content: "";
+    position: absolute;
+    inset: calc((var(--tap-min) - 40px) / -2);
+}
+
+/* --- Клавиатурный доступ к действиям строк ------------------------- */
+/* C2: кнопка «⋯» в строке списка появлялась только по наведению мыши —
+   с клавиатуры до неё было не дотянуться. */
+.kanban-list-row:focus-within .list-menu-trigger {
+    opacity: 1;
+}
+
 /* --- 1. Фокус-кольцо. Закрывает WCAG 2.4.7 -------------------------- */
 *:focus-visible{
-  outline: 2px solid var(--primary-color) !important;
+  outline: 2px solid var(--focus-ring-color) !important;
   outline-offset: 2px !important;
   border-radius: var(--radius-sm);
 }
 
 /* --- 2. Hover-действия карточки: убрать из tab-порядка -------------- */
+/* Аудит доступности 26.11 (C2): `visibility: hidden` выбрасывал кнопки ✎/✕
+   из табуляции — с клавиатуры до них было не дотянуться, а `:focus-within`
+   не мог сработать, потому что фокус внутрь не входил. Теперь кнопки
+   остаются в табуляции (opacity:0, но не visibility:hidden), при наведении
+   или фокусе внутри карточки — видимы, а вне — не кликабельны. */
 .card-hover-actions{
-  visibility: hidden;
   opacity: 0;
+  pointer-events: none;
   gap: 8px !important;
-  transition: opacity .15s, visibility .15s;
+  transition: opacity .15s;
 }
 .kanban-card:hover .card-hover-actions,
 .kanban-card:focus-within .card-hover-actions{
-  visibility: visible;
   opacity: 1;
+  pointer-events: auto;
 }
 
 /* --- 3. Кнопки действий: тёмная тема + зона нажатия 44px ------------ */
@@ -7636,7 +7742,7 @@ textarea:focus-visible {
   font-weight: 500 !important;
   color: #475569 !important;
 }
-.progress-label.done{ color: var(--success-color) !important; font-weight:600 !important; }
+.progress-label.done{ color: var(--success-text) !important; font-weight:600 !important; }
 
 /* --- 5. Дорожка прогресса: видимая при 0% --------------------------- */
 .progress-track{
@@ -7672,9 +7778,9 @@ textarea:focus-visible {
 .btn-delete-row::before,
 .sidebar-toggle::before{ content:""; position:absolute; inset:-6px; }
 .btn-delete-supplier:hover,
-.btn-delete-client:hover{ background:#fef2f2 !important; color: var(--danger-color) !important; }
+.btn-delete-client:hover{ background:#fef2f2 !important; color: var(--danger-text) !important; }
 [data-theme="dark"] .btn-delete-supplier:hover,
-[data-theme="dark"] .btn-delete-client:hover{ background:rgba(239,68,68,0.15) !important; color: var(--danger-color) !important; }
+[data-theme="dark"] .btn-delete-client:hover{ background:rgba(239,68,68,0.15) !important; color: var(--danger-text) !important; }
 
 /* --- 9. Контраст: --text-faint 2.56:1 -> 4.76:1 --------------------- */
 /* UI FIX 2026-08-26: значение перенесено в главный :root. */
@@ -7692,7 +7798,9 @@ textarea:focus-visible {
 
 /* --- 11. Убрать капс с кириллицы ------------------------------------ */
 .data-table th,
+.kanban-column h2,
 .kanban-column h3,
+.dash-card h2,
 .dash-card h3{
   text-transform: none !important;
   letter-spacing: 0 !important;
@@ -7754,7 +7862,7 @@ textarea:focus-visible {
   padding: 2px 0;
 }
 .supplier-name-link:focus-visible{
-  outline: 2px solid var(--primary-color) !important;
+  outline: 2px solid var(--focus-ring-color) !important;
   outline-offset: 2px;
 }
 
@@ -7923,7 +8031,7 @@ input::placeholder, textarea::placeholder{ color:#64748b; } /* UI FIX 2026-08-26
 .tag-load-error,
 [class*="load-error"],
 [class*="error-text"]{
-  color: var(--danger-color) !important;
+  color: var(--danger-text) !important;
   font-size: 13px !important;
   font-weight: 500 !important;
 }
@@ -8066,7 +8174,8 @@ input[type="number"]::-webkit-inner-spin-button{
   background: var(--card-bg); border: 1px solid var(--border-color);
   border-radius: var(--radius-md);
 }
-.settings-block h3, .settings-card h3{ margin: 0 0 16px !important; }
+.settings-block h2, .settings-block h3,
+.settings-card h2, .settings-card h3{ margin: 0 0 16px !important; }
 .settings-row, .settings-form-row{ gap: 12px !important; margin-bottom: 16px !important; }
 
 /* --- 43. Бейдж «ПРОСРОЧЕНО» внутри карточки ---------------------- */
@@ -8276,6 +8385,13 @@ textarea.auto-expand-title{
   border-color: var(--primary-color) !important;
   outline: none !important;
 }
+/* Аудит доступности 26.11 (N2): ID-специфичность правила выше перебивала
+   общее `*:focus-visible` — заголовок карточки оставался без кольца фокуса.
+   Возвращаем кольцо для клавиатурного фокуса. */
+#edit-card-title:focus-visible{
+  outline: 2px solid var(--focus-ring-color) !important;
+  outline-offset: -1px !important;
+}
 .modal-split-header h2{ margin: 0 !important; width: 100%; }
 .modal-split-header{ gap: 12px !important; align-items: flex-start !important; }
 /* заголовок диалога тоже должен быть заметнее подписей полей */
@@ -8292,7 +8408,7 @@ textarea.auto-expand-title{
   border: 1px solid var(--border-color);
   background: var(--card-bg);
 }
-.settings-card h3, .settings-card h4{ margin: 0 0 18px !important; }
+.settings-card h2, .settings-card h3, .settings-card h4{ margin: 0 0 18px !important; }
 .settings-pane .form-group,
 .settings-card .form-group{
   display: flex !important;
@@ -8491,7 +8607,7 @@ textarea.auto-expand-title{
 }
 .close-btn:active{ background: var(--border-color) !important; }
 .close-btn:focus-visible{
-  outline: 2px solid var(--primary-color) !important;
+  outline: 2px solid var(--focus-ring-color) !important;
   outline-offset: 2px !important;
 }
 
@@ -8842,7 +8958,7 @@ button:active,
 .supplier-name-link::before{ content:""; position:absolute; inset:-10px -4px; }
 .supplier-name-link:hover{ text-decoration: underline; }
 .supplier-name-link:focus-visible{
-  outline: 2px solid var(--primary-color) !important;
+  outline: 2px solid var(--focus-ring-color) !important;
   outline-offset: 2px !important;
 }
 
@@ -9038,7 +9154,7 @@ td.td-center > .btn-edit-row .ui-icon{
   font-size: 13px;
   font-weight: 600;
   font-family: inherit;
-  color: var(--primary-color);
+  color: var(--primary-text);
   background: var(--primary-soft);
   border: 1px solid var(--border-color);
   border-radius: var(--radius-md);
@@ -9052,7 +9168,7 @@ td.td-center > .btn-edit-row .ui-icon{
   color: #fff;
 }
 .btn-add-contact:focus-visible{
-  outline: 2px solid var(--primary-color);
+  outline: 2px solid var(--focus-ring-color);
   outline-offset: 2px;
 }
 .btn-add-contact--bottom{
@@ -9154,12 +9270,12 @@ td.td-center > .btn-edit-row .ui-icon{
 }
 .contact-del::before{ content: ""; position: absolute; inset: -8px; }
 .contact-del:hover{
-  color: var(--danger-color) !important;
+  color: var(--danger-text) !important;
   background: #fef2f2 !important;
   border-color: var(--danger-soft-border) !important;
 }
 .contact-del:focus-visible{
-  outline: 2px solid var(--primary-color) !important;
+  outline: 2px solid var(--focus-ring-color) !important;
   outline-offset: 2px !important;
 }
 
@@ -9174,7 +9290,7 @@ td.td-center > .btn-edit-row .ui-icon{
   padding: 0 6px;
   font-size: 11px;
   font-weight: 600;
-  color: var(--primary-color);
+  color: var(--primary-text);
   background: var(--primary-soft);
   border: 1px solid var(--border-color);
   border-radius: 999px;
@@ -9383,7 +9499,7 @@ td.td-center > .btn-edit-row .ui-icon{
 
 /* отказ ввода — короткая красная подсветка вместо тихого отката */
 .checklist-amount.amount-invalid{
-  color: var(--danger-color) !important;
+  color: var(--danger-text) !important;
   animation: softInvalid 300ms var(--ease-out-strong);
 }
 .amount-field:has(.amount-invalid){
@@ -9452,7 +9568,7 @@ td.td-center > .btn-edit-row .ui-icon{
     font-size: 11px;
     font-weight: 600;
     background: rgba(99, 102, 241, 0.12);
-    color: var(--primary-color);
+    color: var(--primary-text);
     border: 1px solid rgba(99, 102, 241, 0.25);
 }
 
@@ -9587,7 +9703,7 @@ td.td-center > .btn-edit-row .ui-icon{
 }
 
 .writeoff-group .card-title {
-    color: var(--primary-color);
+    color: var(--primary-text);
 }
 
 .group-count-badge {
@@ -9619,7 +9735,7 @@ td.td-center > .btn-edit-row .ui-icon{
 
 .gm-invoice {
     font-weight: 700;
-    color: var(--success-color);
+    color: var(--success-text);
 }
 
 .gm-invoice-date {
@@ -9661,7 +9777,7 @@ td.td-center > .btn-edit-row .ui-icon{
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    color: var(--primary-color);
+    color: var(--primary-text);
     padding: 8px;
     box-sizing: border-box;
 }
@@ -9711,7 +9827,7 @@ td.td-center > .btn-edit-row .ui-icon{
     align-items: center;
     justify-content: center;
     background: var(--primary-soft);
-    color: var(--primary-color);
+    color: var(--primary-text);
     border-radius: var(--radius-md);
 }
 .admin-stat__icon svg { width: 22px; height: 22px; }
@@ -10072,7 +10188,7 @@ td.td-center > .btn-edit-row .ui-icon{
 .kanban-card .card-amount {
     font-size: 16px;
     font-weight: 700;
-    color: var(--primary-color);
+    color: var(--primary-text);
     font-variant-numeric: tabular-nums;
     letter-spacing: -0.2px;
 }
@@ -10262,7 +10378,7 @@ td.td-center > .btn-edit-row .ui-icon{
 .section-title .ui-icon {
     width: 16px;
     height: 16px;
-    color: var(--primary-color);
+    color: var(--primary-text);
 }
 [data-theme="dark"] .section-title { color: var(--text-color); }
 
@@ -10370,7 +10486,7 @@ td.td-center > .btn-edit-row .ui-icon{
 .dropzone.dragover {
     border-color: var(--primary-color);
     background: var(--primary-soft);
-    color: var(--primary-color);
+    color: var(--primary-text);
 }
 .dropzone-icon {
     width: 32px;
@@ -10388,7 +10504,7 @@ td.td-center > .btn-edit-row .ui-icon{
 }
 .dropzone:hover .dropzone-icon {
     border-color: var(--primary-color);
-    color: var(--primary-color);
+    color: var(--primary-text);
 }
 .dropzone-text {
     font-size: 12px;
@@ -10419,7 +10535,7 @@ td.td-center > .btn-edit-row .ui-icon{
 }
 .file-chip__icon {
     display: flex;
-    color: var(--primary-color);
+    color: var(--primary-text);
 }
 .file-chip__icon .ui-icon {
     width: 14px;
@@ -10434,7 +10550,7 @@ td.td-center > .btn-edit-row .ui-icon{
     text-overflow: ellipsis;
 }
 .file-chip__name:hover {
-    color: var(--primary-color);
+    color: var(--primary-text);
 }
 .file-chip__ext {
     text-transform: uppercase;
@@ -10463,7 +10579,7 @@ td.td-center > .btn-edit-row .ui-icon{
 }
 .file-chip__delete:hover {
     background: var(--danger-soft-bg);
-    color: var(--danger-color);
+    color: var(--danger-text);
 }
 
 /* CTA кнопки */
@@ -10520,7 +10636,7 @@ td.td-center > .btn-edit-row .ui-icon{
 .modal-payment-header .payment-total .ui-icon {
     width: 20px;
     height: 20px;
-    color: var(--primary-color);
+    color: var(--primary-text);
 }
 
 /* Сводка чек-листа */
@@ -10835,7 +10951,7 @@ td.td-center > .btn-edit-row .ui-icon{
     justify-content: center;
 }
 .login-password-toggle:hover {
-    color: var(--primary-color);
+    color: var(--primary-text);
 }
 .login-password-toggle svg {
     width: 18px;
@@ -11054,7 +11170,7 @@ h2, h3 {
 }
 .nav-link:hover,
 .nav-link.active {
-    color: var(--primary-color);
+    color: var(--primary-text);
 }
 .nav-link:hover::after,
 .nav-link.active::after {
@@ -11087,7 +11203,7 @@ h2, h3 {
     font-weight: 600;
     letter-spacing: 0.32em;
     text-transform: uppercase;
-    color: var(--primary-color);
+    color: var(--primary-text);
 }
 .eyebrow::before {
     content: '';
@@ -11166,7 +11282,7 @@ h2, h3 {
 }
 .settings-tab:hover,
 .settings-tab.active {
-    color: var(--primary-color);
+    color: var(--primary-text);
 }
 .settings-tab.active::after {
     transform: scaleX(1);
@@ -11575,7 +11691,7 @@ h2, h3 {
 }
 .file-chip__action:hover {
     background: var(--primary-soft);
-    color: var(--primary-color);
+    color: var(--primary-text);
 }
 .file-chip__delete:hover {
     background: var(--danger-color);
@@ -12144,7 +12260,7 @@ h2, h3 {
     text-decoration: none !important;
 }
 .page-suppliers .supplier-name-link:hover {
-    color: var(--primary-color);
+    color: var(--primary-text);
 }
 
 /* Ячейка суммы в модалке карточек клиента — единый числовой формат */
@@ -12323,7 +12439,7 @@ select:focus { outline: none; border-color: var(--primary-color); box-shadow: va
 .row-action-btn.btn-delete-client:hover,
 .row-action-btn.btn-delete-supplier:hover {
     background: #fef2f2 !important;
-    color: var(--danger-color) !important;
+    color: var(--danger-text) !important;
 }
 
 /* --- Колонки действий: две кнопки помещаются, ничего не срезается --- */
@@ -12498,7 +12614,7 @@ select:focus { outline: none; border-color: var(--primary-color); box-shadow: va
 }
 .close-btn:hover {
     background: var(--danger-soft-bg) !important;
-    color: var(--danger-color) !important;
+    color: var(--danger-text) !important;
 }
 [data-theme="dark"] .close-btn { color: var(--text-muted) !important; }
 [data-theme="dark"] .close-btn:hover { background: rgba(254, 226, 226, 0.15) !important; color: #fca5a5 !important; }
@@ -12518,7 +12634,7 @@ select:focus { outline: none; border-color: var(--primary-color); box-shadow: va
 .btn-delete-writeoff:hover {
     background: #fef2f2 !important;
     border-color: var(--danger-soft-border) !important;
-    color: var(--danger-color) !important;
+    color: var(--danger-text) !important;
 }
 
 /* --- Оставшиеся нативные селекты: единая стрелка и поле --- */
@@ -12605,8 +12721,8 @@ select:focus { outline: none; border-color: var(--primary-color); box-shadow: va
 .card-save-indicator[hidden] { display: none !important; }
 .card-save-indicator .save-ico { display: inline-flex; }
 .card-save-indicator .save-ico svg { width: 15px; height: 15px; }
-.card-save-indicator.is-saved { color: var(--success-color); }
-.card-save-indicator.is-error { color: var(--danger-color); }
+.card-save-indicator.is-saved { color: var(--success-text); }
+.card-save-indicator.is-error { color: var(--danger-text); }
 .save-spinner {
     width: 13px;
     height: 13px;
@@ -12624,7 +12740,7 @@ select:focus { outline: none; border-color: var(--primary-color); box-shadow: va
     border-radius: 999px;
     border: 1px solid var(--danger-color);
     background: transparent;
-    color: var(--danger-color);
+    color: var(--danger-text);
     cursor: pointer;
     transition: var(--transition-ui);
 }
@@ -12696,7 +12812,7 @@ select:focus { outline: none; border-color: var(--primary-color); box-shadow: va
     cursor: pointer;
     transition: var(--transition-ui);
 }
-#modal-title .title-edit-btn:hover { background: var(--primary-soft); color: var(--primary-color); }
+#modal-title .title-edit-btn:hover { background: var(--primary-soft); color: var(--primary-text); }
 #modal-title .title-edit-btn .ui-icon { width: 15px; height: 15px; }
 
 /* ==========================================================
@@ -13204,7 +13320,7 @@ textarea {
 
 /* Итог «списано за месяц» в заголовке склада */
 .writeoff-store-block h3 .store-written-month {
-    color: var(--success-color);
+    color: var(--success-text);
     font-weight: 600;
 }
 
@@ -13664,7 +13780,7 @@ textarea {
 .writeoff-card .wo-attach:hover,
 .writeoff-group .wo-attach:hover {
     border-color: var(--primary-color);
-    color: var(--primary-color);
+    color: var(--primary-text);
     background: var(--primary-soft);
 }
 
@@ -13737,7 +13853,7 @@ textarea {
 #page-control { overflow-y: auto; }
 #page-control .table-container { overflow-y: visible; }
 .tabular-nums.age-warn { color: #b45309; font-weight: 600; }
-.tabular-nums.age-danger { color: var(--danger-color); font-weight: 700; }
+.tabular-nums.age-danger { color: var(--danger-text); font-weight: 700; }
 [data-theme="dark"] .tabular-nums.age-warn { color: #fbbf24; }
 [data-theme="dark"] .tabular-nums.age-danger { color: #f87171; }
 

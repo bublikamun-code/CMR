@@ -174,7 +174,17 @@
     });
   }
 
-  /* ---------- 3. Модалки: фокус внутрь, Esc, возврат фокуса ---------- */
+  /* ---------- 3. Диалоги: фокус внутрь, Esc, возврат фокуса ----------
+     Общая реализация для всех оверлеев страницы:
+       .modal               — карточка сделки и прочие модалки index.html
+       .admin-modal-overlay — модалки админ-панели
+       .cmd-palette-overlay — палитра команд
+       .notif-panel         — лента уведомлений
+       .confirm-overlay     — диалоги подтверждения (features.js, card_modal.js)
+     Ловушка фокуса, Esc и возврат фокуса на инициатора живут здесь, в одном
+     месте: две конкурирующие реализации на одном keydown уезжали фокусом
+     не туда. У .confirm-overlay свой обработчик Esc (features.js/card_modal.js)
+     — второй обработчик не ставим, закрыли бы дважды. */
   var FOCUSABLE = 'a[href],button:not([disabled]),input:not([disabled]),' +
                   'select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
   function visibleModals() {
@@ -202,26 +212,170 @@
     if (btn) { btn.click(); } else { modal.classList.add('hidden'); }
   }
 
-  // Esc закрывает верхнюю модалку
+  /* --- общая часть: оверлеи кроме .modal --- */
+  var DIALOG_TYPES = [
+    { sel: '.admin-modal-overlay', esc: true },
+    { sel: '.cmd-palette-overlay', esc: true },
+    { sel: '.notif-panel',         esc: true },
+    // У диалогов подтверждения свой Esc (features.js / card_modal.js).
+    { sel: '.confirm-overlay',     esc: false }
+  ];
+
+  var dialogState = new WeakMap();    // элемент -> { open, initiator }
+  var dialogWatched = new WeakSet();  // элементы с наблюдателем за классом
+  var lastFocusTarget = null;         // последний получивший фокус элемент
+
+  document.addEventListener('focusin', function (e) { lastFocusTarget = e.target; });
+
+  function isDisplayed(el) {
+    if (!el || !el.isConnected) return false;
+    if (el.classList.contains('hidden')) return false;
+    var s = getComputedStyle(el);
+    return s.display !== 'none' && s.visibility !== 'hidden';
+  }
+
+  function dialogIsOpen(type, el) {
+    // .confirm-overlay виден только с классом .show (без него opacity: 0).
+    if (type.sel === '.confirm-overlay') return el.classList.contains('show');
+    return isDisplayed(el);
+  }
+
+  function zIndexOf(el) {
+    var z = parseInt(getComputedStyle(el).zIndex, 10);
+    return isNaN(z) ? 0 : z;
+  }
+
+  function isAfter(a, b) {
+    // DOCUMENT_POSITION_FOLLOWING = 4: b идёт после a в документе
+    return !!(a.compareDocumentPosition(b) & 4);
+  }
+
+  // Верхний открытый диалог: по z-index, при равенстве — последний в DOM.
+  function topDialog() {
+    var list = [];
+    visibleModals().forEach(function (m) {
+      list.push({ el: m, sel: '.modal', z: zIndexOf(m), esc: true });
+    });
+    DIALOG_TYPES.forEach(function (type) {
+      document.querySelectorAll(type.sel).forEach(function (el) {
+        if (dialogIsOpen(type, el)) list.push({ el: el, sel: type.sel, z: zIndexOf(el), esc: type.esc });
+      });
+    });
+    if (!list.length) return null;
+    var top = list[0];
+    for (var i = 1; i < list.length; i++) {
+      if (list[i].z > top.z || (list[i].z === top.z && isAfter(top.el, list[i].el))) top = list[i];
+    }
+    return top;
+  }
+
+  // Кто открыл диалог: явная подсказка (_focusInitiator) → иначе последний
+  // элемент вне диалога, получивший фокус.
+  function pickInitiator(type, el) {
+    var explicit = el._focusInitiator;
+    if (explicit && explicit.isConnected && !el.contains(explicit)) return explicit;
+    if (type.sel === '.notif-panel') {
+      var bell = document.getElementById('notif-bell');
+      if (bell) return bell;
+    }
+    if (lastFocusTarget && lastFocusTarget.isConnected && !el.contains(lastFocusTarget)) return lastFocusTarget;
+    return null;
+  }
+
+  function onDialogOpen(el) {
+    if (el.contains(document.activeElement)) return;   // фокус уже внутри
+    focusInto(el);
+  }
+
+  function onDialogClose(el, type) {
+    var st = dialogState.get(el);
+    var initiator = st && st.initiator;
+    if (!initiator || !initiator.isConnected) return;
+    // Возвращаем фокус, только если он был внутри диалога: если пользователь
+    // кликнул мимо (фокус ушёл на другой элемент или на body), не перехватываем.
+    var active = document.activeElement;
+    var wasInside = !!(active && active !== document.body && el.contains(active));
+    if (!wasInside) return;
+    // Диалог подтверждения убирается из DOM через 200 мс — ждём, пока он уйдёт.
+    var delay = type.sel === '.confirm-overlay' ? 220 : 60;
+    setTimeout(function () {
+      if (!initiator.isConnected) return;
+      var now = document.activeElement;
+      // Фокус перехватили — не отбираем его обратно.
+      if (now && now !== document.body && !el.contains(now)) return;
+      try { initiator.focus({ preventScroll: true }); } catch (e) {}
+    }, delay);
+  }
+
+  function syncDialogs() {
+    DIALOG_TYPES.forEach(function (type) {
+      document.querySelectorAll(type.sel).forEach(function (el) {
+        watchDialog(el);
+        var open = dialogIsOpen(type, el);
+        var st = dialogState.get(el);
+        if (open && (!st || !st.open)) {
+          dialogState.set(el, { open: true, initiator: pickInitiator(type, el) });
+          onDialogOpen(el);
+        } else if (!open && st && st.open) {
+          // Сначала вернуть фокус (нужен инициатор из состояния), потом
+          // забыть состояние — иначе инициатор обнулится до возврата фокуса.
+          onDialogClose(el, type);
+          dialogState.set(el, { open: false, initiator: null });
+        }
+      });
+    });
+  }
+
+  // Наблюдаем только класс самого оверлея: общий MutationObserver на body
+  // с attributeFilter не сработал бы — класс меняется постоянно.
+  function watchDialog(el) {
+    if (dialogWatched.has(el)) return;
+    dialogWatched.add(el);
+    var mo = new MutationObserver(function () { syncDialogs(); });
+    mo.observe(el, { attributes: true, attributeFilter: ['class'] });
+  }
+
+  function closeOverlay(top) {
+    var el = top.el;
+    if (top.sel === '.cmd-palette-overlay') {
+      if (typeof window.crmCmdPaletteClose === 'function') { window.crmCmdPaletteClose(); return; }
+      el.classList.remove('show');
+      setTimeout(function () { el.classList.add('hidden'); }, 150);
+      return;
+    }
+    if (top.sel === '.notif-panel') {
+      if (typeof window.closeNotifPanel === 'function') { window.closeNotifPanel(); return; }
+      el.classList.add('hidden');
+      return;
+    }
+    if (top.sel === '.admin-modal-overlay') {
+      var btn = el.querySelector('[data-handler^="close"]');
+      if (btn) { btn.click(); return; }
+      el.classList.remove('active');
+      return;
+    }
+    el.classList.add('hidden');
+  }
+
+  // Esc закрывает верхний открытый диалог
   document.addEventListener('keydown', function (e) {
     if (e.key !== 'Escape' && e.key !== 'Esc') return;
-    // FIX 2026-09-03 (аудит): если открыт диалог подтверждения, Esc
-    // закрывает только его (свой обработчик у confirmDialog) — раньше
-    // следом закрывалась и карточка сделки под диалогом.
-    if (document.querySelector('.confirm-overlay.show')) return;
-    var open = visibleModals();
-    if (!open.length) return;
+    var top = topDialog();
+    if (!top) return;
+    // Диалоги подтверждения закрывает их собственный обработчик Esc
+    // (features.js / card_modal.js) — второй закрыл бы их дважды.
+    if (!top.esc) return;
     e.preventDefault();
-    closeModal(open[open.length - 1]);
+    if (top.sel === '.modal') { closeModal(top.el); return; }
+    closeOverlay(top);
   });
 
   // ловушка фокуса: Tab не уходит под оверлей
   document.addEventListener('keydown', function (e) {
     if (e.key !== 'Tab') return;
-    var open = visibleModals();
-    if (!open.length) return;
-    var modal = open[open.length - 1];
-    var f = [].slice.call(modal.querySelectorAll(FOCUSABLE))
+    var top = topDialog();
+    if (!top) return;
+    var f = [].slice.call(top.el.querySelectorAll(FOCUSABLE))
               .filter(function (el) { return el.offsetParent !== null; });
     if (!f.length) return;
     var first = f[0], last = f[f.length - 1];
@@ -229,7 +383,7 @@
       e.preventDefault(); last.focus();
     } else if (!e.shiftKey && document.activeElement === last) {
       e.preventDefault(); first.focus();
-    } else if (!modal.contains(document.activeElement)) {
+    } else if (!top.el.contains(document.activeElement)) {
       e.preventDefault(); first.focus();
     }
   });
@@ -265,6 +419,10 @@
             back.setAttribute('tabindex', '0');
           }
           setTimeout(function () {
+            // Фокус могли перехватить (например, сразу после закрытия
+            // открыли другой диалог) — тогда возвращать нечего.
+            var now = document.activeElement;
+            if (now && now !== document.body && !m.contains(now)) return;
             try { back.focus({ preventScroll: true }); } catch (e) {}
           }, 60);
         }
@@ -409,6 +567,7 @@
     replaceGlyphs();
     upgradeSupplierLinks();
     watchModals();
+    syncDialogs();
     addTitles();
     fixScrollA11y();
   }
@@ -432,6 +591,21 @@
   // обход DOM. Смена темы и сайдбара покрыта отдельным обработчиком ниже.
   new MutationObserver(scheduleRunAll)
     .observe(document.body, { childList: true, subtree: true });
+
+  // Появление новых оверлеев (диалоги подтверждения создаются на лету) —
+  // замечаем сразу, а не через общий debounce в 250 мс.
+  new MutationObserver(function (mutations) {
+    var touched = false;
+    mutations.forEach(function (m) {
+      m.addedNodes.forEach(function (n) {
+        if (n.nodeType !== 1) return;
+        for (var i = 0; i < DIALOG_TYPES.length; i++) {
+          if (n.matches && n.matches(DIALOG_TYPES[i].sel)) { touched = true; return; }
+        }
+      });
+    });
+    if (touched) syncDialogs();
+  }).observe(document.body, { childList: true });
 
   // тема/сайдбар переключаются чужим кодом — обновляем иконку после клика
   document.addEventListener('click', function (e) {

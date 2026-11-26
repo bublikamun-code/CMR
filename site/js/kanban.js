@@ -271,6 +271,7 @@ async function loadKanbanBoard() {
                 const label = showOldCards[colName] ? 'Скрыть старые' : `${oldCount} старых`;
                 if (!oldBtn) {
                     const btn = document.createElement('button');
+                    btn.type = 'button';
                     btn.className = 'btn-show-old';
                     btn.innerHTML = `<span class="btn-show-old__text">${label}</span>${ICON_CHEVRON}`;
                     btn.title = showOldCards[colName] ? 'Скрыть карточки старше 15 дней' : `Показать ${oldCount} карточек старше 15 дней`;
@@ -430,15 +431,17 @@ function fillCardHTML(cardEl, card) {
 
     cardEl.innerHTML = `
         <div class="card-hover-actions" data-card-menu>
-            <button class="card-hover-btn btn-edit-card" title="Редактировать" data-card-id="${card.id}">${ICON_PENCIL}</button>
-            <button class="card-hover-btn btn-delete-card" title="Удалить">${ICON_CROSS}</button>
+            <button type="button" class="card-hover-btn btn-edit-card" title="Редактировать" aria-label="Редактировать сделку" data-card-id="${card.id}">${ICON_PENCIL}</button>
+            <button type="button" class="card-hover-btn btn-delete-card" title="Удалить" aria-label="Удалить сделку">${ICON_CROSS}</button>
         </div>
         <div class="card-move-actions" data-card-menu>
             ${KANBAN_COLUMNS.filter(s => s !== card.status).map(s => `<button type="button" class="card-move-btn" data-target-status="${s}" aria-label="Перенести в «${s}»" title="Перенести в «${s}»">${s}</button>`).join('')}
         </div>
-        <button class="card-menu-trigger" title="Действия с карточкой" aria-label="Действия с карточкой" aria-haspopup="menu">${ICON_ELLIPSIS}</button>
+        <button type="button" class="card-menu-trigger" title="Действия с карточкой" aria-label="Меню сделки" aria-haspopup="menu">${ICON_ELLIPSIS}</button>
         <div class="card-main">
-            <div class="card-title" title="${escapeHtml(card.title)}">${escapeHtml(card.title)}</div>
+            <div class="card-title" role="button" tabindex="0"
+                title="${escapeHtml(card.title)}"
+                aria-label="Открыть сделку: ${escapeHtml(card.title || 'без названия')}">${escapeHtml(card.title)}</div>
             <div class="card-amount"><span class="tabular-nums">${formatMoneyBYN(card.total_amount || 0)}</span></div>
             <div class="card-meta">
                 ${card.store_location ? `<span class="store-badge store-${escapeHtml(card.store_location)}">${escapeHtml(card.store_location)}</span>` : '<span class="store-badge store-empty">Без склада</span>'}
@@ -450,6 +453,30 @@ function fillCardHTML(cardEl, card) {
             ${progressHtml}
         </div>
     `;
+
+    // Доступность карточки (аудит 26.11, C1/C2): контейнер — группа с
+    // названием, интерактивен заголовок. Роль button на контейнере дала бы
+    // вложенную интерактивность (внутри кнопки действий).
+    cardEl.setAttribute('role', 'group');
+    cardEl.setAttribute('aria-label',
+        `Сделка: ${card.title || 'без названия'}, ${card.store_location || 'без склада'}, ${formatMoneyBYN(card.total_amount || 0)}`);
+
+    // Заголовок — точка входа в карточку с клавиатуры (Enter/Space).
+    // Это div, а не <button>: у кнопки другая внутренняя вёрстка (браузер
+    // центрирует содержимое и не поддерживает float-врезку, которая
+    // резервирует место под hover-кнопки) — карточка выглядела бы иначе.
+    // Роль button стоит на самом заголовке: внутри него нет фокусируемых
+    // элементов, поэтому вложенной интерактивности не возникает.
+    const titleEl = cardEl.querySelector('.card-title');
+    if (titleEl) {
+        titleEl.addEventListener('keydown', (e) => {
+            if (e.key !== 'Enter' && e.key !== ' ' && e.key !== 'Spacebar') return;
+            e.preventDefault();
+            // Клик по заголовку доходит до обработчика карточки — модалка
+            // открывается ровно один раз.
+            titleEl.click();
+        });
+    }
 
     // UI Audit (2026-08-09, C.5): ⋯-триггер для touch-устройств.
     // На десктопе он скрыт (display:none), на тачах заменяет постоянно
@@ -962,8 +989,8 @@ async function loadTrash() {
                     </span>
                 </div>
                 <div class="trash-item-actions">
-                    <button class="btn-restore" data-id="${card.id}" title="Восстановить сделку">${ICON_CHECK} Восстановить</button>
-                    <button class="btn-permanent-delete" data-id="${card.id}" title="Удалить навсегда">Удалить</button>
+                    <button type="button" class="btn-restore" data-id="${card.id}" title="Восстановить сделку">${ICON_CHECK} Восстановить</button>
+                    <button type="button" class="btn-permanent-delete" data-id="${card.id}" title="Удалить навсегда">Удалить</button>
                 </div>
             `;
 
@@ -1105,6 +1132,18 @@ function renderListView() {
         const tr = document.createElement('tr');
         tr.className = 'kanban-list-row';
         tr.onclick = () => openCardModal(c.id);
+        // Строка списка кликабельна (аудит доступности 26.11, C5). Фокус
+        // вешаем НЕ на строку: у <tr> нет доступного имени, и такая строка
+        // в дереве доступности читалась как «строка» без имени. Клавиатурная
+        // точка входа — ячейка с названием сделки (role=button + имя),
+        // как в таблице клиентов.
+        tr.addEventListener('keydown', (e) => {
+            if (e.key !== 'Enter' && e.key !== ' ' && e.key !== 'Spacebar') return;
+            // Вложенные кнопки сами обрабатывают Enter/Space.
+            if (e.target.closest('button, a, input, select, textarea')) return;
+            e.preventDefault();
+            tr.click();
+        });
 
         const managerName = c.owner?.username;
         const managerCell = managerName
@@ -1121,13 +1160,19 @@ function renderListView() {
             { html: dueDate ? `<span${isOverdue ? ' style="color:var(--danger-color);font-weight:600;"' : ''}>${escapeHtml(dueDate)}</span>` : emptyCell },
             { html: priorityLabels[c.priority || 0] || emptyCell },
         ];
-        cells.forEach((cell) => {
+        cells.forEach((cell, cellIdx) => {
             const td = document.createElement('td');
             if (cell.b) {
                 const b = document.createElement('b');
                 b.textContent = cell.text;
                 b.title = cell.text;
                 td.appendChild(b);
+                // Первая ячейка — точка входа с клавиатуры: имя есть,
+                // поэтому скринридер читает «Открыть сделку: <название>».
+                td.className = 'clickable-company';
+                td.setAttribute('role', 'button');
+                td.setAttribute('tabindex', '0');
+                td.setAttribute('aria-label', `Открыть сделку: ${c.title || 'без названия'}`);
             } else if (cell.html) {
                 td.innerHTML = cell.html;
             } else {
@@ -1139,10 +1184,10 @@ function renderListView() {
         const actionsTd = document.createElement('td');
         actionsTd.className = 'list-actions-cell';
         actionsTd.innerHTML = `
-            <button class="list-menu-trigger" title="Действия" aria-label="Действия" aria-haspopup="menu">${ICON_ELLIPSIS}</button>
+            <button type="button" class="list-menu-trigger" title="Действия" aria-label="Действия" aria-haspopup="menu">${ICON_ELLIPSIS}</button>
             <div class="list-actions-menu">
-                <button class="list-action-open">Открыть</button>
-                <button class="list-action-archive">В архив</button>
+                <button type="button" class="list-action-open">Открыть</button>
+                <button type="button" class="list-action-archive">В архив</button>
             </div>
         `;
         actionsTd.querySelector('.list-menu-trigger').onclick = (e) => {
@@ -1188,6 +1233,7 @@ function renderListView() {
             if (totalPages > 1) {
                 if (_listPage > 1) {
                     const prev = document.createElement('button');
+                    prev.type = 'button';
                     prev.className = 'btn btn-sm btn-secondary pagination-btn';
                     prev.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>';
                     prev.onclick = () => { _listPage--; renderListView(); };
@@ -1204,6 +1250,7 @@ function renderListView() {
                         continue;
                     }
                     const pg = document.createElement('button');
+                    pg.type = 'button';
                     pg.className = 'btn btn-sm pagination-btn' + (p === _listPage ? ' pagination-active' : '');
                     pg.textContent = p;
                     pg.onclick = () => { _listPage = p; renderListView(); };
@@ -1211,6 +1258,7 @@ function renderListView() {
                 }
                 if (_listPage < totalPages) {
                     const next = document.createElement('button');
+                    next.type = 'button';
                     next.className = 'btn btn-sm btn-secondary pagination-btn';
                     next.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>';
                     next.onclick = () => { _listPage++; renderListView(); };

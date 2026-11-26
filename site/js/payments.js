@@ -235,7 +235,11 @@ function renderPayments() {
                 // Реестр оплат показывает счёт клиента. Закупка у поставщиков
                 // (чек-лист карточки) сюда не подмешивается.
                 const companyCell = existing.querySelector('.clickable-company');
-                if (companyCell) companyCell.textContent = tr.company_name;
+                if (companyCell) {
+                    companyCell.textContent = tr.company_name;
+                    // Имя ячейки живёт в aria-label — обновляем вместе с текстом.
+                    companyCell.setAttribute('aria-label', `Открыть сделку: ${tr.company_name || 'без названия'}`);
+                }
                 tbody.appendChild(existing);
             } else {
                 const row = document.createElement('tr');
@@ -249,7 +253,9 @@ function renderPayments() {
                     <td class="inline-edit-cell" data-field="date" data-id="${tr.id}" data-iso="${isoFromParts}" title="Дата оплаты — нажмите, чтобы изменить">
                         <span class="inline-edit">${escapeHtml(dateStr)}</span>
                     </td>
-                    <td class="clickable-company" data-card-id="${tr.card_id || ''}" title="${escapeHtml(tr.company_name)}">
+                    <td class="clickable-company" data-card-id="${tr.card_id || ''}" title="${escapeHtml(tr.company_name)}"
+                        role="button" tabindex="0"
+                        aria-label="Открыть сделку: ${escapeHtml(tr.company_name || 'без названия')}">
                         ${escapeHtml(tr.company_name)}
                     </td>
                     <td class="inline-edit-cell amount-cell" data-field="amount" data-id="${tr.id}" data-card-id="${tr.card_id || ''}" title="${tr.card_id ? 'Правка ведёт сумму сделки' : ''}">
@@ -257,13 +263,13 @@ function renderPayments() {
                     </td>
                     <td class="payment-cell">${renderPaymentCell(tr)}</td>
                     <td>${escapeHtml(tr.store_location) || '—'}</td>
-                    <td class="td-center cb-col"><input type="checkbox" class="cb-calc cb-custom" data-id="${tr.id}" data-part-ids='${JSON.stringify(tr.part_ids || [tr.id])}' ${tr.is_calculated ? 'checked' : ''} aria-label="Просчет"></td>
-                    <td class="td-center cb-col"><input type="checkbox" class="cb-invoice cb-custom" data-id="${tr.id}" data-part-ids='${JSON.stringify(tr.part_ids || [tr.id])}' ${tr.is_invoice_issued ? 'checked' : ''} ${(tr.invoice_number || '').trim() ? 'disabled title="Номер ТН уже присвоен — удалите накладную в карточке сделки"' : ''} aria-label="Выписка ТН">${invoicePartialNote(tr)}</td>
-                    <td class="td-center cb-col"><input type="checkbox" class="cb-written-off cb-custom" data-id="${tr.id}" data-part-ids='${JSON.stringify(tr.part_ids || [tr.id])}' ${tr.is_written_off ? 'checked' : ''} aria-label="Списание с магазина"></td>
+                    <td class="td-center cb-col"><input type="checkbox" class="cb-calc cb-custom" data-id="${tr.id}" data-part-ids='${JSON.stringify(tr.part_ids || [tr.id])}' ${tr.is_calculated ? 'checked' : ''} aria-label="Просчет — позиция рассчитана"></td>
+                    <td class="td-center cb-col"><input type="checkbox" class="cb-invoice cb-custom" data-id="${tr.id}" data-part-ids='${JSON.stringify(tr.part_ids || [tr.id])}' ${tr.is_invoice_issued ? 'checked' : ''} ${(tr.invoice_number || '').trim() ? 'disabled title="Номер ТН уже присвоен — удалите накладную в карточке сделки"' : ''} aria-label="Выписка ТН — накладная выписана">${invoicePartialNote(tr)}</td>
+                    <td class="td-center cb-col"><input type="checkbox" class="cb-written-off cb-custom" data-id="${tr.id}" data-part-ids='${JSON.stringify(tr.part_ids || [tr.id])}' ${tr.is_written_off ? 'checked' : ''} aria-label="Списание с магазина — списано со склада"></td>
                     <td class="print-cell"></td>
                     <td class="inline-edit-cell" data-field="note" data-id="${tr.id}"><span class="inline-edit">${escapeHtml(tr.note) || '<span class="text-muted">Нет данных</span>'}</span></td>
                     <td class="td-center">
-                        <button class="btn-delete-row" data-tx-id="${tr.id}" data-card-id="${tr.card_id || ''}" title="Удалить">
+                        <button type="button" class="btn-delete-row" data-tx-id="${tr.id}" data-card-id="${tr.card_id || ''}" title="Удалить запись" aria-label="Удалить запись — ${escapeHtml(tr.company_name || 'без названия')}">
                             <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="display: block; margin: auto;"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
                         </button>
                     </td>
@@ -316,6 +322,12 @@ function renderPayments() {
                 if (cardId) openCardModal(parseInt(cardId));
                 else showToast('К этой старой записи ещё не привязана карточка.', 'info');
             };
+            // Клавиатура (аудит доступности 26.11, C5): ячейка открывает сделку.
+            td.addEventListener('keydown', (e) => {
+                if (e.key !== 'Enter' && e.key !== ' ' && e.key !== 'Spacebar') return;
+                e.preventDefault();
+                td.click();
+            });
         });
 
         setupPaymentsAutoSave();

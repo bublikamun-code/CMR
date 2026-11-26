@@ -48,7 +48,7 @@ async function loadTasks() {
         if (board) board.innerHTML = `<div class="empty-state" style="padding:32px 16px;margin:0 auto">
             <div class="empty-state-title">Ошибка загрузки задач</div>
             <div class="empty-state-desc">${escapeHtml(e.message || 'Сервер недоступен')}</div>
-            <button class="btn-secondary btn-sm" data-handler="loadTasks">Повторить</button>
+            <button type="button" class="btn-secondary btn-sm" data-handler="loadTasks">Повторить</button>
         </div>`;
     }
 }
@@ -125,13 +125,17 @@ function taskCardHtml(t) {
             <input type="checkbox" class="task-check-circle" aria-label="Выполнена" ${doneChecked}
                    data-change="TasksUI.toggleDone" data-arg="${t.id}" data-change-checked title="Отметить выполненной">
             <div class="task-card-body">
-                <div class="task-card-title" title="${escapeHtml(t.description || '')}">${escapeHtml(t.title)}</div>
+                <div class="task-card-title" title="${escapeHtml(t.description || '')}"
+                     role="button" tabindex="0"
+                     aria-label="Открыть задачу: ${escapeHtml(t.title || 'без названия')}">${escapeHtml(t.title)}</div>
                 <div class="task-card-meta">
                     ${dueChipHtml(t)}
                     ${link}
                     <span class="task-card-actions">
-                        <span class="task-card-edit" title="Редактировать">${SVG_PEN}</span>
-                        <span class="task-card-delete" title="Удалить">${SVG_TRASH}</span>
+                        <span class="task-card-edit" title="Редактировать" role="button" tabindex="0"
+                              aria-label="Редактировать задачу: ${escapeHtml(t.title || 'без названия')}">${SVG_PEN}</span>
+                        <span class="task-card-delete" title="Удалить" role="button" tabindex="0"
+                              aria-label="Удалить задачу: ${escapeHtml(t.title || 'без названия')}">${SVG_TRASH}</span>
                     </span>
                 </div>
                 ${progressHtml(t)}
@@ -164,7 +168,7 @@ function taskRowHtml(t) {
         <td class="${overdue ? 'task-overdue-date' : ''}">${dueStr}${overdue ? ' ⚠' : ''}</td>
         <td>${total ? `${done}/${total}` : '—'}</td>
         <td>${linkHtml}</td>
-        <td><button class="btn-icon-delete" title="Удалить задачу" aria-label="Удалить"
+        <td><button type="button" class="btn-icon-delete" title="Удалить задачу" aria-label="Удалить задачу"
             data-handler="TasksUI.remove" data-arg="${t.id}"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg></button></td>
     </tr>`;
 }
@@ -355,9 +359,10 @@ window.TasksUI = {
         if (progress) progress.textContent = items.length ? `${done} из ${items.length}` : '';
         box.innerHTML = items.map(i => `
             <div class="task-checklist-item ${i.is_done ? 'done' : ''}">
-                <input type="checkbox" ${i.is_done ? 'checked' : ''} data-change="TasksUI.checklistToggle" data-arg="${i.id}" data-change-checked>
+                <input type="checkbox" ${i.is_done ? 'checked' : ''} data-change="TasksUI.checklistToggle" data-arg="${i.id}" data-change-checked
+                    aria-label="Отметить выполненным: ${escapeHtml(i.title || 'пункт чек-листа')}">
                 <span class="task-checklist-title">${escapeHtml(i.title)}</span>
-                <button type="button" class="task-checklist-del" title="Удалить" data-handler="TasksUI.checklistDelete" data-arg="${i.id}">✕</button>
+                <button type="button" class="task-checklist-del" title="Удалить" aria-label="Удалить пункт чек-листа" data-handler="TasksUI.checklistDelete" data-arg="${i.id}">✕</button>
             </div>`).join('');
     },
 
@@ -450,6 +455,23 @@ document.addEventListener('DOMContentLoaded', () => {
         if (e.target.closest('.task-card-delete')) return TasksUI.remove(id);
         if (e.target.closest('.task-check-circle')) return; // обрабатывает onchange
         if (e.target.closest('.task-card-edit') || e.target.closest('.task-card-title')) return TasksUI.openModal(id);
+    });
+
+    // Клавиатура для карточки задачи (аудит доступности 26.11): название,
+    // ✎ и 🗑 — role=button, поэтому Enter/Space должны работать так же,
+    // как клик. Обработчик делегирован, чтобы работал и после перерисовки.
+    document.getElementById('tasks-board')?.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter' && e.key !== ' ' && e.key !== 'Spacebar') return;
+        const card = e.target.closest('.task-card');
+        if (!card) return;
+        // Вложенные контролы (чекбокс, ссылка) обрабатывают клавиши сами.
+        if (e.target.closest('input, select, textarea, a, button')) return;
+        const id = parseInt(card.dataset.taskId);
+        if (e.target.closest('.task-card-delete')) { e.preventDefault(); return TasksUI.remove(id); }
+        if (e.target.closest('.task-card-edit') || e.target.closest('.task-card-title')) {
+            e.preventDefault();
+            return TasksUI.openModal(id);
+        }
     });
 
     // Список: двойной клик по строке — редактирование

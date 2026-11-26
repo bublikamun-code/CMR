@@ -180,8 +180,8 @@
                     <td><b>${escapeHtml(u.username)}</b></td>
                     <td><span class="role-badge ${roleClass}">${u.role}</span></td>
                     <td class="actions">
-                        ${canEdit ? '<button class="btn-secondary btn-sm user-edit-btn">Изменить</button>' : ''}
-                        ${canDelete ? '<button class="btn-danger btn-sm user-delete-btn">Удалить</button>' : ''}
+                        ${canEdit ? '<button type="button" class="btn-secondary btn-sm user-edit-btn">Изменить</button>' : ''}
+                        ${canDelete ? '<button type="button" class="btn-danger btn-sm user-delete-btn">Удалить</button>' : ''}
                     </td>
                 `;
                 // Аргументы (id/имя/роль) передаются замыканием: inline-onclick
@@ -216,7 +216,11 @@
         }
 
         function showCreateModal() {
-            document.getElementById('create-modal').classList.add('active');
+            const modal = document.getElementById('create-modal');
+            // Инициатор — вернём на него фокус после закрытия (ui-polish.js).
+            const prev = document.activeElement;
+            if (modal) modal._focusInitiator = (prev && prev !== document.body) ? prev : null;
+            modal.classList.add('active');
             document.getElementById('new-username').value = '';
             document.getElementById('new-password').value = '';
             document.getElementById('new-role').value = 'manager';
@@ -237,7 +241,11 @@
         }
 
         function editUser(id, username, role) {
-            document.getElementById('edit-modal').classList.add('active');
+            const modal = document.getElementById('edit-modal');
+            // Инициатор — вернём на него фокус после закрытия (ui-polish.js).
+            const prev = document.activeElement;
+            if (modal) modal._focusInitiator = (prev && prev !== document.body) ? prev : null;
+            modal.classList.add('active');
             document.getElementById('edit-user-id').value = id;
             document.getElementById('edit-username').value = username;
             document.getElementById('edit-password').value = '';

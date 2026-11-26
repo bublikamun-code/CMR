@@ -94,6 +94,87 @@
         call();
     });
 
+    // === КЛАВИАТУРНЫЙ ЭКВИВАЛЕНТ data-handler (аудит доступности 26.11, C3) ===
+    // Конвенция data-handler работала только по клику: элемент с data-handler
+    // не попадал в табуляцию, а Enter/Space на нём ничего не делали.
+    // Ниже — единый обработчик keydown на документ (работает и для статической
+    // разметки, и для отрисованной скриптами) и «улучшатель» для динамики.
+
+    // Нативно активируемые элементы: браузер сам шлёт click по Enter/Space,
+    // перехват дал бы двойной вызов обработчика.
+    function isNativeActivatable(el) {
+        if (!el || el.nodeType !== 1) return false;
+        if (el.tagName === 'A') return el.hasAttribute('href');
+        return el.matches('BUTTON, INPUT, SELECT, TEXTAREA, SUMMARY, OPTION');
+    }
+
+    document.addEventListener('keydown', function(e) {
+        if (e.key !== 'Enter' && e.key !== ' ' && e.key !== 'Spacebar') return;
+        const t = e.target;
+        if (!t || !t.closest) return;
+        // Фокус внутри поля ввода/выбора — клавиши принадлежат полю,
+        // а не действию, которое висит на родителе.
+        if (t.closest('input, textarea, select')) return;
+        if (t.isContentEditable) return;
+        const el = t.closest('[data-handler]');
+        if (!el) return;
+        // Нативные элементы активируются браузером сами — не перехватываем.
+        if (isNativeActivatable(el)) return;
+        e.preventDefault();
+        el.click();
+    });
+
+    // === «УЛУЧШАТЕЛЬ» ДОСТУПНОСТИ ДЛЯ ДИНАМИЧЕСКИХ [data-handler] ===
+    // Элементы, отрисованные скриптами после загрузки страницы, тоже должны
+    // стать клавиатурными. Помечаем обработанные, чтобы не навешивать дубли.
+    const KB_FLAG = 'data-kb-enhanced';
+
+    function enhanceHandlerElement(el) {
+        if (!el || el.nodeType !== 1) return;
+        if (el.hasAttribute(KB_FLAG)) return;
+        el.setAttribute(KB_FLAG, '1');
+        if (isNativeActivatable(el)) return;
+        // У элемента уже есть роль или табуляция — свои не навязываем.
+        if (el.hasAttribute('role') || el.hasAttribute('tabindex')) return;
+        const tag = el.tagName;
+        if (tag === 'TR' || tag === 'TD' || tag === 'TH') {
+            // Строка/ячейка: роль НЕ меняем — семантика таблиц должна остаться.
+            el.setAttribute('tabindex', '0');
+        } else {
+            el.setAttribute('role', 'button');
+            el.setAttribute('tabindex', '0');
+        }
+    }
+
+    function enhanceHandlerTree(root) {
+        if (!root || root.nodeType !== 1) return;
+        if (root.matches && root.matches('[data-handler]')) enhanceHandlerElement(root);
+        if (!root.querySelectorAll) return;
+        root.querySelectorAll('[data-handler]').forEach(enhanceHandlerElement);
+    }
+
+    function startKeyboardEnhancer() {
+        if (!document.body) return;
+        // Один проход по статическому HTML.
+        enhanceHandlerTree(document.body);
+        if (typeof MutationObserver !== 'function') return;
+        // И наблюдатель за добавлением узлов — для динамической разметки.
+        const observer = new MutationObserver(function(mutations) {
+            mutations.forEach(function(m) {
+                m.addedNodes.forEach(function(node) {
+                    if (node.nodeType === 1) enhanceHandlerTree(node);
+                });
+            });
+        });
+        observer.observe(document.body, { childList: true, subtree: true });
+    }
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', startKeyboardEnhancer);
+    } else {
+        startKeyboardEnhancer();
+    }
+
     // === ДЕЛЕГИРОВАНИЕ data-change (onchange у инпутов/селектов) ===
     // data-change="TasksUI.toggleDone" data-arg="5" — один аргумент;
     // data-change-checked — добавить el.checked; data-change-value — el.value.

@@ -5,6 +5,9 @@
 // features.js прятал модалку через classList и возвращал фокус сам, а
 // ui-polish.js в это же время искал .close-btn и возвращал фокус по своей
 // цепочке, из-за чего фокус уезжал не туда.
+// Диалоги подтверждения (.confirm-overlay) — исключение из общего Esc:
+// у них свой обработчик (здесь и в card_modal.js), иначе закрывались бы
+// дважды. Ловушка фокуса и возврат фокуса на инициатора — в ui-polish.js.
 
 const SAFE_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 function sanitizeColor(c) { return (c && SAFE_COLOR_RE.test(c)) ? c : '#4f46e5'; }
@@ -63,10 +66,11 @@ function showToast(message, type = 'info', timeout = 3200) {
         container = document.createElement('div');
         container.id = 'toast-container';
         container.className = 'toast-container';
-        // Сам стек тостов — чисто визуальный. Озвучивание идёт через
-        // отдельные live-регионы ниже: если объявить живой областью и
-        // контейнер, и вложенный тост, часть скринридеров читает дважды.
-        container.setAttribute('aria-hidden', 'true');
+        // Контейнер тостов НЕ помечаем aria-hidden (аудит 26.11, C7):
+        // внутри есть фокусируемая кнопка «Закрыть уведомление», а под
+        // aria-hidden скринридер её не видел и axe ругался. Озвучивание
+        // идёт через отдельные live-регионы ниже — сам контейнер живой
+        // областью не объявляем, иначе часть скринридеров читает дважды.
         document.body.appendChild(container);
     }
     announceToScreenReader(message, type);
@@ -93,19 +97,36 @@ function showToast(message, type = 'info', timeout = 3200) {
 
 /**
  * Стилизованное подтверждение вместо confirm(). Возвращает Promise<boolean>.
+ *
+ * Доступность (аудит 26.11, C6/I4):
+ *  — Enter больше НЕ перехватывается глобальным keydown: он активирует ту
+ *    кнопку, на которой фокус (нативное поведение <button>);
+ *  — фокус по умолчанию на безопасной кнопке «Отмена», а не на «Удалить»;
+ *  — контейнер объявлен диалогом: role="dialog", aria-modal, aria-labelledby;
+ *  — ловушка фокуса, Esc и возврат фокуса на инициатора — в ui-polish.js
+ *    (общая реализация для всех оверлеев), здесь их не дублируем.
  */
+let _confirmSeq = 0;
 function confirmDialog(message, { okText = 'Удалить', cancelText = 'Отмена', danger = true } = {}) {
     return new Promise(resolve => {
         const overlay = document.createElement('div');
         overlay.className = 'confirm-overlay';
+        overlay.setAttribute('role', 'dialog');
+        overlay.setAttribute('aria-modal', 'true');
+        const msgId = 'confirm-message-' + (++_confirmSeq);
         overlay.innerHTML = `
             <div class="confirm-box">
-                <p class="confirm-message">${escapeHtml(message)}</p>
+                <p class="confirm-message" id="${msgId}">${escapeHtml(message)}</p>
                 <div class="confirm-actions">
                     <button type="button" class="confirm-cancel">${escapeHtml(cancelText)}</button>
                     <button type="button" class="confirm-ok ${danger ? 'danger' : ''}">${escapeHtml(okText)}</button>
                 </div>
             </div>`;
+        overlay.setAttribute('aria-labelledby', msgId);
+        // Инициатор (кто открыл диалог) — на него вернётся фокус после
+        // закрытия (ui-polish.js читает _focusInitiator).
+        const prev = document.activeElement;
+        overlay._focusInitiator = (prev && prev !== document.body) ? prev : null;
         document.body.appendChild(overlay);
         requestAnimationFrame(() => overlay.classList.add('show'));
 
@@ -116,20 +137,27 @@ function confirmDialog(message, { okText = 'Удалить', cancelText = 'От�
             resolve(val);
         };
         function onKey(e) {
+            // Enter намеренно НЕ перехватываем: он должен активировать
+            // кнопку в фокусе (иначе Enter всегда означал «Удалить»).
             if (e.key === 'Escape') close(false);
-            if (e.key === 'Enter') close(true);
         }
         overlay.querySelector('.confirm-cancel').onclick = () => close(false);
         overlay.querySelector('.confirm-ok').onclick = () => close(true);
         overlay.addEventListener('click', (e) => { if (e.target === overlay) close(false); });
         document.addEventListener('keydown', onKey);
-        overlay.querySelector('.confirm-ok').focus();
+        // Фокус — на безопасной кнопке: Enter не должен удалять данные одной клавишей.
+        overlay.querySelector('.confirm-cancel').focus();
     });
 }
 
 // Закрываем все открытые дропдауны при клике вне их / прокрутке / ресайзе
 function closeAllDropdowns() {
-    document.querySelectorAll('.dropdown.open').forEach(d => d.classList.remove('open'));
+    document.querySelectorAll('.dropdown.open').forEach(d => {
+        d.classList.remove('open');
+        // Кнопка-переключатель должна сообщать состояние меню (aria-expanded).
+        const t = d.querySelector('.dropdown-toggle');
+        if (t) t.setAttribute('aria-expanded', 'false');
+    });
     // меню, перенесённые в <body> на время открытия, возвращаем на место
     document.querySelectorAll('.dropdown-menu-portal').forEach(menu => {
         const home = menu._home;
@@ -139,6 +167,25 @@ function closeAllDropdowns() {
         menu.removeAttribute('style');
     });
 }
+
+// Esc закрывает открытое меню и возвращает фокус на кнопку-переключатель
+// (аудит 26.11, I5). Обработчик в фазе capture и с stopPropagation: Esc
+// должен гасить меню, а не закрывать модалку под ним.
+document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' && e.key !== 'Esc') return;
+    const open = document.querySelector('.dropdown.open');
+    if (!open) return;
+    // Меню на время открытия перенесено в <body> — ищем его и там.
+    const menu = open._menu || open.querySelector('.dropdown-menu');
+    const active = document.activeElement;
+    const inside = (menu && menu.contains(active)) || open.contains(active);
+    if (!inside) return;               // фокус вне меню — Esc не наш
+    e.preventDefault();
+    e.stopPropagation();
+    const toggle = open.querySelector('.dropdown-toggle');
+    closeAllDropdowns();
+    if (toggle) toggle.focus();
+}, true);
 
 // Клик ВНУТРИ меню (включая полосу прокрутки) закрывать не должен.
 // Клик по скроллбару приходит на элемент меню, но по координатам лежит
@@ -205,12 +252,18 @@ function positionDropdownMenu(root) {
  * Создаёт кастомный выпадающий список (вместо нативного <select>,
  * который на macOS выглядит «системно»).
  *
+ * Доступность (аудит 26.11, I5/N5): кнопка-переключатель объявлена как
+ * aria-haspopup="listbox" с aria-expanded/aria-controls, пункты меню —
+ * role="option" с aria-selected и уникальным id, у поля поиска есть
+ * aria-label. Esc закрывает меню и возвращает фокус на переключатель.
+ *
  * @param {Object} cfg
  * @param {Array<{value:string,label:string}>} cfg.options
  * @param {string} cfg.value - текущее значение
  * @param {(value:string)=>void} cfg.onChange - колбэк при выборе
  * @returns {HTMLElement} корневой элемент (значение читается через root.dataset.value)
  */
+let _dropdownSeq = 0;
 function createDropdown({ options, value, onChange, searchable = false }) {
     const root = document.createElement('div');
     root.className = 'dropdown' + (searchable ? ' dropdown-searchable' : '');
@@ -219,25 +272,36 @@ function createDropdown({ options, value, onChange, searchable = false }) {
     const current = options.find(o => o.value === value);
     const caret = `<svg class="dropdown-caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>`;
     const renderCurrent = (opt) => opt?.html ? opt.html : escapeHtml(opt ? opt.label : '— выбрать —');
+    // Уникальные id для aria-controls/aria-activedescendant (аудит 26.11, I5).
+    const uid = 'dd-' + (++_dropdownSeq);
+    const menuId = uid + '-menu';
+    const toggleId = uid + '-toggle';
 
     root.innerHTML = `
-        <button type="button" class="dropdown-toggle">
+        <button type="button" class="dropdown-toggle" id="${toggleId}"
+                aria-haspopup="listbox" aria-expanded="false" aria-controls="${menuId}">
             <span class="dropdown-value">${renderCurrent(current)}</span>
             ${caret}
         </button>
-        <div class="dropdown-menu" role="listbox">
-            ${searchable ? '<input type="text" class="dropdown-search" placeholder="Поиск...">' : ''}
+        <div class="dropdown-menu" id="${menuId}" role="listbox" aria-label="Список вариантов">
+            ${searchable ? '<input type="text" class="dropdown-search" placeholder="Поиск..." aria-label="Поиск по списку">' : ''}
         </div>
     `;
 
     const menu = root.querySelector('.dropdown-menu');
     const valueLabel = root.querySelector('.dropdown-value');
     const searchInput = root.querySelector('.dropdown-search');
+    // Пока меню открыто, оно перенесено в <body> — root.querySelector его
+    // уже не найдёт, держим ссылку (нужна для Esc и для aria-контроля).
+    root._menu = menu;
 
-    options.forEach(opt => {
+    options.forEach((opt, idx) => {
         const item = document.createElement('button');
         item.type = 'button';
         item.className = 'dropdown-item' + (opt.value === value ? ' selected' : '');
+        item.id = menuId + '-opt-' + idx;
+        item.setAttribute('role', 'option');
+        item.setAttribute('aria-selected', opt.value === value ? 'true' : 'false');
         if (opt.html) item.innerHTML = opt.html;
         else item.textContent = opt.label;
         item.dataset.value = opt.value;
@@ -245,7 +309,10 @@ function createDropdown({ options, value, onChange, searchable = false }) {
             e.stopPropagation();
             root.dataset.value = opt.value;
             valueLabel.innerHTML = opt.html ? opt.html : escapeHtml(opt.label);
-            menu.querySelectorAll('.dropdown-item').forEach(i => i.classList.toggle('selected', i === item));
+            menu.querySelectorAll('.dropdown-item').forEach(el => {
+                el.classList.toggle('selected', el === item);
+                el.setAttribute('aria-selected', el === item ? 'true' : 'false');
+            });
             // closeAllDropdowns, а не просто classList.remove('open'):
             // меню могло быть перенесено в <body> — его надо вернуть на место
             closeAllDropdowns();
@@ -279,6 +346,7 @@ function createDropdown({ options, value, onChange, searchable = false }) {
         closeAllDropdowns();
         if (!isOpen) {
             root.classList.add('open');
+            root.querySelector('.dropdown-toggle').setAttribute('aria-expanded', 'true');
             positionDropdownMenu(root);
             if (searchInput) {
                 searchInput.value = '';
@@ -392,14 +460,37 @@ function sortRows(rows, key, dir) {
 }
 
 // Навешивает сортировку на заголовки таблицы. onChange(key, dir) вызывается при клике.
+//
+// Доступность (аудит 26.11, I1): заголовок получает tabindex="0",
+// role="columnheader" и aria-sort; Enter/Space сортируют так же, как клик,
+// а aria-sort обновляется у всех сортируемых заголовков (активный —
+// ascending/descending, остальные — none).
 function setupSorting(tableId, onChange) {
     const ths = document.querySelectorAll(`#${tableId} thead th.sortable`);
+    const sortState = (th) => th.classList.contains('sort-desc') ? 'descending'
+                          : th.classList.contains('sort-asc') ? 'ascending' : 'none';
     ths.forEach(th => {
-        th.addEventListener('click', () => {
-            const dir = th.classList.contains('sort-asc') ? -1 : 1;
-            ths.forEach(t => t.classList.remove('sort-asc', 'sort-desc'));
-            th.classList.add(dir === 1 ? 'sort-asc' : 'sort-desc');
-            onChange(th.dataset.sort, dir);
+        th.setAttribute('tabindex', '0');
+        th.setAttribute('role', 'columnheader');
+        th.setAttribute('aria-sort', sortState(th));
+    });
+    const applySort = (th) => {
+        const dir = th.classList.contains('sort-asc') ? -1 : 1;
+        ths.forEach(t => {
+            t.classList.remove('sort-asc', 'sort-desc');
+            t.setAttribute('aria-sort', 'none');
+        });
+        th.classList.add(dir === 1 ? 'sort-asc' : 'sort-desc');
+        th.setAttribute('aria-sort', dir === 1 ? 'ascending' : 'descending');
+        onChange(th.dataset.sort, dir);
+    };
+    ths.forEach(th => {
+        th.addEventListener('click', () => applySort(th));
+        th.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter' || e.key === ' ' || e.key === 'Spacebar') {
+                e.preventDefault();
+                applySort(th);
+            }
         });
     });
 }
@@ -537,6 +628,7 @@ function renderTablePagination(containerId, currentPage, totalPages, onChange) {
 
     if (currentPage > 1) {
         const prev = document.createElement('button');
+        prev.type = 'button';
         prev.className = 'pagination-btn';
         prev.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>';
         prev.setAttribute('aria-label', 'Назад');
@@ -556,6 +648,7 @@ function renderTablePagination(containerId, currentPage, totalPages, onChange) {
             continue;
         }
         const pg = document.createElement('button');
+        pg.type = 'button';
         pg.className = 'pagination-btn' + (p === currentPage ? ' pagination-active' : '');
         pg.textContent = p;
         pg.setAttribute('aria-label', `Страница ${p}`);
@@ -566,6 +659,7 @@ function renderTablePagination(containerId, currentPage, totalPages, onChange) {
 
     if (currentPage < totalPages) {
         const next = document.createElement('button');
+        next.type = 'button';
         next.className = 'pagination-btn';
         next.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>';
         next.setAttribute('aria-label', 'Вперёд');
@@ -684,6 +778,7 @@ function renderAlert({ type = 'error', title, message, onRetry }) {
     `;
     if (typeof onRetry === 'function') {
         const btn = document.createElement('button');
+        btn.type = 'button';
         btn.className = 'alert-retry btn-secondary btn-sm';
         btn.textContent = 'Повторить';
         btn.onclick = onRetry;
@@ -706,6 +801,7 @@ function renderEmptyState({ icon, title, description, action }) {
     `;
     if (action && typeof action.onClick === 'function') {
         const btn = document.createElement('button');
+        btn.type = 'button';
         btn.className = 'btn-primary btn-sm';
         btn.textContent = action.text || 'Добавить';
         btn.onclick = action.onClick;
@@ -825,6 +921,9 @@ function parseMoney(value) {
             const on = t.getAttribute('data-finance-tab') === key;
             t.classList.toggle('active', on);
             t.setAttribute('aria-selected', on ? 'true' : 'false');
+            // Roving tabindex (аудит доступности 26.11, I8): в табуляции
+            // только активная вкладка, остальные достигаются стрелками.
+            t.setAttribute('tabindex', on ? '0' : '-1');
         });
         panels.forEach(p => p.classList.toggle('active', p.id === 'page-' + key));
         // Тулбары переехали в .finance-header (одна строка с табами) —
@@ -841,6 +940,25 @@ function parseMoney(value) {
         t.addEventListener('click', () => activateTab(t.getAttribute('data-finance-tab'), true));
     });
 
+    // Стрелки по вкладкам (аудит доступности 26.11, I8). Enter/Space
+    // активируют кнопку нативно, поэтому перехватываем только стрелки
+    // и Home/End.
+    tabsWrap.addEventListener('keydown', (e) => {
+        const list = [...tabs];
+        const idx = list.indexOf(document.activeElement);
+        if (idx < 0) return;
+        let next = null;
+        if (e.key === 'ArrowRight' || e.key === 'ArrowDown') next = (idx + 1) % list.length;
+        else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') next = (idx - 1 + list.length) % list.length;
+        else if (e.key === 'Home') next = 0;
+        else if (e.key === 'End') next = list.length - 1;
+        if (next === null) return;
+        e.preventDefault();
+        const target = list[next];
+        target.focus();
+        activateTab(target.getAttribute('data-finance-tab'), true);
+    });
+
     // Клик по «Финансы» в меню — загрузить данные активной вкладки
     const financeBtn = document.querySelector('[data-target="page-finance"]');
     if (financeBtn) financeBtn.addEventListener('click', () => {
@@ -855,15 +973,32 @@ function parseMoney(value) {
 })();
 
 // === COMMAND PALETTE ===
+//
+// Доступность (аудит 26.11, I6/N1/N10): палитра — комбобокс со списком
+// результатов (role="combobox" + role="listbox"), пункты — role="option"
+// с уникальным id и aria-selected, активный пункт указан в
+// aria-activedescendant. Стрелки переключают активный пункт, Enter открывает
+// ИМЕННО его (а не первый). Фокус после закрытия возвращается на элемент,
+// который был в фокусе до открытия. Ловушка фокуса и Esc — в ui-polish.js.
 (function initCommandPalette() {
     const overlay = document.getElementById('cmd-palette-overlay');
     const input = document.getElementById('cmd-palette-input');
     const results = document.getElementById('cmd-palette-results');
     if (!overlay || !input || !results) return;
 
+    // Семантика комбобокса со списком
+    results.setAttribute('role', 'listbox');
+    results.setAttribute('aria-label', 'Результаты поиска');
+    input.setAttribute('role', 'combobox');
+    input.setAttribute('aria-expanded', 'false');
+    input.setAttribute('aria-controls', results.id);
+    input.setAttribute('aria-autocomplete', 'list');
+
     let allCards = [];
     let allClients = [];
     let loaded = false;
+    let itemSeq = 0;
+    let activeIndex = -1;
 
     const PAGES = [
         { id: 'page-kanban', label: 'Канбан-доска', icon: ICON_BOARD },
@@ -887,7 +1022,11 @@ function parseMoney(value) {
     }
 
     function open() {
+        // Инициатор — вернём на него фокус после закрытия (N1).
+        const prev = document.activeElement;
+        overlay._focusInitiator = (prev && prev !== document.body) ? prev : null;
         overlay.classList.remove('hidden');
+        input.setAttribute('aria-expanded', 'true');
         requestAnimationFrame(() => {
             overlay.classList.add('show');
             input.value = '';
@@ -898,47 +1037,74 @@ function parseMoney(value) {
 
     function close() {
         overlay.classList.remove('show');
+        input.setAttribute('aria-expanded', 'false');
         setTimeout(() => overlay.classList.add('hidden'), 150);
+    }
+    // Закрытие по Esc вызывает ui-polish.js (общая реализация для оверлеев).
+    window.crmCmdPaletteClose = close;
+
+    // Активный пункт списка (для aria-activedescendant и Enter)
+    function paletteItems() {
+        return [].slice.call(results.querySelectorAll('.cmd-palette-item'));
+    }
+
+    function setActive(idx) {
+        const list = paletteItems();
+        if (!list.length) {
+            activeIndex = -1;
+            input.removeAttribute('aria-activedescendant');
+            return;
+        }
+        activeIndex = Math.max(0, Math.min(idx, list.length - 1));
+        list.forEach((el, i) => el.setAttribute('aria-selected', i === activeIndex ? 'true' : 'false'));
+        const act = list[activeIndex];
+        input.setAttribute('aria-activedescendant', act.id);
+        if (act.scrollIntoView) act.scrollIntoView({ block: 'nearest' });
     }
 
     function renderResults(query) {
         const q = query.toLowerCase().trim();
         let html = '';
 
+        const itemHtml = (type, id, icon, label, hint) => {
+            const itemId = 'cmd-item-' + (++itemSeq);
+            return `<div class="cmd-palette-item" role="option" id="${itemId}" aria-selected="false" data-type="${type}" data-id="${id}">
+                    <span class="cmd-palette-item-icon">${icon}</span>
+                    <span class="cmd-palette-item-label">${escapeHtml(label)}</span>
+                    ${hint ? `<span class="cmd-palette-item-hint">${escapeHtml(hint)}</span>` : ''}
+                </div>`;
+        };
+        // Группы результатов — role="group": так список остаётся валидным
+        // listbox (внутри только group и option), а подпись видна и на экране.
+        const groupOpen = (label) => `<div role="group" aria-label="${label}"><div class="cmd-palette-group-label" aria-hidden="true">${label}</div>`;
+        const groupClose = '</div>';
+
         const matchedPages = PAGES.filter(p => !q || p.label.toLowerCase().includes(q));
         if (matchedPages.length) {
-            html += '<div class="cmd-palette-group-label">Страницы</div>';
+            html += groupOpen('Страницы');
             matchedPages.forEach(p => {
-                html += `<div class="cmd-palette-item" data-type="page" data-id="${p.id}">
-                    <span class="cmd-palette-item-icon">${p.icon}</span>
-                    <span class="cmd-palette-item-label">${escapeHtml(p.label)}</span>
-                </div>`;
+                html += itemHtml('page', p.id, p.icon, p.label);
             });
+            html += groupClose;
         }
 
         if (q.length >= 1) {
             const matchedCards = allCards.filter(c => c.title.toLowerCase().includes(q)).slice(0, 8);
             if (matchedCards.length) {
-                html += '<div class="cmd-palette-group-label">Сделки</div>';
+                html += groupOpen('Сделки');
                 matchedCards.forEach(c => {
-                    html += `<div class="cmd-palette-item" data-type="card" data-id="${c.id}">
-                        <span class="cmd-palette-item-icon">${ICON_CARD}</span>
-                        <span class="cmd-palette-item-label">${escapeHtml(c.title)}</span>
-                        <span class="cmd-palette-item-hint">${c.total_amount || 0} BYN</span>
-                    </div>`;
+                    html += itemHtml('card', c.id, ICON_CARD, c.title, (c.total_amount || 0) + ' BYN');
                 });
+                html += groupClose;
             }
 
             const matchedClients = allClients.filter(c => c.name.toLowerCase().includes(q) || (c.unp && c.unp.includes(q))).slice(0, 5);
             if (matchedClients.length) {
-                html += '<div class="cmd-palette-group-label">Клиенты</div>';
+                html += groupOpen('Клиенты');
                 matchedClients.forEach(c => {
-                    html += `<div class="cmd-palette-item" data-type="client" data-id="${c.id}">
-                        <span class="cmd-palette-item-icon">${ICON_CLIENT}</span>
-                        <span class="cmd-palette-item-label">${escapeHtml(c.name)}</span>
-                        <span class="cmd-palette-item-hint">${c.unp || ''}</span>
-                    </div>`;
+                    html += itemHtml('client', c.id, ICON_CLIENT, c.name, c.unp || '');
                 });
+                html += groupClose;
             }
         }
 
@@ -964,6 +1130,9 @@ function parseMoney(value) {
                 }
             });
         });
+
+        // Активным по умолчанию становится первый результат
+        setActive(0);
     }
 
     document.addEventListener('keydown', (e) => {
@@ -980,10 +1149,19 @@ function parseMoney(value) {
     overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
     input.addEventListener('input', (e) => renderResults(e.target.value));
     input.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape') close();
-        if (e.key === 'Enter') {
-            const first = results.querySelector('.cmd-palette-item');
-            if (first) first.click();
+        const list = paletteItems();
+        if (e.key === 'ArrowDown') {
+            e.preventDefault();
+            setActive(activeIndex < 0 ? 0 : activeIndex + 1);
+        } else if (e.key === 'ArrowUp') {
+            e.preventDefault();
+            setActive(activeIndex <= 0 ? 0 : activeIndex - 1);
+        } else if (e.key === 'Enter') {
+            e.preventDefault();
+            // Открываем АКТИВНЫЙ пункт, а не всегда первый (N10).
+            const target = (activeIndex >= 0 ? list[activeIndex] : null) || list[0];
+            if (target) target.click();
         }
+        // Esc закрывает палитру — общий обработчик в ui-polish.js.
     });
 })();

@@ -18,6 +18,89 @@
     const ICON_LIGHTNING = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10"/></svg>';
     const ICON_CONSTRUCTION = '<svg viewBox="0 0 24 24" width="48" height="48" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2 22h20"/><path d="M6.36 9.05L3 22h18l-3.36-12.95a2 2 0 0 0-3.64 0L12 17l-2-7.95a2 2 0 0 0-3.64 0z"/><path d="M12 2v5"/><path d="M9 5h6"/></svg>';
 
+    /* ---------- I9: вкладки настроек как таб-лист ----------
+       Роли и связи ставим из JS: разметку index.html правят другие,
+       и полагаться на неё нельзя. Набор вкладок — только #settings-tabs
+       (те же .settings-tab встречаются у чипов статусов задач и у
+       финансовых вкладок — им эти роли не нужны).
+       Объявлено выше initSettingsTabs: SettingsUI.switchTab зовёт sync. */
+    let syncSettingsTabs = null;
+
+    function initSettingsTabs() {
+        const tablist = document.getElementById('settings-tabs');
+        if (!tablist) return;
+        const tabs = Array.from(tablist.querySelectorAll('.settings-tab[data-tab]'));
+        if (!tabs.length) return;
+
+        tablist.setAttribute('role', 'tablist');
+        tablist.setAttribute('aria-label', 'Разделы настроек');
+
+        tabs.forEach((btn) => {
+            const key = btn.dataset.tab;
+            const panel = document.getElementById('stab-' + key);
+            btn.setAttribute('role', 'tab');
+            btn.type = 'button';
+            if (!btn.id) btn.id = 'settings-tab-' + key;
+            if (panel) {
+                btn.setAttribute('aria-controls', panel.id);
+                panel.setAttribute('role', 'tabpanel');
+                panel.setAttribute('aria-labelledby', btn.id);
+            }
+        });
+
+        // Скрытые (data-admin-only у не-админа) вкладки в табуляции не участвуют.
+        const visible = () => tabs.filter(t => t.offsetParent !== null);
+
+        function sync() {
+            // Активная вкладка — по классу .active (её назначает switchTab).
+            // Видимость не проверяем: раздел настроек может быть скрыт, а
+            // вкладка всё равно должна остаться в табуляции (roving tabindex).
+            let active = tabs.find(t => t.classList.contains('active')) || null;
+            if (!active) active = visible()[0] || null;
+            tabs.forEach(t => {
+                const on = t === active;
+                t.setAttribute('aria-selected', on ? 'true' : 'false');
+                t.tabIndex = on ? 0 : -1;
+            });
+        }
+        syncSettingsTabs = sync;
+
+        function activate(btn) {
+            if (!btn) return;
+            if (typeof SettingsUI.switchTab === 'function') SettingsUI.switchTab(btn.dataset.tab);
+            sync();
+            btn.focus();
+        }
+
+        // Стрелки/Home/End переключают вкладку, Enter/Space активируют
+        // (у <button type="button"> это нативное поведение — handlers.js зовёт switchTab).
+        tablist.addEventListener('keydown', (e) => {
+            const vis = visible();
+            if (!vis.length) return;
+            const idx = vis.indexOf(document.activeElement);
+            let next = null;
+            if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
+                next = idx < 0 ? vis[0] : vis[(idx + 1) % vis.length];
+            } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+                next = idx < 0 ? vis[vis.length - 1] : vis[(idx - 1 + vis.length) % vis.length];
+            } else if (e.key === 'Home') {
+                next = vis[0];
+            } else if (e.key === 'End') {
+                next = vis[vis.length - 1];
+            }
+            if (!next) return;
+            e.preventDefault();
+            activate(next);
+        });
+
+        // Активная вкладка и видимость меняются при смене роли (auth.js
+        // прячет data-admin-only) и при переключении — следим за классами.
+        new MutationObserver(sync).observe(tablist, {
+            attributes: true, attributeFilter: ['class'], subtree: true
+        });
+        sync();
+    }
+
     const SettingsUI = {
         switchTab(tab) {
             document.querySelectorAll('.settings-tab').forEach(t => t.classList.remove('active'));
@@ -32,6 +115,8 @@
             if (tab === 'workflows') this.loadWfs();
             if (tab === 'email') this.loadEmailSettings();
             if (tab === 'webhooks') this.loadWebhooks();
+            // Состояние ARIA/roving tabindex — в syncSettingsTabs()
+            if (typeof syncSettingsTabs === 'function') syncSettingsTabs();
         },
 
         // === ПРОФИЛЬ: смена собственного пароля ===
@@ -98,7 +183,7 @@
                 objs.forEach(o => {
                     const d = document.createElement('div'); d.className = 'list-item';
                     d.innerHTML = `<div class="list-item-info"><strong>${escapeHtml(o.label)}</strong><span class="text-muted-sm">${escapeHtml(o.name)}</span></div>
-                    <div class="list-item-actions"><button class="btn btn-secondary btn-sm obj-open-btn">Открыть</button><button class="btn btn-danger btn-sm obj-del-btn">Удалить</button></div>`;
+                    <div class="list-item-actions"><button type="button" class="btn btn-secondary btn-sm obj-open-btn">Открыть</button><button type="button" class="btn btn-danger btn-sm obj-del-btn">Удалить</button></div>`;
                     // Два аргумента (id + имя) — замыканием вместо inline-onclick
                     // (CSP) и хрупкого экранирования кавычек в имени.
                     d.querySelector('.obj-open-btn').addEventListener('click', () => SettingsUI.openObj(o.id));
@@ -137,7 +222,7 @@
             const c = document.getElementById('sfields-container'); c.innerHTML = '';
             curFields.forEach(f => {
                 const d = document.createElement('div'); d.className = 'list-item';
-                d.innerHTML = `<span><b>${escapeHtml(f.label)}</b> <span class="text-muted-sm">(${escapeHtml(f.name)}, ${f.field_type})</span></span><button class="btn btn-danger btn-sm" data-handler="SettingsUI.delField" data-arg="${f.id}">Удалить</button>`;
+                d.innerHTML = `<span><b>${escapeHtml(f.label)}</b> <span class="text-muted-sm">(${escapeHtml(f.name)}, ${f.field_type})</span></span><button type="button" class="btn btn-danger btn-sm" data-handler="SettingsUI.delField" data-arg="${f.id}">Удалить</button>`;
                 c.appendChild(d);
             });
         },
@@ -195,7 +280,7 @@
                     }
                     h += `<td>${d}</td>`;
                 });
-                h += `<td><button class="btn btn-danger btn-sm" data-handler="SettingsUI.delRec" data-arg="${r.id}" title="Удалить">${ICON_CROSS}</button></td></tr>`;
+                h += `<td><button type="button" class="btn btn-danger btn-sm" data-handler="SettingsUI.delRec" data-arg="${r.id}" title="Удалить">${ICON_CROSS}</button></td></tr>`;
             });
             h += '</tbody></table>';
             c.innerHTML = h;
@@ -214,7 +299,7 @@
                     else i = `<input type="text" id="srf-${inp.id}">`;
                     f.innerHTML += `<div class="form-group-sm"><label class="form-label-sm">${escapeHtml(inp.label)}</label>${i}</div>`;
                 });
-                f.innerHTML += '<button class="btn btn-primary" data-handler="SettingsUI.createRec" style="margin-top:8px;">Создать</button>';
+                f.innerHTML += '<button type="button" class="btn btn-primary" data-handler="SettingsUI.createRec" style="margin-top:8px;">Создать</button>';
             }
         },
         async createRec() {
@@ -259,7 +344,7 @@
                 wfs.forEach(w => {
                     const d = document.createElement('div'); d.className = 'list-item';
                     d.innerHTML = `<div class="list-item-info"><strong>${escapeHtml(w.name)}</strong><span class="text-muted-sm">${escapeHtml(w.description||'')}</span></div>
-                    <div class="list-item-actions"><span class="wf-badge ${w.is_active?'wf-active':'wf-inactive'}">${w.is_active?'Активен':'Выкл'}</span><button class="btn btn-secondary btn-sm" data-handler="SettingsUI.openWf" data-arg="${w.id}">Открыть</button></div>`;
+                    <div class="list-item-actions"><span class="wf-badge ${w.is_active?'wf-active':'wf-inactive'}">${w.is_active?'Активен':'Выкл'}</span><button type="button" class="btn btn-secondary btn-sm" data-handler="SettingsUI.openWf" data-arg="${w.id}">Открыть</button></div>`;
                     c.appendChild(d);
                 });
             } catch(e) { console.error(e); }
@@ -307,7 +392,7 @@
             ts.forEach(t => {
                 const cfg = t.config || {};
                 const d = document.createElement('div'); d.className = 'list-item';
-                d.innerHTML = `<div class="flex-center-gap"><span style="font-size:18px;">${icons[t.trigger_type]||'?'}</span><strong>${lbl[t.trigger_type]||t.trigger_type}</strong>${cfg.object?` <span class="text-muted-sm"> — ${obj[cfg.object]||cfg.object} ${evt[cfg.event]||''}</span>`:''}</div><button class="btn btn-danger btn-sm" data-handler="SettingsUI.delTrigger" data-arg="${t.id}">Удалить</button>`;
+                d.innerHTML = `<div class="flex-center-gap"><span style="font-size:18px;">${icons[t.trigger_type]||'?'}</span><strong>${lbl[t.trigger_type]||t.trigger_type}</strong>${cfg.object?` <span class="text-muted-sm"> — ${obj[cfg.object]||cfg.object} ${evt[cfg.event]||''}</span>`:''}</div><button type="button" class="btn btn-danger btn-sm" data-handler="SettingsUI.delTrigger" data-arg="${t.id}">Удалить</button>`;
                 c.appendChild(d);
             });
         },
@@ -335,7 +420,7 @@
             ss.forEach((s, i) => {
                 if (i > 0) { const conn = document.createElement('div'); conn.className='wf-connector'; conn.innerHTML=ICON_ARROW_DOWN; c.appendChild(conn); }
                 const d = document.createElement('div'); d.className = 'list-item';
-                d.innerHTML = `<div class="flex-center-gap"><span class="text-muted-sm">#${i+1}</span><span>${icons[s.action_type]||ICON_LIGHTNING} <strong>${s.step_type}</strong> — ${al[s.action_type]||s.action_type}</span></div><button class="btn btn-danger btn-sm" data-handler="SettingsUI.delStep" data-arg="${s.id}">Удалить</button>`;
+                d.innerHTML = `<div class="flex-center-gap"><span class="text-muted-sm">#${i+1}</span><span>${icons[s.action_type]||ICON_LIGHTNING} <strong>${s.step_type}</strong> — ${al[s.action_type]||s.action_type}</span></div><button type="button" class="btn btn-danger btn-sm" data-handler="SettingsUI.delStep" data-arg="${s.id}">Удалить</button>`;
                 c.appendChild(d);
             });
         },
@@ -466,8 +551,8 @@
                     d.innerHTML = `<div class="list-item-info"><strong class="word-break-all">${escapeHtml(h.url)}</strong><span class="text-muted-sm">События: ${h.events.join(', ')}</span></div>
                     <div class="list-item-actions">
                         <span class="wf-badge ${h.is_active?'wf-active':'wf-inactive'}">${h.is_active?'Активен':'Выкл'}</span>
-                        <button class="btn btn-secondary btn-sm" data-handler="SettingsUI.testWebhook" data-arg="${h.id}">Тест</button>
-                        <button class="btn btn-danger btn-sm" data-handler="SettingsUI.delWebhook" data-arg="${h.id}">Удалить</button>
+                        <button type="button" class="btn btn-secondary btn-sm" data-handler="SettingsUI.testWebhook" data-arg="${h.id}">Тест</button>
+                        <button type="button" class="btn btn-danger btn-sm" data-handler="SettingsUI.delWebhook" data-arg="${h.id}">Удалить</button>
                     </div>`;
                     c.appendChild(d);
                 });
@@ -512,6 +597,8 @@
     // страницы список/пустое состояние не показывались вовсе.
     // Фикс аудита 18.09: без маркера входа (экран логина) boot-запрос давал лишний 401 на /custom/objects.
     document.addEventListener('DOMContentLoaded', () => {
+        // Роли/ARIA вкладок настроек (аудит 26.11, I9)
+        initSettingsTabs();
         if (hasToken() && document.getElementById('stab-objects')?.classList.contains('active')) {
             SettingsUI.loadObjs();
         }

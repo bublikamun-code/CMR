@@ -28,8 +28,8 @@
 .sidebar-footer { padding: 20px; }
 .nav-btn.active { background-color: var(--primary-color); color: white; font-weight: 600; }
 </style>
-    <link rel="stylesheet" href="css/style.css?v=45a208cfe4">
-    <link rel="stylesheet" href="css/liquid-glass.css?v=8a59b56678">
+    <link rel="stylesheet" href="css/style.css?v=7e8c9e94d7">
+    <link rel="stylesheet" href="css/liquid-glass.css?v=e4cb6421e3">
     <link rel="manifest" href="manifest.json">
     <meta name="theme-color" content="#1f2937">
     <meta name="mobile-web-app-capable" content="yes">
@@ -39,58 +39,58 @@
 </head>
 <body>
     <a href="#main-content" class="skip-link">К содержимому</a>
-    <button id="mobile-menu-toggle" class="mobile-menu-toggle" aria-label="Открыть меню">
+    <button type="button" id="mobile-menu-toggle" class="mobile-menu-toggle" aria-label="Открыть меню">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
     </button>
     <div id="mobile-overlay" class="mobile-overlay"></div>
 
     <div class="app-container">
         <aside class="sidebar" id="app-sidebar">
-            <button class="sidebar-toggle" data-handler="toggleSidebar" title="Свернуть/развернуть меню" aria-label="Свернуть меню"><svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg></button>
+            <button type="button" class="sidebar-toggle" data-handler="toggleSidebar" title="Свернуть/развернуть меню" aria-label="Свернуть меню"><svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg></button>
             <div class="sidebar-header">
                 <h2>CRM Система</h2>
             </div>
             <nav class="sidebar-nav">
-                <button class="nav-btn active" data-target="page-kanban" title="Канбан-доска" aria-label="Канбан-доска">
+                <button type="button" class="nav-btn active" data-target="page-kanban" title="Канбан-доска" aria-label="Канбан-доска">
                     <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="18" rx="1"/><rect x="14" y="3" width="7" height="11" rx="1"/></svg></span>
                     <span class="nav-label">Канбан-доска</span>
                 </button>
-                <button class="nav-btn" data-target="page-tasks" title="Задачи" aria-label="Задачи">
+                <button type="button" class="nav-btn" data-target="page-tasks" title="Задачи" aria-label="Задачи">
                     <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="17" rx="2"/><line x1="8" y1="10" x2="16" y2="10"/><line x1="8" y1="14" x2="13" y2="14"/></svg></span>
                     <span class="nav-label">Задачи</span>
                 </button>
-                <button class="nav-btn" data-target="page-finance" title="Финансы: оплаты, списание, документы" aria-label="Финансы">
+                <button type="button" class="nav-btn" data-target="page-finance" title="Финансы: оплаты, списание, документы" aria-label="Финансы">
                     <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><line x1="5.5" y1="9.5" x2="5.51" y2="9.5"/><line x1="18.5" y1="14.5" x2="18.51" y2="14.5"/></svg></span>
                     <span class="nav-label">Финансы</span>
                 </button>
-                <button class="nav-btn" data-target="page-clients" title="Клиенты" aria-label="Клиенты">
+                <button type="button" class="nav-btn" data-target="page-clients" title="Клиенты" aria-label="Клиенты">
                     <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></span>
                     <span class="nav-label">Клиенты</span>
                 </button>
-                <button class="nav-btn" data-target="page-suppliers" title="Поставщики" aria-label="Поставщики">
+                <button type="button" class="nav-btn" data-target="page-suppliers" title="Поставщики" aria-label="Поставщики">
                     <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="1" y="3" width="15" height="13"/><polygon points="16 8 20 8 23 11 23 16 16 16 16 8"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/></svg></span>
                     <span class="nav-label">Поставщики</span>
                 </button>
-                <button class="nav-btn" data-target="page-dashboard" title="Дашборд" aria-label="Дашборд">
+                <button type="button" class="nav-btn" data-target="page-dashboard" title="Дашборд" aria-label="Дашборд">
                     <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 20V10"/><path d="M12 20V4"/><path d="M6 20v-6"/></svg></span>
                     <span class="nav-label">Дашборд</span>
                 </button>
-                <button class="nav-btn" data-target="page-calendar" title="Календарь" aria-label="Календарь">
+                <button type="button" class="nav-btn" data-target="page-calendar" title="Календарь" aria-label="Календарь">
                     <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg></span>
                     <span class="nav-label">Календарь</span>
                 </button>
-                <button class="nav-btn" data-target="page-settings" title="Настройки" aria-label="Настройки">
+                <button type="button" class="nav-btn" data-target="page-settings" title="Настройки" aria-label="Настройки">
                     <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></span>
                     <span class="nav-label">Настройки</span>
                 </button>
             </nav>
             <div class="sidebar-controls">
-                <button id="theme-toggle" class="theme-toggle" title="Переключить тему" aria-label="Переключить тему"><svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M6.3 17.7l-1.4 1.4M19.1 4.9l-1.4 1.4"/></svg></button>
-<button id="compact-toggle" class="compact-toggle" title="Плотный режим" aria-label="Плотный режим"><svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg></button>
+                <button type="button" id="theme-toggle" class="theme-toggle" title="Переключить тему" aria-label="Переключить тему"><svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M6.3 17.7l-1.4 1.4M19.1 4.9l-1.4 1.4"/></svg></button>
+<button type="button" id="compact-toggle" class="compact-toggle" title="Плотный режим" aria-label="Плотный режим"><svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg></button>
             </div>
             <div class="sidebar-footer">
                 <a href="/admin" id="admin-link" class="admin-link-btn hidden" target="_blank" rel="noopener noreferrer" title="Админ-панель"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg></span><span>Админ-панель</span></a>
-                <button id="logout-btn" class="logout-btn" title="Выйти"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg></span><span>Выйти</span></button>
+                <button type="button" id="logout-btn" class="logout-btn" title="Выйти"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg></span><span>Выйти</span></button>
             </div>
         </aside>
 
@@ -98,13 +98,13 @@
 
             <!-- Колокольчик уведомлений (глобальный, поверх всех разделов) -->
             <div id="notif-bell-wrap">
-                <button id="notif-bell" class="notif-bell" aria-label="Уведомления" title="Уведомления">
+                <button type="button" id="notif-bell" class="notif-bell" aria-label="Уведомления" title="Уведомления">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
                     <span id="notif-badge" class="notif-badge hidden">0</span>
                 </button>
-                <div id="notif-panel" class="notif-panel hidden" role="dialog" aria-label="Лента уведомлений">
+                <div id="notif-panel" class="notif-panel hidden" role="dialog" aria-labelledby="notif-panel-title">
                     <div class="notif-panel-header">
-                        <strong>Уведомления</strong>
+                        <strong id="notif-panel-title">Уведомления</strong>
                         <button type="button" id="notif-read-all" class="notif-mark-all">Прочитать все</button>
                     </div>
                     <div id="notif-list" class="notif-list"><div class="notif-empty">Нет уведомлений</div></div>
@@ -116,20 +116,20 @@
                     <h1 id="kanban-page-title">Воронка продаж — Доска</h1>
                     <div class="header-actions">
                         <div class="view-toggle">
-                            <button id="view-board" class="btn btn-sm view-toggle-btn active" ><svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="18" rx="1"/><rect x="14" y="3" width="7" height="11" rx="1"/></svg> Доска</button>
-                            <button id="view-list" class="btn btn-sm view-toggle-btn" ><svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="9" y1="6" x2="21" y2="6"/><line x1="9" y1="12" x2="21" y2="12"/><line x1="9" y1="18" x2="21" y2="18"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/></svg> Список</button>
+                            <button type="button" id="view-board" class="btn btn-sm view-toggle-btn active" ><svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="18" rx="1"/><rect x="14" y="3" width="7" height="11" rx="1"/></svg> Доска</button>
+                            <button type="button" id="view-list" class="btn btn-sm view-toggle-btn" ><svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="9" y1="6" x2="21" y2="6"/><line x1="9" y1="12" x2="21" y2="12"/><line x1="9" y1="18" x2="21" y2="18"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/></svg> Список</button>
                         </div>
                         <div class="density-toggle" id="kanban-density-toggle" title="Плотность карточек">
-                            <button class="density-btn active" data-density="detailed" aria-label="Подробно"><svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="8" rx="1"/><rect x="3" y="15" width="18" height="6" rx="1"/></svg></button>
-                            <button class="density-btn" data-density="compact" aria-label="Компактно"><svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg></button>
+                            <button type="button" class="density-btn active" data-density="detailed" aria-label="Подробно"><svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="8" rx="1"/><rect x="3" y="15" width="18" height="6" rx="1"/></svg></button>
+                            <button type="button" class="density-btn" data-density="compact" aria-label="Компактно"><svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg></button>
                         </div>
                         <input type="text" id="kanban-search" class="search-input" placeholder="Поиск по сделкам..." aria-label="Поиск по сделкам">
-                        <button id="btn-trash" class="btn-secondary btn-trash"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg> Архив</button>
-                        <button id="btn-create-card" class="btn-primary"><svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg> Новая сделка</button>
-                        <button id="btn-export-csv" class="btn-secondary" title="Экспорт CSV"><svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg> CSV</button>
+                        <button type="button" id="btn-trash" class="btn-secondary btn-trash"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg> Архив</button>
+                        <button type="button" id="btn-create-card" class="btn-primary"><svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg> Новая сделка</button>
+                        <button type="button" id="btn-export-csv" class="btn-secondary" title="Экспорт CSV"><svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg> CSV</button>
                     </div>
                 </header>
-                <button class="filter-toggle" data-handler="toggleFilters"><svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg> Фильтры <svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg></button>
+                <button type="button" class="filter-toggle" data-handler="toggleFilters"><svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg> Фильтры <svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg></button>
                 <div class="filter-bar" id="kanban-filters">
                     <span class="filter-label">Фильтры:</span>
                     <select id="filter-store" aria-label="Магазин">
@@ -144,13 +144,13 @@
                         <option value="2">Средний</option>
                         <option value="1">Низкий</option>
                     </select>
-                    <button class="filter-reset" data-handler="resetKanbanFilters">Сбросить</button>
+                    <button type="button" class="filter-reset" data-handler="resetKanbanFilters">Сбросить</button>
                 </div>
                 <div class="kanban-board" id="kanban-board">
                 </div>
                 <div id="kanban-list" class="hidden" style="overflow-x:auto;">
                     <div id="kanban-list-pagination-top" class="pagination-bar pagination-bar-top"></div>
-                    <table class="data-table" style="width:100%;">
+                    <table class="data-table" style="width:100%;"><caption class="sr-only">Сделки — сводка по магазинам</caption>
                         <thead>
                             <tr>
                                 <th>Название</th>
@@ -161,7 +161,7 @@
                                 <th>Менеджер</th>
                                 <th>Дедлайн</th>
                                 <th>Приоритет</th>
-                                <th></th>
+                                <th><span class="sr-only">Действия</span></th>
                             </tr>
                         </thead>
                         <tbody id="kanban-list-body"></tbody>
@@ -178,16 +178,16 @@
                          (фидбек: «два бара в одну строчку, сжать»). Тулбары переехали
                          из панелей сюда и переключаются в features.js вместе с табами. -->
                     <h1>Финансы</h1>
-                    <div class="settings-tabs finance-tabs" id="finance-tabs" role="tablist">
-                        <button type="button" class="settings-tab active" data-finance-tab="payments" role="tab" aria-selected="true">Реестр оплат</button>
-                        <button type="button" class="settings-tab" data-finance-tab="writeoffs" role="tab" aria-selected="false">Списание</button>
-                        <button type="button" class="settings-tab" data-finance-tab="documents" role="tab" aria-selected="false">Документы</button>
-                        <button type="button" class="settings-tab" data-finance-tab="control" role="tab" aria-selected="false">Контроль</button>
+                    <div class="settings-tabs finance-tabs" id="finance-tabs" role="tablist" aria-label="Финансовые разделы">
+                        <button type="button" class="settings-tab active" id="fin-tab-payments" data-finance-tab="payments" role="tab" aria-selected="true" aria-controls="page-payments" tabindex="0">Реестр оплат</button>
+                        <button type="button" class="settings-tab" id="fin-tab-writeoffs" data-finance-tab="writeoffs" role="tab" aria-selected="false" aria-controls="page-writeoffs" tabindex="-1">Списание</button>
+                        <button type="button" class="settings-tab" id="fin-tab-documents" data-finance-tab="documents" role="tab" aria-selected="false" aria-controls="page-documents" tabindex="-1">Документы</button>
+                        <button type="button" class="settings-tab" id="fin-tab-control" data-finance-tab="control" role="tab" aria-selected="false" aria-controls="page-control" tabindex="-1">Контроль</button>
                     </div>
                     <div class="panel-toolbar finance-toolbar active" data-panel="payments">
                         <div id="payments-month" class="month-filter" title="Фильтр по дате оплаты"></div>
                         <input type="text" id="payments-search" class="search-input" placeholder="Поиск..." aria-label="Поиск по оплатам">
-                        <button id="payments-export" class="btn-secondary btn-export">Экспорт CSV</button>
+                        <button type="button" id="payments-export" class="btn-secondary btn-export">Экспорт CSV</button>
                     </div>
                     <div class="panel-toolbar finance-toolbar" data-panel="writeoffs">
                         <div class="search-with-clear">
@@ -201,17 +201,17 @@
                     <div class="panel-toolbar finance-toolbar" data-panel="documents">
                         <div id="documents-month" class="month-filter" title="Фильтр по дате накладной"></div>
                         <input type="text" id="documents-search" class="search-input" placeholder="Поиск..." aria-label="Поиск по документам">
-                        <button id="documents-export" class="btn-secondary btn-export">Экспорт CSV</button>
+                        <button type="button" id="documents-export" class="btn-secondary btn-export">Экспорт CSV</button>
                     </div>
                     <div class="panel-toolbar finance-toolbar" data-panel="control">
-                        <button id="control-refresh" class="btn-secondary btn-export">Обновить</button>
+                        <button type="button" id="control-refresh" class="btn-secondary btn-export">Обновить</button>
                         <span id="control-updated" class="search-count"></span>
                     </div>
                 </header>
 
-                <div id="page-payments" class="finance-panel active" role="tabpanel">
+                <div id="page-payments" class="finance-panel active" role="tabpanel" aria-labelledby="fin-tab-payments" tabindex="0">
                 <div class="table-container">
-                    <table class="data-table" id="payments-table">
+                    <table class="data-table" id="payments-table"><caption class="sr-only">Реестр оплат</caption>
                         <thead>
                             <tr>
                                 <th class="sortable" data-sort="date">Дата</th>
@@ -224,7 +224,7 @@
                                 <th class="cb-col" title="Списание с магазина">Списание</th>
                                 <th title="Печать / доверенность">Печать</th>
                                 <th>Примечание</th>
-                                <th></th>
+                                <th><span class="sr-only">Отметки</span></th>
                             </tr>
                         </thead>
                         <tbody>
@@ -241,16 +241,16 @@
                 </div>
                 </div>
 
-                <div id="page-writeoffs" class="finance-panel" role="tabpanel">
+                <div id="page-writeoffs" class="finance-panel" role="tabpanel" aria-labelledby="fin-tab-writeoffs" tabindex="0">
                 <!-- тулбар (поиск) переехал в .finance-header сверху -->
                 <div class="writeoffs-container"></div>
             </div>
 
-                <div id="page-control" class="finance-panel" role="tabpanel">
+                <div id="page-control" class="finance-panel" role="tabpanel" aria-labelledby="fin-tab-control" tabindex="0">
                     <section class="control-section">
                         <h2 class="control-title">Дебиторка <span id="control-debt-summary" class="control-summary"></span></h2>
                         <div class="table-container">
-                            <table class="data-table" id="control-debt-table">
+                            <table class="data-table" id="control-debt-table"><caption class="sr-only">Дебиторка по сделкам</caption>
                                 <thead>
                                     <tr>
                                         <th>Сделка</th>
@@ -269,7 +269,7 @@
                     <section class="control-section">
                         <h2 class="control-title">Очередь на списание <span id="control-queue-summary" class="control-summary"></span></h2>
                         <div class="table-container">
-                            <table class="data-table" id="control-queue-table">
+                            <table class="data-table" id="control-queue-table"><caption class="sr-only">Очередь на списание</caption>
                                 <thead>
                                     <tr>
                                         <th>№ ТН</th>
@@ -286,9 +286,9 @@
                     </section>
                 </div>
 
-            <div id="page-documents" class="finance-panel" role="tabpanel">
+            <div id="page-documents" class="finance-panel" role="tabpanel" aria-labelledby="fin-tab-documents" tabindex="0">
                 <div class="table-container">
-                    <table class="data-table" id="documents-table">
+                    <table class="data-table" id="documents-table"><caption class="sr-only">Документы и накладные</caption>
                         <thead>
                             <tr>
                                 <th class="sortable" data-sort="date">Дата</th>
@@ -300,7 +300,7 @@
                                 <th class="cb-col" title="Счет на оплату">Счет</th>
                                 <th>Маркеры</th>
                                 <th>Примечание</th>
-                                <th></th>
+                                <th><span class="sr-only">Действия</span></th>
                             </tr>
                         </thead>
                         <tbody>
@@ -340,38 +340,38 @@
                             <button type="button" class="btn btn-sm view-toggle-btn active" data-view="board" title="Доска">Доска</button>
                             <button type="button" class="btn btn-sm view-toggle-btn" data-view="list" title="Список">Список</button>
                         </div>
-                        <button id="task-add-btn" class="btn-primary btn-sm">Добавить задачу</button>
+                        <button type="button" id="task-add-btn" class="btn-primary btn-sm">Добавить задачу</button>
                     </div>
                 </header>
 
                 <!-- Доска: три колонки с перетаскиванием -->
                 <div id="tasks-board" class="tasks-board">
                     <div class="kanban-column task-column" data-status="todo">
-                        <h3>К выполнению <span class="task-col-count" data-count="todo">0</span></h3>
+                        <h2>К выполнению <span class="task-col-count" data-count="todo">0</span></h3>
                         <div class="task-cards" data-status="todo"></div>
                     </div>
                     <div class="kanban-column task-column" data-status="in_work">
-                        <h3>В работе <span class="task-col-count" data-count="in_work">0</span></h3>
+                        <h2>В работе <span class="task-col-count" data-count="in_work">0</span></h3>
                         <div class="task-cards" data-status="in_work"></div>
                     </div>
                     <div class="kanban-column task-column" data-status="done">
-                        <h3>Выполненные <span class="task-col-count" data-count="done">0</span></h3>
+                        <h2>Выполненные <span class="task-col-count" data-count="done">0</span></h3>
                         <div class="task-cards" data-status="done"></div>
                     </div>
                 </div>
 
                 <!-- Список-чеклист -->
                 <div id="tasks-list-view" class="table-container hidden">
-                    <table class="data-table" id="tasks-table">
+                    <table class="data-table" id="tasks-table"><caption class="sr-only">Задачи</caption>
                         <thead>
                             <tr>
-                                <th class="col-cb"></th>
+                                <th class="col-cb"><span class="sr-only">Выполнено</span></th>
                                 <th>Задача</th>
                                 <th class="col-owner">Ответственный</th>
                                 <th class="col-due">Срок</th>
                                 <th class="col-sub">Подзадачи</th>
                                 <th class="col-link">Связь</th>
-                                <th class="col-actions"></th>
+                                <th class="col-actions"><span class="sr-only">Действия</span></th>
                             </tr>
                         </thead>
                         <tbody></tbody>
@@ -393,12 +393,12 @@
                             <input type="text" id="clients-search" class="search-input search-input--wide" placeholder="Поиск по имени, УНП, телефону…" title="Поиск по имени, УНП, телефону или email" aria-label="Поиск по клиентам">
                             <span class="search-count" id="clients-search-count"></span>
                         </div>
-                        <button id="btn-create-client" class="btn-primary"><svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg> Новый клиент</button>
+                        <button type="button" id="btn-create-client" class="btn-primary"><svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg> Новый клиент</button>
                     </div>
                 </header>
                 <div class="table-container">
                     <div id="clients-pagination-top" class="pagination-bar pagination-bar-top"></div>
-                    <table class="data-table" id="clients-table">
+                    <table class="data-table" id="clients-table"><caption class="sr-only">Клиенты</caption>
                         <thead>
                             <tr>
                                 <th class="sortable" data-sort="name">Название</th>
@@ -406,7 +406,7 @@
                                 <th>Контактное лицо</th>
                                 <th>Адрес</th>
                                 <th>Примечание</th>
-                                <th></th>
+                                <th><span class="sr-only">Действия</span></th>
                             </tr>
                         </thead>
                         <tbody>
@@ -424,12 +424,12 @@
                             <input type="text" id="suppliers-search" class="search-input search-input--wide" placeholder="Поиск по названию, УНП, телефону…" title="Поиск по названию, УНП, телефону или email" aria-label="Поиск по поставщикам">
                             <span class="search-count" id="suppliers-search-count"></span>
                         </div>
-                        <button id="btn-create-supplier" class="btn-primary"><svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg> Новый поставщик</button>
+                        <button type="button" id="btn-create-supplier" class="btn-primary"><svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg> Новый поставщик</button>
                     </div>
                 </header>
                 <div class="table-container">
                     <div id="suppliers-pagination-top" class="pagination-bar pagination-bar-top"></div>
-                    <table class="data-table" id="suppliers-table">
+                    <table class="data-table" id="suppliers-table"><caption class="sr-only">Поставщики</caption>
                         <thead>
                             <tr>
                                 <th class="sortable" data-sort="name">Название</th>
@@ -437,7 +437,7 @@
                                 <th>Контактное лицо</th>
                                 <th>Адрес</th>
                                 <th>Примечание</th>
-                                <th></th>
+                                <th><span class="sr-only">Действия</span></th>
                             </tr>
                         </thead>
                         <tbody>
@@ -472,11 +472,11 @@
                 </header>
 
                 <div class="settings-tabs" id="settings-tabs">
-                    <button class="settings-tab active" data-admin-only data-tab="objects">Кастомные объекты</button>
-                    <button class="settings-tab" data-admin-only data-tab="workflows">Воркфлоу</button>
-                    <button class="settings-tab" data-tab="email">Почта</button>
-                    <button class="settings-tab" data-admin-only data-tab="webhooks">Webhooks</button>
-                    <button class="settings-tab" data-tab="profile">Профиль</button>
+                    <button type="button" class="settings-tab active" data-admin-only data-tab="objects">Кастомные объекты</button>
+                    <button type="button" class="settings-tab" data-admin-only data-tab="workflows">Воркфлоу</button>
+                    <button type="button" class="settings-tab" data-tab="email">Почта</button>
+                    <button type="button" class="settings-tab" data-admin-only data-tab="webhooks">Webhooks</button>
+                    <button type="button" class="settings-tab" data-tab="profile">Профиль</button>
                 </div>
 
                 <!-- ПРОФИЛЬ: смена собственного пароля -->
@@ -504,7 +504,7 @@
                             <label for="profile-new-password2">Новый пароль ещё раз</label>
                             <input type="password" id="profile-new-password2" autocomplete="new-password" placeholder="••••••••">
                         </div>
-                        <button class="btn btn-primary" data-handler="SettingsUI.changePassword">
+                        <button type="button" class="btn btn-primary" data-handler="SettingsUI.changePassword">
                             <svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
                             Сменить пароль
                         </button>
@@ -515,17 +515,17 @@
                 <div id="stab-objects" class="settings-pane active">
                     <div id="sobj-list">
                         <div class="settings-card">
-                            <h3>Создать объект</h3>
+                            <h2>Создать объект</h2>
                             <div class="settings-row">
                                 <input type="text" id="sobj-label" aria-label="Название объекта" placeholder="Название (Товар)" class="input-settings">
                                 <input type="text" id="sobj-name" aria-label="Системное имя объекта латиницей" placeholder="Имя (product)" class="input-settings">
-                                <button class="btn btn-primary" data-handler="SettingsUI.createObj">Создать</button>
+                                <button type="button" class="btn btn-primary" data-handler="SettingsUI.createObj">Создать</button>
                             </div>
                         </div>
                         <div id="sobj-container"></div>
                     </div>
                     <div id="sobj-detail" class="hidden">
-                        <button class="btn btn-secondary" data-handler="SettingsUI.backObj" style="margin-bottom:16px;"><svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg> Назад</button>
+                        <button type="button" class="btn btn-secondary" data-handler="SettingsUI.backObj" style="margin-bottom:16px;"><svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg> Назад</button>
                         <h2 id="sobj-detail-title" style="margin-bottom:16px;"></h2>
                         <div class="settings-card">
                             <h3>Поля</h3>
@@ -536,14 +536,14 @@
                                     <option value="text">Текст</option><option value="number">Число</option><option value="select">Выбор</option>
                                     <option value="date">Дата</option><option value="currency">Валюта</option><option value="boolean">Да/Нет</option>
                                 </select>
-                                <button class="btn btn-primary" data-handler="SettingsUI.addField">Добавить</button>
+                                <button type="button" class="btn btn-primary" data-handler="SettingsUI.addField">Добавить</button>
                             </div>
                             <div id="sfields-container"></div>
                         </div>
                         <div class="settings-card">
                             <div class="settings-card-header">
                                 <h3>Записи</h3>
-                                <button class="btn btn-primary btn-sm" data-handler="SettingsUI.showNewRec"><svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg> Новая</button>
+                                <button type="button" class="btn btn-primary btn-sm" data-handler="SettingsUI.showNewRec"><svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg> Новая</button>
                             </div>
                             <div id="snew-rec-form" class="hidden settings-new-form"></div>
                             <div id="srecords-container"></div>
@@ -558,21 +558,21 @@
                             <h3>Создать воркфлоу</h3>
                             <div class="settings-row">
                                 <input type="text" id="swf-name" aria-label="Название воркфлоу" placeholder="Название (Уведомление о заказе)" class="input-settings input-settings--wide">
-                                <button class="btn btn-primary" data-handler="SettingsUI.createWf">Создать</button>
+                                <button type="button" class="btn btn-primary" data-handler="SettingsUI.createWf">Создать</button>
                             </div>
                         </div>
                         <div id="swf-container"></div>
                     </div>
                     <div id="swf-detail" class="hidden panel-enter">
-                        <button class="btn btn-secondary" data-handler="SettingsUI.backWf" style="margin-bottom:16px;">
+                        <button type="button" class="btn btn-secondary" data-handler="SettingsUI.backWf" style="margin-bottom:16px;">
                             <svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
                             Назад
                         </button>
                         <div class="settings-card-header" style="margin-bottom:16px;">
                             <h2 id="swf-detail-title"></h2>
                             <div class="settings-card-header-actions">
-                                <button id="swf-toggle-btn" class="btn btn-success btn-sm" data-handler="SettingsUI.toggleWf">Включить</button>
-                                <button class="btn btn-danger btn-sm" data-handler="SettingsUI.delWf">Удалить</button>
+                                <button type="button" id="swf-toggle-btn" class="btn btn-success btn-sm" data-handler="SettingsUI.toggleWf">Включить</button>
+                                <button type="button" class="btn btn-danger btn-sm" data-handler="SettingsUI.delWf">Удалить</button>
                             </div>
                         </div>
                         <div class="settings-card">
@@ -594,7 +594,7 @@
                                     <option value="updated">Обновлена</option>
                                     <option value="deleted">Удалена</option>
                                 </select>
-                                <button class="btn btn-primary btn-sm" data-handler="SettingsUI.addTrigger">Добавить</button>
+                                <button type="button" class="btn btn-primary btn-sm" data-handler="SettingsUI.addTrigger">Добавить</button>
                             </div>
                             <div id="str-container"></div>
                         </div>
@@ -613,7 +613,7 @@
                                     <option value="http_request">HTTP-запрос</option>
                                 </select>
                                 <input type="text" id="sst-config" placeholder="Параметры (JSON)" aria-label="Параметры шага (JSON)" class="input-settings">
-                                <button class="btn btn-primary btn-sm" data-handler="SettingsUI.addStep">Добавить</button>
+                                <button type="button" class="btn btn-primary btn-sm" data-handler="SettingsUI.addStep">Добавить</button>
                             </div>
                             <div id="sst-container"></div>
                         </div>
@@ -651,7 +651,7 @@
                                     <option value="Сборка">Сборка</option>
                                 </select>
                             </div>
-                            <button class="btn btn-primary" data-handler="SettingsUI.saveEmail">Сохранить настройки</button>
+                            <button type="button" class="btn btn-primary" data-handler="SettingsUI.saveEmail">Сохранить настройки</button>
                         </div>
                         <div class="settings-card email-sync-card">
                             <div class="email-sync-header">
@@ -673,7 +673,7 @@
                                     <span id="email-prev-sync" class="email-sync-date__value">—</span>
                                 </div>
                             </div>
-                            <button class="btn btn-primary" data-handler="SettingsUI.syncEmail">
+                            <button type="button" class="btn btn-primary" data-handler="SettingsUI.syncEmail">
                                 <svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.5 2v6h-6M2.5 22v-6h6M2 11.5a10 10 0 0 1 18.8-4.3M22 12.5a10 10 0 0 1-18.8 4.3"/></svg>
                                 Проверить почту и импортировать
                             </button>
@@ -703,7 +703,7 @@
                                 <label class="toggle-chip"><input type="checkbox" value="supplier.updated"> Поставщик обновлён</label>
                             </div>
                         </div>
-                        <button class="btn btn-primary" data-handler="SettingsUI.createWebhook">Создать</button>
+                        <button type="button" class="btn btn-primary" data-handler="SettingsUI.createWebhook">Создать</button>
                     </div>
                     <div id="webhooks-container"></div>
                 </div>
@@ -719,7 +719,7 @@
                 <h2 id="modal-title">Детали карточки</h2>
                 <div id="modal-payment-header" class="modal-payment-header"></div>
                 <div id="card-save-indicator" class="card-save-indicator" hidden aria-live="polite"></div>
-                <button class="close-btn" aria-label="Закрыть"><svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+                <button type="button" class="close-btn" aria-label="Закрыть"><svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
             </div>
             <div class="modal-split-left" id="modal-body-left"></div>
             <div class="modal-split-right" id="modal-body-right"></div>
@@ -730,7 +730,7 @@
         <div class="modal-content create-modal-content">
             <div class="create-modal-header">
                 <h2 id="create-modal-title">Новая сделка</h2>
-                <button class="close-btn" aria-label="Закрыть"><svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+                <button type="button" class="close-btn" aria-label="Закрыть"><svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
             </div>
             <div class="create-modal-body">
                 <div class="modal-section">
@@ -763,15 +763,15 @@
                 </div>
             </div>
             <div class="create-modal-footer create-modal-actions">
-                <button id="cancel-create" class="btn-secondary">Отменить</button>
-                <button id="confirm-create" class="btn-primary">Создать</button>
+                <button type="button" id="cancel-create" class="btn-secondary">Отменить</button>
+                <button type="button" id="confirm-create" class="btn-primary">Создать</button>
             </div>
         </div>
     </div>
 
     <div id="trash-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="trash-modal-title">
         <div class="modal-content modal-trash">
-            <button class="close-btn" aria-label="Закрыть"><svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+            <button type="button" class="close-btn" aria-label="Закрыть"><svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
             <h2 id="trash-modal-title">Архив удалённых сделок</h2>
             <input type="text" id="trash-search" class="search-input trash-search" placeholder="Поиск по архиву..." aria-label="Поиск по архиву">
             <div id="trash-list" class="trash-list"></div>
@@ -780,7 +780,7 @@
 
     <div id="client-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="client-modal-title">
         <div class="modal-content">
-            <button class="close-btn" aria-label="Закрыть"><svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+            <button type="button" class="close-btn" aria-label="Закрыть"><svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
             <h2 id="client-modal-title">Новый клиент</h2>
             <div class="modal-section">
                 <label class="modal-label" for="client-name"><b>Название компании *</b></label>
@@ -806,15 +806,15 @@
                 <input type="text" id="client-note" placeholder="Заметка...">
             </div>
             <div class="modal-actions">
-                <button id="client-cancel" class="btn-secondary">Отмена</button>
-                <button id="client-save" class="btn-primary">Сохранить</button>
+                <button type="button" id="client-cancel" class="btn-secondary">Отмена</button>
+                <button type="button" id="client-save" class="btn-primary">Сохранить</button>
             </div>
         </div>
     </div>
 
     <div id="supplier-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="supplier-modal-title">
         <div class="modal-content">
-            <button class="close-btn" aria-label="Закрыть"><svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+            <button type="button" class="close-btn" aria-label="Закрыть"><svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
             <h2 id="supplier-modal-title">Новый поставщик</h2>
             <div class="modal-section">
                 <label class="modal-label" for="supplier-name"><b>Название компании *</b></label>
@@ -840,8 +840,8 @@
                 <input type="text" id="supplier-note" placeholder="Заметка...">
             </div>
             <div class="modal-actions">
-                <button id="supplier-cancel" class="btn-secondary">Отмена</button>
-                <button id="supplier-save" class="btn-primary">Сохранить</button>
+                <button type="button" id="supplier-cancel" class="btn-secondary">Отмена</button>
+                <button type="button" id="supplier-save" class="btn-primary">Сохранить</button>
             </div>
         </div>
     </div>
@@ -896,28 +896,28 @@
     <script defer src="js/constants.js?v=7787449fb0"></script>
     <script defer src="js/crm_store.js?v=dd6baeb897"></script>
     <script defer src="js/api.js?v=0eea5fdde0"></script>
-    <script defer src="js/features.js?v=ebf6d18d4e"></script>
+    <script defer src="js/features.js?v=360e73e6f4"></script>
     <script defer src="js/auth.js?v=1aa65655b7"></script>
-    <script defer src="js/kanban.js?v=2510559ad3"></script>
-    <script defer src="js/tasks.js?v=8001922fdf"></script>
+    <script defer src="js/kanban.js?v=ffcd85f291"></script>
+    <script defer src="js/tasks.js?v=5de0df6240"></script>
     <script defer src="js/notifications.js?v=8494223614"></script>
-    <script defer src="js/card_modal.js?v=5323b37242"></script>
-    <script defer src="js/payments.js?v=9deb99f15d"></script>
-    <script defer src="js/writeoffs.js?v=41f3d70124"></script>
+    <script defer src="js/card_modal.js?v=d2da879c63"></script>
+    <script defer src="js/payments.js?v=0c02ac8922"></script>
+    <script defer src="js/writeoffs.js?v=484cb4d11a"></script>
     <script defer src="js/control.js?v=6e8c6fc91a"></script>
-    <script defer src="js/documents.js?v=4f9d889b88"></script>
+    <script defer src="js/documents.js?v=bd83803977"></script>
     <script defer src="js/contacts.js?v=f3ff5b3c89"></script>
-    <script defer src="js/clients.js?v=36fec8c5ad"></script>
-    <script defer src="js/suppliers.js?v=530b2be5cf"></script>
+    <script defer src="js/clients.js?v=0dd6f09b09"></script>
+    <script defer src="js/suppliers.js?v=28531058ee"></script>
     <script defer src="js/dashboard.js?v=b0a7d5fbb2"></script>
-    <script defer src="js/email_parser.js?v=77dc60c7d5"></script>
+    <script defer src="js/email_parser.js?v=5206b6e2a3"></script>
     <script defer src="js/page-freshness.js?v=b4408b42ee"></script>
     <script defer src="js/realtime.js?v=e073f8333d"></script>
-    <script defer src="js/settings.js?v=88125a53c4"></script>
-    <script defer src="js/calendar.js?v=02b21a6fef"></script>
-    <script defer src="js/ui-polish.js?v=7b803c455b"></script>
+    <script defer src="js/settings.js?v=8d1bfd6b68"></script>
+    <script defer src="js/calendar.js?v=a7203743e3"></script>
+    <script defer src="js/ui-polish.js?v=14d19cb5d1"></script>
     <script defer src="js/reveal.js?v=559fd1b3f1"></script>
-    <script defer src="js/handlers.js?v=bb4f76474f"></script>
+    <script defer src="js/handlers.js?v=6d2f186a78"></script>
     <!-- Chart.js (вендор) НЕ грузится здесь: dashboard.js подключает его
          лениво при первом открытии Дашборда (Ф9, аудиторская оценка 06.09).
          Файл локальный: внешний CDN был единой точкой отказа для дашборда
@@ -925,7 +925,7 @@
 
     <div id="client-cards-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="client-cards-title">
         <div class="modal-content">
-            <button class="close-btn" aria-label="Закрыть"><svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+            <button type="button" class="close-btn" aria-label="Закрыть"><svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
             <h2 id="client-cards-title">Карточки клиента</h2>
             <div id="client-cards-body"></div>
         </div>

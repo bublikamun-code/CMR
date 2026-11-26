@@ -182,20 +182,30 @@ function doCloseCardModal() {
  * Трёхвариантный диалог вместо confirm(): «Сохранить» повторяет
  * отправку и закрывает только при успехе, «Не сохранять» отбрасывает,
  * «Отмена» остаётся в карточке. Разрешение: 'save' | 'discard' | 'cancel'.
+ *
+ * Доступность (аудит 26.11, C6/I4): Enter НЕ перехватывается — он
+ * активирует кнопку в фокусе; по умолчанию фокус на безопасной кнопке
+ * «Отмена». Ловушка фокуса и возврат фокуса — в ui-polish.js.
  */
 function unsavedChangesDialog() {
     return new Promise(resolve => {
         const overlay = document.createElement('div');
         overlay.className = 'confirm-overlay';
+        overlay.setAttribute('role', 'dialog');
+        overlay.setAttribute('aria-modal', 'true');
+        const msgId = 'confirm-message-unsaved';
         overlay.innerHTML = `
             <div class="confirm-box">
-                <p class="confirm-message">Есть несохранённые изменения</p>
+                <p class="confirm-message" id="${msgId}">Есть несохранённые изменения</p>
                 <div class="confirm-actions confirm-actions-3">
                     <button type="button" class="confirm-cancel">Не сохранять</button>
                     <button type="button" class="confirm-neutral">Отмена</button>
                     <button type="button" class="confirm-ok">Сохранить</button>
                 </div>
             </div>`;
+        overlay.setAttribute('aria-labelledby', msgId);
+        const prev = document.activeElement;
+        overlay._focusInitiator = (prev && prev !== document.body) ? prev : null;
         document.body.appendChild(overlay);
         requestAnimationFrame(() => overlay.classList.add('show'));
 
@@ -206,15 +216,16 @@ function unsavedChangesDialog() {
             resolve(val);
         };
         function onKey(e) {
+            // Enter намеренно не перехватываем — он активирует кнопку в фокусе.
             if (e.key === 'Escape') close('cancel');
-            if (e.key === 'Enter') close('save');
         }
         overlay.querySelector('.confirm-cancel').onclick = () => close('discard');
         overlay.querySelector('.confirm-neutral').onclick = () => close('cancel');
         overlay.querySelector('.confirm-ok').onclick = () => close('save');
         overlay.addEventListener('click', (e) => { if (e.target === overlay) close('cancel'); });
         document.addEventListener('keydown', onKey);
-        overlay.querySelector('.confirm-ok').focus();
+        // Фокус на безопасной кнопке «Отмена» — Enter не должен сохранять.
+        overlay.querySelector('.confirm-neutral').focus();
     });
 }
 
@@ -437,7 +448,7 @@ async function renderModalContent(card, leftContainer, rightContainer) {
             <div class="modal-input-row checklist-add-row checklist-add-align">
                 <div id="new-supplier-mount" class="input-company"></div>
                 <input type="number" id="new-amount" placeholder="Сумма к оплате" class="input-amount">
-                <button id="btn-add-checklist" class="btn-primary btn-sm">Добавить</button>
+                <button type="button" id="btn-add-checklist" class="btn-primary btn-sm">Добавить</button>
             </div>
         </div>
         <div class="modal-section">
@@ -460,8 +471,8 @@ async function renderModalContent(card, leftContainer, rightContainer) {
         </div>
         </div>
         <div class="modal-actions modal-actions-stacked">
-            <button id="btn-to-assembly" class="btn-action btn-assembly" title="Сделка попадёт в реестр оплат">${ICON_BOX} Передать в сборку</button>
-            <button id="btn-trigger-payment" class="btn-action btn-writeoff-action">${ICON_TRUCK} В списание</button>
+            <button type="button" id="btn-to-assembly" class="btn-action btn-assembly" title="Сделка попадёт в реестр оплат">${ICON_BOX} Передать в сборку</button>
+            <button type="button" id="btn-trigger-payment" class="btn-action btn-writeoff-action">${ICON_TRUCK} В списание</button>
         </div>
     `;
 
@@ -558,7 +569,7 @@ async function renderModalContent(card, leftContainer, rightContainer) {
                 ? `<div class="checklist-invoice has-file">
                        <a href="#" class="checklist-invoice-link" data-checklist-id="${item.id}" data-nice-name="${escapeHtml(item.invoice_file_name)}" title="${escapeHtml(item.invoice_file_name)}">${ICON_FILE} ${escapeHtml(item.invoice_file_name)}</a>
                        <a href="#" class="checklist-invoice-dl" data-checklist-id="${item.id}" data-nice-name="${escapeHtml(item.invoice_file_name)}" title="Скачать">${ICON_DOWNLOAD}</a>
-                       <button class="checklist-invoice-del" data-id="${item.id}" title="Открепить счёт">${ICON_TRASH}</button>
+                       <button type="button" class="checklist-invoice-del" data-id="${item.id}" title="Открепить счёт">${ICON_TRASH}</button>
                    </div>`
                 : `<button type="button" class="checklist-invoice-add" data-id="${item.id}">${ICON_CLIP} Прикрепить счёт</button>`;
 
@@ -580,7 +591,7 @@ async function renderModalContent(card, leftContainer, rightContainer) {
                     ${!item.supplier_id
                         ? `<button type="button" class="checklist-link-supplier" data-id="${item.id}" title="Записан текстом. Привязать к поставщику из справочника">не привязан</button>`
                         : ''}
-                    <button class="delete-checklist" data-id="${item.id}" title="Удалить">${ICON_TRASH}</button>
+                    <button type="button" class="delete-checklist" data-id="${item.id}" title="Удалить">${ICON_TRASH}</button>
                 </div>
                 <div class="checklist-supplier-picker" data-id="${item.id}" hidden></div>
                 <input type="text" class="checklist-note" data-id="${item.id}" value="${escapeHtml(item.note)}" placeholder="Примечание...">
@@ -624,7 +635,7 @@ async function renderModalContent(card, leftContainer, rightContainer) {
                 <span class="file-chip__icon">${ICON_FILE}</span>
                 <span class="file-chip__name" title="${escapeHtml(file.file_name)}">${escapeHtml(file.file_name)}</span>
                 <a href="#" class="file-chip__action file-chip__download" data-attachment-id="${file.id}" data-nice-name="${escapeHtml(file.file_name)}" title="Скачать">${ICON_DOWNLOAD}</a>
-                <button class="file-chip__action file-chip__delete" data-file-id="${file.id}" data-card-id="${card.id}" title="Удалить вложение">${ICON_TRASH}</button>
+                <button type="button" class="file-chip__action file-chip__delete" data-file-id="${file.id}" data-card-id="${card.id}" title="Удалить вложение">${ICON_TRASH}</button>
             `;
             attachmentsContainer.appendChild(fileDiv);
         });
@@ -1068,7 +1079,7 @@ async function loadCardTags(card) {
                     : `rgb(${Math.round(r+(255-r)*blend)},${Math.round(g+(255-g)*blend)},${Math.round(b+(255-b)*blend)})`;
                 pill.style.color = c;
                 pill.style.background = bg;
-                pill.innerHTML = `${escapeHtml(tag.name)} <button class="tag-remove" data-id="${tag.id}" title="Удалить тег">${ICON_TRASH}</button>`;
+                pill.innerHTML = `${escapeHtml(tag.name)} <button type="button" class="tag-remove" data-id="${tag.id}" title="Удалить тег">${ICON_TRASH}</button>`;
                 pill.querySelector('.tag-remove').onclick = async (e) => {
                     e.stopPropagation();
                     try {
@@ -1084,6 +1095,7 @@ async function loadCardTags(card) {
             });
 
             const addBtn = document.createElement('button');
+            addBtn.type = 'button';
             addBtn.className = 'tag-add-btn';
             addBtn.textContent = '+';
             addBtn.title = 'Добавить тег';
@@ -1097,6 +1109,7 @@ async function loadCardTags(card) {
                 allTags.forEach(tag => {
                     if (cardTagIds.has(tag.id)) return;
                     const item = document.createElement('button');
+                    item.type = 'button';
                     item.className = 'tag-dropdown-item';
                     item.innerHTML = `<span class="tag-dot" style="background:${sanitizeColor(tag.color)}"></span>${escapeHtml(tag.name)}`;
                     item.onclick = async (ev) => {
@@ -1122,6 +1135,7 @@ async function loadCardTags(card) {
                 }
 
                 const createItem = document.createElement('button');
+                createItem.type = 'button';
                 createItem.className = 'tag-dropdown-item tag-dropdown-create';
                 createItem.textContent = '+ Создать новый тег';
                 createItem.onclick = async (ev) => {
@@ -1377,25 +1391,39 @@ const TAG_COLORS = [
     '#e11d48', '#84cc16', '#0ea5e9', '#a855f7', '#64748b'
 ];
 
+// Названия цветов для доступного имени кнопки выбора цвета (аудит 26.11, N4).
+const TAG_COLOR_NAMES = [
+    'индиго', 'красный', 'жёлтый', 'зелёный', 'фиолетовый',
+    'розовый', 'голубой', 'оранжевый', 'синий', 'бирюзовый',
+    'малиновый', 'лаймовый', 'небесный', 'сиреневый', 'серый'
+];
+
 function showTagCreateDialog(card, allTags, cardTagIds, tagsMount, renderTagPills) {
     const overlay = document.createElement('div');
     overlay.className = 'confirm-overlay';
     let selectedColor = TAG_COLORS[0];
 
+    // Доступное имя у квадратов цвета (аудит 26.11, N4): кнопка без текста
+    // и без aria-label была безымянной для скринридера.
     const colorSquares = TAG_COLORS.map((c, i) =>
-        `<button type="button" class="tag-color-sq ${i === 0 ? 'selected' : ''}" data-color="${c}" style="background:${c}"></button>`
+        `<button type="button" class="tag-color-sq ${i === 0 ? 'selected' : ''}" data-color="${c}" style="background:${c}" aria-label="Цвет: ${TAG_COLOR_NAMES[i] || i + 1}"></button>`
     ).join('');
 
+    overlay.setAttribute('role', 'dialog');
+    overlay.setAttribute('aria-modal', 'true');
+    overlay.setAttribute('aria-labelledby', 'tag-create-title');
     overlay.innerHTML = `
         <div class="confirm-box tag-create-box">
-            <p class="confirm-message">Новый тег</p>
-            <input type="text" id="tag-create-name" class="tag-create-input" placeholder="Название тега..." maxlength="30">
-            <div class="tag-color-palette">${colorSquares}</div>
+            <p class="confirm-message" id="tag-create-title">Новый тег</p>
+            <input type="text" id="tag-create-name" class="tag-create-input" placeholder="Название тега..." maxlength="30" aria-label="Название тега">
+            <div class="tag-color-palette" role="group" aria-label="Цвет тега">${colorSquares}</div>
             <div class="confirm-actions">
                 <button type="button" class="confirm-cancel">Отмена</button>
                 <button type="button" class="confirm-ok">Создать</button>
             </div>
         </div>`;
+    const prev = document.activeElement;
+    overlay._focusInitiator = (prev && prev !== document.body) ? prev : null;
     document.body.appendChild(overlay);
     requestAnimationFrame(() => overlay.classList.add('show'));
 
@@ -1434,6 +1462,13 @@ function showTagCreateDialog(card, allTags, cardTagIds, tagsMount, renderTagPill
     overlay.querySelector('.confirm-cancel').onclick = () => close(false);
     overlay.querySelector('.confirm-ok').onclick = () => close(true);
     overlay.addEventListener('click', (e) => { if (e.target === overlay) close(false); });
+    // Esc отменяет создание тега (у .confirm-overlay свой Esc — общий
+    // обработчик ui-polish.js их не трогает).
+    overlay.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') { e.stopPropagation(); close(false); }
+    });
+    // Enter в поле названия — как «Создать» (поле не в форме, нативной
+    // отправки нет). На кнопках Enter работает нативно.
     nameInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') close(true); });
 }
 
@@ -1680,8 +1715,8 @@ function renderModalPaymentHeader(card) {
                 <div class="payment-form-inline">
                     <!-- Фикс аудита 10.09: text+inputmode вместо number — запятая в вводе больше не теряет значение -->
                     <input type="text" inputmode="decimal" id="modal-pay-amount" max="${total}" value="${paid > 0 && paid < total ? paid.toFixed(2) : ''}" placeholder="0,00">
-                    <button id="modal-pay-confirm" class="btn-primary btn-sm">OK</button>
-                    <button id="modal-pay-cancel" class="btn-secondary btn-sm">Отмена</button>
+                    <button type="button" id="modal-pay-confirm" class="btn-primary btn-sm">OK</button>
+                    <button type="button" id="modal-pay-cancel" class="btn-secondary btn-sm">Отмена</button>
                 </div>
             `;
             const amountInput = actions.querySelector('#modal-pay-amount');
@@ -1700,8 +1735,8 @@ function renderModalPaymentHeader(card) {
                 <div class="payment-form-inline">
                     <input type="text" inputmode="decimal" id="modal-pay-amount" max="${total}" value="${paid > 0 ? paid.toFixed(2) : ''}" placeholder="0,00">
                     ${dateInputHTML({ id: 'modal-pay-due', value: due })}
-                    <button id="modal-pay-confirm" class="btn-primary btn-sm">OK</button>
-                    <button id="modal-pay-cancel" class="btn-secondary btn-sm">Отмена</button>
+                    <button type="button" id="modal-pay-confirm" class="btn-primary btn-sm">OK</button>
+                    <button type="button" id="modal-pay-cancel" class="btn-secondary btn-sm">Отмена</button>
                 </div>
             `;
             const amountInput = actions.querySelector('#modal-pay-amount');
@@ -1793,7 +1828,7 @@ async function renderCardInvoices(card) {
                 </label>
                 <span class="inv-right">
                     <span class="inv-amount-text tabular-nums">${formatMoneyBYN(inv.amount)}</span>
-                    <button class="delete-checklist inv-del" data-id="${inv.id}" title="Удалить накладную">${ICON_TRASH}</button>
+                    <button type="button" class="delete-checklist inv-del" data-id="${inv.id}" title="Удалить накладную">${ICON_TRASH}</button>
                 </span>
             </div>
             <div class="inv-sub">
@@ -1824,8 +1859,8 @@ async function renderCardInvoices(card) {
                 <input type="text" inputmode="decimal" id="new-inv-amount" class="inv-in inv-in-amount" value="${data.rest.toFixed(2)}" placeholder="0,00">
             </div>
             <div class="inv-draft-actions">
-                <button id="btn-cancel-invoice" class="btn-secondary btn-sm">Отменить</button>
-                <button id="btn-save-invoice" class="btn-primary btn-sm">Выписать</button>
+                <button type="button" id="btn-cancel-invoice" class="btn-secondary btn-sm">Отменить</button>
+                <button type="button" id="btn-save-invoice" class="btn-primary btn-sm">Выписать</button>
             </div>
         `;
         container.appendChild(draft);
@@ -2019,7 +2054,7 @@ async function renderCardGroupBlock(card) {
             </div>
             <div class="group-actions">
                 <input type="text" id="new-group-name" class="group-name-input" placeholder="Название группы (необязательно)">
-                <button id="btn-create-group" class="btn-primary btn-sm">Создать группу</button>
+                <button type="button" id="btn-create-group" class="btn-primary btn-sm">Создать группу</button>
             </div>
         `;
 
@@ -2053,7 +2088,7 @@ function renderExistingGroup(card, group, container) {
         <div class="group-member">
             <span class="gm-title">${escapeHtml(c.title)}</span>
             <span class="gm-amount tabular-nums">${formatMoneyBYN(parseFloat(c.total_amount) || 0)}</span>
-            ${!group.written_off && c.id === card.id ? `<button class="btn-link btn-sm btn-leave-group" data-id="${c.id}">выйти</button>` : ''}
+            ${!group.written_off && c.id === card.id ? `<button type="button" class="btn-link btn-sm btn-leave-group" data-id="${c.id}">выйти</button>` : ''}
         </div>
     `).join('');
 
@@ -2081,8 +2116,8 @@ function renderExistingGroup(card, group, container) {
                     <input type="text" inputmode="decimal" id="group-inv-amount" class="inv-in inv-in-amount" value="${total.toFixed(2)}" readonly title="Сумма группы" placeholder="0,00">
                 </div>
                 <div class="group-actions">
-                    <button id="btn-issue-group-invoice" class="btn-primary btn-sm">Выписать общую накладную</button>
-                    <button id="btn-disband-group" class="btn-secondary btn-sm btn-danger">Распустить группу</button>
+                    <button type="button" id="btn-issue-group-invoice" class="btn-primary btn-sm">Выписать общую накладную</button>
+                    <button type="button" id="btn-disband-group" class="btn-secondary btn-sm btn-danger">Распустить группу</button>
                 </div>
             ` : ''}
         </div>
@@ -2188,7 +2223,7 @@ async function renderRelatedCards(card) {
                     <div class="related-item">
                         <a href="#" class="related-open" data-id="${r.id}">#${r.id} ${escapeHtml((r.title || '').slice(0, 46))}</a>
                         <span class="related-status">${escapeHtml(r.status || '')}</span>
-                        <button class="btn-link-card" data-id="${r.id}">Присоединить</button>
+                        <button type="button" class="btn-link-card" data-id="${r.id}">Присоединить</button>
                     </div>
                 `).join('')}
             </div>

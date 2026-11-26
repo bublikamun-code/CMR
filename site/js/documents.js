@@ -175,7 +175,9 @@ function renderDocuments() {
             const invoiceDateStr = tr.invoice_date ? (() => { const d = new Date(tr.invoice_date + 'T00:00:00'); return d.toLocaleDateString('ru-RU'); })() : '—';
             row.innerHTML = `
                 <td>${dateStr}</td>
-                <td class="clickable-company" data-card-id="${tr.card_id || ''}" title="${escapeHtml(tr.company_name)}">
+                <td class="clickable-company" data-card-id="${tr.card_id || ''}" title="${escapeHtml(tr.company_name)}"
+                    role="button" tabindex="0"
+                    aria-label="Открыть сделку: ${escapeHtml(tr.company_name || 'без названия')}">
                     ${escapeHtml(tr.company_name)}
                     ${grpTotal > 1 ? `<span class="doc-group" title="С этой сделки выписано ${grpTotal} накладных">${grpIdx}/${grpTotal}</span>` : ''}
                 </td>
@@ -190,7 +192,7 @@ function renderDocuments() {
                 </td>
                 <td><input type="text" class="input-note" data-id="${tr.id}" value="${escapeHtml(tr.note)}" placeholder="Заметка..."></td>
                 <td class="td-center">
-                    <button class="btn-delete-row" data-tx-id="${tr.id}" data-card-id="${tr.card_id || ''}" title="Удалить">
+                    <button type="button" class="btn-delete-row" data-tx-id="${tr.id}" data-card-id="${tr.card_id || ''}" title="Удалить накладную" aria-label="Удалить накладную — ${escapeHtml(tr.company_name || 'без названия')}">
                         <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="display: block; margin: auto;"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
                     </button>
                 </td>
@@ -217,6 +219,12 @@ function renderDocuments() {
             if (cardId) openCardModal(parseInt(cardId));
             else showToast('К этой записи не привязана карточка.', 'info');
         };
+        // Клавиатура (аудит доступности 26.11, C5): ячейка открывает сделку.
+        td.addEventListener('keydown', (e) => {
+            if (e.key !== 'Enter' && e.key !== ' ' && e.key !== 'Spacebar') return;
+            e.preventDefault();
+            td.click();
+        });
     });
 
     document.querySelectorAll('#documents-table .btn-delete-row').forEach(btn => {

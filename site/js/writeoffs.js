@@ -373,7 +373,7 @@ function renderWriteoffsBoard() {
             cardEl.innerHTML = `
                 <div class="card-header">
                     <strong class="card-title">${escapeHtml(card.title || repTx.company_name)}</strong>
-                    <button class="btn-delete-writeoff" data-tx-id="${repTx.id}" data-card-id="${card.id}" title="Убрать из списания" data-tooltip="Убрать из списания">${ICON_CROSS}</button>
+                    <button type="button" class="btn-delete-writeoff" data-tx-id="${repTx.id}" data-card-id="${card.id}" title="Убрать из списания" data-tooltip="Убрать из списания">${ICON_CROSS}</button>
                 </div>
                 ${amountRow}
                 ${dateLine}
