@@ -75,13 +75,17 @@ over SSH+rsync with `tools/deploy.sh` — this replaced the legacy FTP flow.
 ### Deploy frontend
 
 ```bash
-tools/deploy.sh front
+tools/deploy.sh v2
 ```
 
-Runs JS syntax check (`tools/check_js.sh`) and asset-version verification
-(`tools/stamp_assets.py --check`), then rsyncs `site/` to the server webroot.
-Excludes `*.db`, `uploads/`, `tenants/`, `.secret_key`, `.env` — server-side
-state is never overwritten. Static files need no restart.
+Rebuilds `server_snapshot/site-v2/` from `server_snapshot/tools/mockups/`
+(`python3 tools/build_site_v2.py` — the build also recalculates the v2 cache
+stamps), then rsyncs `site-v2/` to the server webroot. Excludes `*.db`,
+`uploads/`, `tenants/`, `.secret_key`, `.env` — server-side state is never
+overwritten. Static files need no restart.
+
+The legacy frontend was removed on 2026-11-26; there is no `deploy.sh front`
+action any more.
 
 ### Deploy backend
 
@@ -106,7 +110,7 @@ time and won't take effect otherwise. Checks error logs after restart.
 tools/deploy.sh status        # PM2 process list
 tools/deploy.sh restart       # Restart PM2 process only
 tools/deploy.sh logs 50       # Last 50 lines of error log
-tools/deploy.sh --dry-run front   # Preview without transferring
+tools/deploy.sh --dry-run v2      # Preview without transferring
 ```
 
 ### Environment variables

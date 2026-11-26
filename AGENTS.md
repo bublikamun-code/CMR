@@ -15,10 +15,13 @@ v2 (токены, движение) — в `server_snapshot/tools/mockups/README
 работ — `docs/audits/V2-FIX-PLAN-2026-09-19.md`. Проверка изменений —
 скриншотами в обеих темах на стенде с копией прод-БД + `tools/v2_error_census.py`.
 
-Legacy-фронт `site/` заморожен (маркер `site/ARCHIVED.md`, живёт на `/legacy`).
-Править его можно только по отдельной договорённости; его дизайн-система —
-`docs/design-system/SKILL.md` (роутер: tokens/themes/components/principles —
-описывают ТОЛЬКО legacy, на v2 не распространяются).
+Легаси-фронт (`site/`, раздавался с `/legacy`) **удалён 26.11.2026 по решению
+владельца**: каталога `site/`, симлинков `server_snapshot/{index.html,admin.html,
+css,js,manifest.json,static}` и маршрутов `/legacy`, `/legacy/admin`,
+`/manifest.json` в репозитории больше нет, отката на легаси не существует.
+Код легаси остаётся в истории git — тег `legacy-front-final` (на коммите
+`6026363`). Дизайн-система легаси (`docs/design-system/`) удалена вместе с ним:
+канон визуала v2 — `server_snapshot/tools/mockups/README.md`.
 
 ## Стек и устройство
 
@@ -26,25 +29,22 @@ Legacy-фронт `site/` заморожен (маркер `site/ARCHIVED.md`, �
   `server_snapshot/tools/build_site_v2.py` из мокапов в
   `server_snapshot/tools/mockups/` (прототип + модульные css/js); API-слой и
   загрузчик — отдельные файлы-шаблоны `server_snapshot/tools/v2-{api,boot}-template.js`,
-  сборщик кладёт их в `site-v2/js/v2/{api,boot}.js`. Раздаётся с `/v2`, `/` ведёт
-  в v2 (`CRM_FRONTEND` в коде, откат — `CRM_FRONTEND=legacy` в `.pm2.env` + рестарт).
-- Фронт legacy (заморожен): `site/` — SPA `index.html`, `admin.html`, монолит
-  `site/css/style.css` + слой `site/css/liquid-glass.css`.
+  сборщик кладёт их в `site-v2/js/v2/{api,boot}.js`. Раздаётся с `/v2`, `/` и
+  `/admin` ведут в v2 (302 на `/v2/`).
 - Бэк: FastAPI + SQLite — `server_snapshot/` (миграции `python3 migrate.py`,
   тесты `server_snapshot/tests/`, окружение `server_snapshot/.venv`).
 - Раздача: nginx отдаёт статику; API — PM2 (прод).
-- CSP (прод): у v2 строгий — `script-src 'self'; style-src 'self'` без
-  `unsafe-inline` (`server_snapshot/main.py:246-257`, константа `CSP_V2`),
-  `img-src` включает `blob:`. `unsafe-inline` остался только в `CSP_LEGACY`
-  для замороженного `site/` и для режима `CRM_FRONTEND=legacy`. Инлайн-атрибуты
-  событий (`onclick="..."`) и eval запрещены. `data-handler` — конвенция
-  legacy `site/`; в v2 его нет, там `addEventListener` и присваивание
+- CSP (прод): строгий — `script-src 'self'; style-src 'self'` без
+  `unsafe-inline` (`server_snapshot/main.py:304`, константа `CSP_V2`),
+  `img-src` включает `blob:`. `unsafe-inline` остался только в `CSP_API_DOCS`
+  для `/docs`, `/redoc`, `/openapi.json` — остальное приложение под `CSP_V2`.
+  Инлайн-атрибуты событий (`onclick="..."`) и eval запрещены. `data-handler` —
+  конвенция легаси, в v2 её нет: там `addEventListener` и присваивание
   `.onclick=` в JS-коде. В собранном `site-v2/index.html` инлайн-скриптов
   **ноль**: тема и `V2_ASSET_VER` вынесены сборщиком в
-  `tools/v2-head-template.js` → `js/v2/head.js`, так что ужесточать CSP
-  до отключения `unsafe-inline` в legacy не нужно — v2 к нему не привязан.
-  Единственный оставшийся инлайн-`<script>` в репозитории — в неиспользуемом
-  макете `tools/mockups/card-modal-d5-v1.html`, который не является входом
+  `tools/v2-head-template.js` → `js/v2/head.js`. Единственный оставшийся
+  инлайн-`<script>` в репозитории — в неиспользуемом макете
+  `tools/mockups/card-modal-d5-v1.html`, который не является входом
   сборки `build_site_v2.py`.
 
 ## Верификация
@@ -54,11 +54,9 @@ v2 (основной фронт):
   (`window.V2_ASSET_VER` и `?v=` у api.js/boot.js) считает сама сборка — sha1 по
   всем `js/**/*.js` + `css/*.css` результата (`build_site_v2.py:124-141`); гейта
   «свежесть site-v2 относительно mockups» нет, только пересборка и сравнение дерева.
-- Осторожно со штамповщиками: их два, и ни один не про site-v2.
-  `server_snapshot/tools/stamp_assets.py` проверяет `server_snapshot/index.html` +
-  `admin.html` против `server_snapshot/{css,js}` (`DEFAULT_ROOT = parent.parent`,
-  строка 37) — это копия legacy, которую FastAPI отдаёт с корня. Корневой
-  `tools/stamp_assets.py` — про `site/` (его вызывает `tools/deploy.sh:75`).
+- Штамповщиков статики в репозитории больше нет: легаси-штампы
+  (`server_snapshot/tools/stamp_assets.py`, корневой `tools/stamp_assets.py`)
+  удалены вместе с легаси-фронтом. Кэш-штампы v2 считает сама сборка.
 - Синтаксис: `node --check` на правленых файлах mockups (node в PATH, nvm v20).
 - Стенд на копии прод-БД (порт 8125, см. V2-FIX-PLAN): перепись
   `python3 tools/v2_error_census.py --base http://127.0.0.1:8125/v2/` —
@@ -95,18 +93,6 @@ v2 (основной фронт):
   Низкие проценты у `database.py` (39%) и части `db_utils.py` — это
   отключённая тенант-маршрутизация (см. ниже), а не непокрытый живой код.
 
-Legacy (по договорённости):
-- JS: `bash tools/check_js.sh` (после правок site/js). Покрывает только
-  `site/js/*.js` и использует JavaScriptCore из macOS — v2 им не проверяется.
-- Локальный гейт `scripts/check.sh` требует этот же JavaScriptCore. Путь к
-  нему переопределяется переменной `CRM_JSC` — в песочнице тестов гейта
-  (`server_snapshot/tests/test_check_script.py`) туда подставляется заглушка,
-  поэтому проверки гейта идут на любом раннере, а не только на macOS. Без
-  `CRM_JSC` поведение прежнее: гейт падает с тем же сообщением.
-- CSS: избыточные `!important` оценивает `tools/css_cascade.py report` —
-  самостоятельное снятие `!important` вне отдельной кампании не делать.
-- Кэш: после правки site/css|js — `python3 tools/stamp_assets.py` (корневой).
-
 ## Мёртвый код (не чинить молча)
 
 Тенант-маршрутизация отключена решением владельца (03.09 и 11.09,
@@ -127,7 +113,6 @@ Legacy (по договорённости):
 
 - `tools/deploy.sh v2` — пересборка site-v2 + rsync с --delete (основной путь).
 - `tools/deploy.sh back <file>...` — файл(ы) бэка + рестарт PM2.
-- `tools/deploy.sh front` — legacy `site/` (только для точечных правок замороженного).
 - `tools/deploy.sh status | logs` — диагностика.
 
 ## Оркестрация субагентов

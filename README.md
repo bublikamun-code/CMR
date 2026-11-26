@@ -21,16 +21,18 @@ docker compose up -d       # приложение на http://localhost
 
 | Путь | Что это | Кто использует |
 |------|---------|----------------|
-| `site/` | **Фронтенд — единственный источник истины** (html, css, js, статики) | `tools/deploy.sh front` → прод; `Dockerfile.frontend` |
-| `server_snapshot/` | **Бэкенд** (Python, routers, скрипты сервера). Фронт-файлов тут нет — не дублировать | `tools/deploy.sh back <file>` → прод; CI (тесты, Bandit); `Dockerfile.backend` |
-| `tools/` | Локальная разработка: `deploy.sh` (деплой на прод), `check_js.sh`, `stamp_assets.py` (версии `?v=`) | с рабочей машины |
+| `server_snapshot/tools/mockups/` | **Фронтенд — единственный источник истины** (прототип + модульные css/js v2) | сборщик `server_snapshot/tools/build_site_v2.py` → `site-v2/` |
+| `server_snapshot/site-v2/` | Собранный фронт v2 (генерируется, но отслеживается git) | `tools/deploy.sh v2` → прод; `Dockerfile.backend` |
+| `server_snapshot/` | **Бэкенд** (Python, routers, скрипты сервера) | `tools/deploy.sh back <file>` → прод; CI (тесты, Bandit); `Dockerfile.backend` |
+| `tools/` | Локальная разработка: `deploy.sh` (деплой на прод), инструменты аудита v2 (`v2_error_census.py`, `v2_functional_audit.py`) | с рабочей машины |
 | `scripts/` | Админ-утилиты: `generate_keys.sh`, `setup_ssl.sh`, `audit_idor.py` | вручную при настройке |
 | `docs/` | Вся документация, включая `STATUS.md` (фактическое состояние) и дневники сессий | люди |
 | `nginx/`, `Dockerfile.*`, `docker-compose*.yml` | Docker-окружение: CI собирает и сканирует образы; прод работает без Docker — PM2 + venv (см. `docs/deployment/DEPLOYMENT.md`) | CI, локальный запуск |
 | `server_snapshot/scripts/` | Серверные скрипты: `backup_crm.sh` (крон 03:00 → `~/backups`), `watchdog_crm.sh` (крон */5), `backup.sh` (перед деплоем → `~/data/crm_backups_predeploy`) | cron на сервере |
 
 Правила:
-- Правки фронтенда — только в `site/`, затем `tools/deploy.sh front` (штампы `?v=` обновятся сами).
+- Правки фронтенда — только в `server_snapshot/tools/mockups/`, затем
+  `cd server_snapshot && python3 tools/build_site_v2.py` и `tools/deploy.sh v2`.
 - Правки бэкенда — в `server_snapshot/`, затем `tools/deploy.sh back <файлы>` (синтаксис проверится, PM2 перезапустится).
 - Ничего не редактировать на сервере напрямую — изменения потеряются при следующем деплое.
 

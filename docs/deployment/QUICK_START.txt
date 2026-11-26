@@ -26,8 +26,8 @@
 ──────────────────────────────────────────────────────────────────────────────
 The live server (87.232.64.12, hoster.by) runs PM2, not Docker.
 
-1. Deploy frontend (CSS/JS/HTML — no restart needed)
-   $ tools/deploy.sh front
+1. Deploy frontend v2 (CSS/JS/HTML — no restart needed)
+   $ tools/deploy.sh v2
 
 2. Deploy backend files (restarts PM2 process 'crm')
    $ tools/deploy.sh back main.py routers/clients_router.py
@@ -36,7 +36,7 @@ The live server (87.232.64.12, hoster.by) runs PM2, not Docker.
    $ tools/deploy.sh status     # PM2 process list
    $ tools/deploy.sh restart    # Restart only
    $ tools/deploy.sh logs 50    # Last 50 error-log lines
-   $ tools/deploy.sh --dry-run front   # Preview
+   $ tools/deploy.sh --dry-run v2      # Preview
 
 See docs/deployment/DEPLOYMENT.md for full details on both paths.
 
@@ -85,7 +85,7 @@ python3 scripts/audit_idor.py
 bash scripts/generate_keys.sh
 
 # --- PM2 (production bare-metal) ---
-tools/deploy.sh front              # Deploy frontend
+tools/deploy.sh v2                 # Deploy frontend (v2)
 tools/deploy.sh back main.py       # Deploy backend + restart
 tools/deploy.sh status             # Check PM2
 tools/deploy.sh logs 50            # Error logs

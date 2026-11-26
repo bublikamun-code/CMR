@@ -1220,3 +1220,53 @@ health 200, бэкенд отдаёт новый card_modal.js, в err-логе 
 
 Проверено в dev (заголовок в обоих режимах, комментарий по Enter очищает поле
 и появляется в ленте), фронт выкачан на прод.
+
+---
+
+## Обновление 2026-11-26: легаси-фронт удалён целиком (решение владельца)
+
+Владелец: «Его можно вообще убрать, он не нужен» (вариант A из опроса:
+удалить легаси-фронт целиком). Перед удалением проверено, что на легаси
+ничего не завязано: v2 не ссылается на легаси-ресурсы (только комментарии),
+на проде в `.pm2.env` не было `CRM_FRONTEND` (откатного режима фактически
+не существовало), nginx в аккаунте отсутствует (маршрутизация через
+FastAPI), cron/1С/бот к легаси не привязаны.
+
+**Что удалено.**
+- Каталог `site/` (SPA `index.html`, `admin.html`, `css/`, `js/`, `static/`,
+  `manifest.json`) — код остаётся в истории, тег `legacy-front-final`
+  (коммит `6026363`, последняя версия с a11y-правками).
+- Симлинки из `server_snapshot/`: `index.html`, `admin.html`, `css`, `js`,
+  `manifest.json`, `static` (FastAPI отдавал с них корень и `/admin`).
+- `server_snapshot/main.py`: режим `FRONTEND_MODE`/`CRM_FRONTEND`, константа
+  `CSP_LEGACY` и выбор CSP по режиму, роуты `/legacy`, `/legacy/admin`,
+  `/manifest.json`, монты `/css`, `/js`, `/static`. Теперь `/` и `/admin`
+  всегда отдают 302 → `/v2/`, а `/_csp_for` оставил только строгий `CSP_V2`
+  и `CSP_API_DOCS` (для `/docs`, `/redoc`, `/openapi.json`).
+- Легаси-инструменты: `tools/check_js.sh`, `tools/check_handlers.js`,
+  `tools/stamp_assets.py`, `tools/css_cascade.py`,
+  `server_snapshot/tests/test_check_handlers.py`, оба штамповальщика статики.
+- `docs/design-system/` — дизайн-система описывала ТОЛЬКО легаси.
+  Канон визуала v2 — `server_snapshot/tools/mockups/README.md`.
+- `nginx/snippets/v2-legacy-locations.conf` (локации `/legacy` и разбор
+  переключателя фронта), Docker-образ фронта больше не копирует `site/`,
+  `Dockerfile.backend` больше не копирует `site/css|js|static|index.html`.
+
+**Новый контракт фронта.** Один фронт — v2. `/` и `/admin` → 302 `/v2/`,
+`/v2/` → 200. `/legacy`, `/legacy/admin`, `/css/style.css`, `/js/features.js`,
+`/manifest.json`, `/static/logo.svg` → 404. CSP приложения строгий
+(`script-src 'self'; style-src 'self'`) для всех маршрутов, кроме
+API-документации — это закреплено тестом
+`test_no_unsafe_inline_outside_api_docs`.
+
+**Docker-путь приведён в соответствие.** `nginx/snippets/app-locations.conf`
+больше не отдаёт статику из образа (`try_files` + `root
+/usr/share/nginx/html`): `location /` проксирует в приложение, поэтому CSP,
+Cache-Control и редирект `/` → `/v2/` живут в одном месте — в `main.py`.
+
+**Что проверено.** `node --check` на правленых мокапах; пересборка site-v2
+(`cd server_snapshot && python3 tools/build_site_v2.py`) и гейт
+`tools/check_site_v2_fresh.py` — артефакт совпадает с источниками;
+`pytest -q` (обычный профиль и `CRM_TEST_SCHEMA=models`); `scripts/check.sh`.
+Прод: `/` → `/v2/`, `/legacy` → 404, `/admin` → `/v2/`, `/v2/` → 200,
+health ok.
