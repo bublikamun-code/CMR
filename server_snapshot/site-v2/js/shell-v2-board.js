@@ -2127,8 +2127,15 @@
         return (g.clientId || null) === (c.clientId || null);
     }
     function attachableGroups(c) {
-        if (!c || c.groupId) return [];
+        if (!c) return [];
         if (!window.V2Api || !window.V2Api.token()) return [];
+        // Карточка из ОТКРЫТОЙ группы может идти в другую группу: сервер
+        // переносит её (прежняя группа её теряет, итог пересчитывается) —
+        // жалоба владельца 03.12.2026: частично выписанная карточка должна
+        // уметь уйти в отдельную накладную. В выписанную группу нельзя:
+        // накладная по ней уже выдана.
+        var own = cardGroup(c);
+        if (own && groupIssued(own)) return [];
         var w = writeoffStatus();
         var allowed = ['assembly'];
         if (w) allowed.push(w.id);
@@ -2136,13 +2143,17 @@
         var store = KBData.storeName(c.store);
         return KBData.groups.filter(function (g) {
             if (!g.serverId || g.writtenOff) return false;
+            // Своя же группа — не кандидат: карточка уже в ней.
+            if (own && g.id === own.id) return false;
             return sameGroupClient(g, c) && (g.store || '') === store;
         });
     }
-    function groupAttachBlock(candidates) {
+    function groupAttachBlock(candidates, leaving) {
         return '<div class="kb-detail-note"><h3>Групповая накладная</h3>' +
             '<p>Сделку можно присоединить к открытой группе того же клиента и магазина' +
-            ' — тогда по ней выпишут одну ТН на всю группу.</p><div class="kb-group-join">' +
+            ' — тогда по ней выпишут одну ТН на всю группу.</p>' +
+            (leaving ? '<p class="kb-detail-hint">Сделка перейдёт из текущей группы в выбранную: прежняя группа её теряет, её итог пересчитывается.</p>' : '') +
+            '<div class="kb-group-join">' +
             dealField('groupjoin', 'Группа', '<select id="kb-deal-groupjoin">' + optionsHTML(candidates.map(function (g) {
                 return [g.id, g.name + ' · карточек: ' + g.covers.length];
             }), candidates[0].id) + '</select>') +
@@ -2246,7 +2257,9 @@
         var groupEntry = issuedGroup ? groupInvoiceRow(c, grp) : '';
         var groupOpen = grp && !issuedGroup ? groupOpenRow(grp) : '';
         var joinable = attachableGroups(c);
-        var groupJoin = !grp && joinable.length ? groupAttachBlock(joinable) : '';
+        // Карточка из открытой группы тоже может уйти в другую группу —
+        // сервер переносит её. Для неё блок прикрепления не прячется.
+        var groupJoin = joinable.length ? groupAttachBlock(joinable, !!(grp && !issuedGroup)) : '';
         var history = c.docs.map(function(d) {
             return '<li><span class="kb-detail-event-dot" aria-hidden="true"></span><div><b>Выписана накладная ' + esc((d.series ? d.series + ' ' : '') + d.number) + '</b><p>' + esc(d.date) + ' · ' + money(d.amount) + ' BYN</p></div></li>';
         }).join('');
@@ -4382,16 +4395,24 @@
         var g = select ? KBData.groups.filter(function (x) { return x.id === select.value; })[0] : null;
         var gid = groupServerId(g);
         if (!gid) { notify('Выберите группу, к которой крепить сделку.', true); return; }
+        // Карточка может состоять в другой открытой группе — тогда сервер
+        // ПЕРЕНОСИТ её: прежняя группа её теряет. Говорим об этом заранее.
+        var prev = cardGroup(card);
+        var leaving = !!(prev && prev.id !== g.id);
         KBConfirm.ask({
             title: 'Прикрепить сделку к группе?',
             message: 'Сделка ' + card.id + ' войдёт в группу «' + g.name + '» — карточек в ней станет ' + (g.covers.length + 1) +
-                '. Пока групповая ТН не выписана, сделку можно вывести обратно.',
+                (leaving ? '. Из группы «' + prev.name + '» она выйдет — та её теряет, итог группы пересчитывается.' : '.') +
+                ' Пока групповая ТН не выписана, сделку можно вывести обратно.',
             confirmText: 'Прикрепить',
             danger: false
         }).then(function (ok) {
             if (!ok) return;
             window.V2Api.api('/writeoffs/groups/' + gid + '/cards/' + Number(card.id), { method: 'POST' })
-                .then(function () { afterGroupChange('Сделка ' + card.id + ' прикреплена к группе «' + g.name + '».'); })
+                .then(function () {
+                    afterGroupChange('Сделка ' + card.id + ' прикреплена к группе «' + g.name + '».' +
+                        (leaving ? ' Из группы «' + prev.name + '» она вышла.' : ''));
+                })
                 .catch(function (err) { groupActionFailed('Не прикреплено', err); });
         });
     }
@@ -4605,6 +4626,11 @@
         // Item #3: прямые API-вызовы с правильными путями /writeoffs/groups
         // (boot template мапит 'group-issue' на старые /writeoff-groups).
         var cardIds = picks.map(function (c) { return Number(c.id); });
+        // Прежние группы карточек: карточка из открытой группы уходит в новую
+        // (сервер переносит её), значит прежняя группа её теряет, а её итог
+        // пересчитывается. Запоминаем прежние группы ДО запроса — после
+        // ответа их состав в локальном кэше уже неактуален.
+        var oldGroups = picks.map(function (c) { return cardGroup(c); });
         var submitBtn = dialog.querySelector('#kb-group-form button[type="submit"]');
         if (submitBtn) submitBtn.disabled = true;
         // Группа создаётся ПЕРВЫМ шагом, выписка — вторым. Если выписка
@@ -4684,8 +4710,18 @@
                     });
                     groupPick = [];
                     closeDialog(); refresh();
+                    // Карточки из прежних групп ушли в новую (сервер переносит
+                    // их): прежние группы их теряют, а их итоги пересчитаны
+                    // на сервере. Состав групп — серверная правда, поэтому
+                    // после локальной правки перечитываем данные.
+                    var movedCount = 0;
+                    picks.forEach(function (c, i) {
+                        if (oldGroups[i]) movedCount++;
+                    });
                     notify('Групповая ТН ' + number + ' выписана на ' + picks.length + ' карточек · ' + money(totalAmount) + ' BYN.' +
-                        (partialCount ? ' Частично выписаны карточки: ' + partialCount + ' — они остались в «На списание» со своим остатком.' : ''));
+                        (partialCount ? ' Частично выписаны карточки: ' + partialCount + ' — они остались в «На списание» со своим остатком.' : '') +
+                        (movedCount ? ' Из прежних групп переведены карточки: ' + movedCount + ' — прежние группы их теряют.' : ''));
+                    reloadData().catch(function () { refresh(); });
                     // Флаг снимаем и ПОСЛЕ УСПЕХА: иначе следующий диалог
                     // «Групповая накладная» открылся бы с навсегда серой
                     // кнопкой (btn.disabled = groupIssueBusy || …), а onsubmit
