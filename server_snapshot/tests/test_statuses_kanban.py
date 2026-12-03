@@ -4,6 +4,7 @@
 ImportError, потому что ensure_registry_remainder отсутствовала в репозитории.
 """
 import pytest
+from sqlalchemy import text
 
 import models
 
@@ -310,18 +311,38 @@ def test_group_creation_rejects_wrong_status(client, manager, db, make_card):
     assert r.status_code == 400
 
 
-def test_group_creation_rejects_card_already_in_group(client, manager, db, make_card):
+def test_group_creation_moves_card_from_open_group(client, manager, db, make_card):
+    """Карточка из ОТКРЫТОЙ группы переходит в новую.
+
+    ИЗМЕНЕНО 03.12.2026 (жалоба владельца): раньше карточка, уже стоящая в
+    группе, отвергалась («Карточка уже в другой группе») — частично
+    выписанная карточка не могла уйти в отдельную накладную. Теперь она
+    переносится: прежняя группа её теряет.
+    """
     _, h = manager
     group = models.WriteoffGroup(name="Существующая", total_amount=0.0)
     db.add(group)
     db.commit()
+    old_group_id = group.id
     c1 = make_card(title="A", total_amount=100.0, status="Сборка",
-                   writeoff_group_id=group.id)
+                   writeoff_group_id=old_group_id)
     c2 = make_card(title="B", total_amount=200.0, status="Сборка")
 
     r = client.post("/writeoffs/groups/", headers=h,
                     json={"card_ids": [c1.id, c2.id], "name": "Новая"})
-    assert r.status_code == 400
+    assert r.status_code == 200, r.text
+    new_group_id = r.json()["id"]
+
+    _reload(db)
+    assert db.get(models.Card, c1.id).writeoff_group_id == new_group_id
+    # Прежняя группа осталась без карточек — распущена (строки в БД нет).
+    # Через text(), а не через ORM: удалённая запросом строка отсутствует, а
+    # экземпляр ещё в identity map тестовой сессии — ORM на этом бросает
+    # ObjectDeletedError.
+    assert db.execute(
+        text("select count(*) from writeoff_groups where id = :gid"),
+        {"gid": old_group_id},
+    ).scalar() == 0
 
 
 def test_group_total_is_sum_of_cards(client, manager, db, make_card):

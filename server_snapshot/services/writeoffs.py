@@ -5,6 +5,7 @@
 """
 
 from fastapi import HTTPException
+from sqlalchemy.orm import selectinload
 
 import models
 from constants import MONEY_EPSILON
@@ -201,6 +202,68 @@ def recompute_group_total(session, group: models.WriteoffGroup, rows_by_card=Non
         total += max(0.0, round(card_total - issued, 2))
     group.total_amount = round(total, 2)
     return group.total_amount
+
+
+# ---------------------------------------------------------------------------
+# Перенос карточки между группами
+# ---------------------------------------------------------------------------
+
+def detach_card_from_group(session, card: models.Card):
+    """Выводит карточку из прежней группы.
+
+    Правило владельца (03.12.2026): карточка, которая уже стоит в группе,
+    но частично выписана (по ней есть остаток), должна уметь уйти в НОВУЮ
+    группу. Иначе её «вторая часть» выписывается отдельной накладной, а не
+    той, что уже собрана по прежней группе: карточка оказывалась заперта в
+    старой группе — одиночная накладная по ней отвергалась («Карточка
+    объединена в групповое списание»), и в новую группу она тоже не
+    попадала («Карточка уже в другой группе»). Три выхода закрыты — карточка
+    не двигалась никуда.
+
+    Прежняя группа должна быть ОТКРЫТОЙ: по выписанной группе накладная уже
+    выдана и покрыла карточку, перенос оттуда — это правка выданной накладной.
+    Прежняя группа при этом теряет карточку, её сумма пересчитывается, а
+    опустевшая группа распускается (как при выходе карточки из группы).
+
+    Возвращает прежнюю группу (None — карточка была без группы).
+    """
+    old_id = card.writeoff_group_id
+    if old_id is None:
+        return None
+    old_group = session.query(models.WriteoffGroup).filter(
+        models.WriteoffGroup.id == old_id,
+        models.WriteoffGroup.tenant_id == card.tenant_id,
+    ).options(selectinload(models.WriteoffGroup.cards)).first()
+    if old_group is None:
+        # Группы нет (удалена в обход API) — карточка свободна.
+        card.writeoff_group_id = None
+        return None
+    if old_group.written_off:
+        raise HTTPException(
+            status_code=400,
+            detail=(f"Карточка #{card.id} уже выписана в группе "
+                    f"«{old_group.name}» — сначала отмените накладную группы"),
+        )
+    # remove() обновляет обе стороны back_populates: карточка выходит из
+    # прежней группы. Привязку к новой группе делаем ТОЛЬКО через связь
+    # (card.writeoff_group = ...): ORM ставит FK по связи, а ручное
+    # присваивание FK после remove() перетирается деассоциацией — FK уезжал
+    # в NULL (проверено на стенде).
+    old_group.cards.remove(card)
+    recompute_group_total(session, old_group)
+    if not old_group.cards:
+        session.delete(old_group)
+    return old_group
+
+
+def attach_card_to_group(card: models.Card, group: models.WriteoffGroup):
+    """Привязывает карточку к группе.
+
+    Только через СВЯЗЬ, а не через FK: после отцепки от прежней группы ORM
+    перетирает FK в NULL (деассоциация сильнее ручного присваивания), и
+    карточка осталась бы без группы.
+    """
+    card.writeoff_group = group
 
 
 # ---------------------------------------------------------------------------

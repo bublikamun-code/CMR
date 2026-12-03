@@ -329,6 +329,16 @@ def test_two_add_operations_keep_both_memberships(
 
 def test_two_add_one_card_operations_assign_the_card_once(
         client, manager, db, make_card):
+    """Карточка остаётся ровно в одной группе, даже если её прикрепляют
+    к двум группам одновременно.
+
+    ИЗМЕНЕНО 03.12.2026 (перенос карточки между группами): раньше второе
+    прикрепление отвергалось (400 «Карточка уже в другой группе») — карточку
+    нельзя было перевести в другую группу вообще. Теперь прикрепление к
+    группе, в которой карточка уже не состоит, ПЕРЕНОСИТ её: обе операции
+    успешны, но карточка остаётся в одной группе, а итоги обеих групп
+    согласованы (карточка учтена ровно в одной).
+    """
     group_a, _, headers = _make_group(client, manager, make_card)
     group_b, _, _ = _make_group(client, manager, make_card)
     contested = make_card(
@@ -342,7 +352,7 @@ def test_two_add_one_card_operations_assign_the_card_once(
         ("POST", f"/writeoffs/groups/{group_a}/cards/{contested.id}", headers, None),
         ("POST", f"/writeoffs/groups/{group_b}/cards/{contested.id}", headers, None),
     ])
-    assert sorted(response.status_code for response in responses) == [200, 400]
+    assert sorted(response.status_code for response in responses) == [200, 200]
     assert all(response.status_code < 500 for response in responses)
 
     db.expire_all()

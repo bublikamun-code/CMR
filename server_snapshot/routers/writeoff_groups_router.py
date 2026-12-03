@@ -13,8 +13,10 @@ from database import get_db
 from services.payments import annul_group_writeoff
 from services.sqlite_writer import reserve_model_rows, sqlite_write_transaction
 from services.writeoffs import (
+    attach_card_to_group,
     card_group_key,
     card_remaining_amount,
+    detach_card_from_group,
     group_parts_by_group,
     issue_group_invoice_parts,
     recompute_group_total,
@@ -149,6 +151,18 @@ def create_group(payload: GroupCreateRequest, db: Session = Depends(get_db), cur
         if len(cards) != len(payload.card_ids):
             raise HTTPException(status_code=404, detail="Одна или несколько карточек не найдены")
 
+        # Прежние группы карточек — одним запросом на все id: по ним решаем,
+        # можно ли карточку перенести (выписанная группа — нельзя).
+        old_group_ids = sorted({c.writeoff_group_id for c in cards
+                                if c.writeoff_group_id is not None})
+        old_groups = {}
+        if old_group_ids:
+            old_groups = {
+                g.id: g for g in tenant_query(db, models.WriteoffGroup, current_user).filter(
+                    models.WriteoffGroup.id.in_(old_group_ids)
+                ).all()
+            }
+
         key = card_group_key(cards[0])
         for c in cards:
             if card_group_key(c) != key:
@@ -166,13 +180,24 @@ def create_group(payload: GroupCreateRequest, db: Session = Depends(get_db), cur
                     status_code=400,
                     detail=f"Сделка #{c.id} удалена — в групповую накладную её включить нельзя"
                 )
+            if c.writeoff_group_id is not None:
+                # Карточка из ПРЕЖНЕЙ группы — она уходит в новую (см.
+                # detach_card_from_group). Прежняя группа должна быть
+                # открытой: по выписанной группе накладная уже выдана и
+                # покрыла карточку, перенос оттуда — правка выданной
+                # накладной.
+                old_group = old_groups.get(c.writeoff_group_id)
+                if old_group is not None and old_group.written_off:
+                    raise HTTPException(
+                        status_code=400,
+                        detail=(f"Карточка #{c.id} уже выписана в группе "
+                                f"«{old_group.name}» — сначала отмените накладную группы"),
+                    )
             if c.status not in ALLOWED_GROUP_STATUSES:
                 raise HTTPException(
                     status_code=400,
                     detail=f"Карточка #{c.id} в статусе «{c.status}». Группировать можно только «Сборку» и «На списание»"
                 )
-            if c.writeoff_group_id is not None:
-                raise HTTPException(status_code=400, detail=f"Карточка #{c.id} уже в другой группе")
 
         client = cards[0].client
         name = (payload.name or "").strip()
@@ -188,8 +213,14 @@ def create_group(payload: GroupCreateRequest, db: Session = Depends(get_db), cur
         db.add(group)
         db.flush()
 
+        # Карточки из прежних групп уходят в новую: прежняя группа теряет
+        # карточку и пересчитывается, опустевшая — распускается. Так
+        # частично выписанная карточка может уйти в отдельную накладную
+        # (жалоба владельца 03.12.2026).
         for c in cards:
-            c.writeoff_group_id = group.id
+            if c.writeoff_group_id is not None:
+                detach_card_from_group(db, c)
+            attach_card_to_group(c, group)
 
         # Сумма группы — Σ остатков карточек, а не их полных сумм: карточка
         # с частично выписанной накладной входит группой только остатком
@@ -245,8 +276,6 @@ def add_card_to_group(group_id: int, card_id: int, db: Session = Depends(get_db)
             raise HTTPException(status_code=400, detail="Нельзя добавлять карточки в уже закрытую группу")
 
         card = get_tenant_object(db, models.Card, card_id, current_user, detail="Карточка не найдена")
-        if card.writeoff_group_id is not None and card.writeoff_group_id != group_id:
-            raise HTTPException(status_code=400, detail="Карточка уже в другой группе")
         # FIX 2026-11-24: удалённая (в корзине) сделка в группу не идёт —
         # тот же запрет, что при создании группы.
         if card.is_deleted:
@@ -259,11 +288,18 @@ def add_card_to_group(group_id: int, card_id: int, db: Session = Depends(get_db)
         if card.status not in ALLOWED_GROUP_STATUSES:
             raise HTTPException(status_code=400, detail=f"Статус карточки «{card.status}» не позволяет добавить её в группу")
 
-        # Загрузка relationship произошла до проверки карточки. Синхронизируем
-        # обе стороны, иначе второй последовательный add посчитает только первую
-        # добавленную карточку и закрепит устаревший total_amount.
-        group.cards.append(card)
-        recompute_group_total(db, group)
+        if card.writeoff_group_id != group_id:
+            if card.writeoff_group_id is not None:
+                # Карточка из ДРУГОЙ группы — переносим её сюда (жалоба
+                # владельца 03.12.2026): прежняя группа теряет карточку,
+                # её сумма пересчитывается, опустевшая — распускается.
+                # Прежняя группа выписана — отказ (накладная уже выдана).
+                detach_card_from_group(db, card)
+            # Загрузка relationship произошла до проверки карточки. Синхронизируем
+            # обе стороны, иначе второй последовательный add посчитает только первую
+            # добавленную карточку и закрепит устаревший total_amount.
+            attach_card_to_group(card, group)
+            recompute_group_total(db, group)
         db.commit()
     db.refresh(group)
     return group
