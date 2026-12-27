@@ -208,6 +208,37 @@ def delete_client(client_id: int, db: Session = Depends(get_db), current_user: m
     client = query.first()
     if not client:
         raise HTTPException(status_code=404, detail="Клиент не найден")
+    # FIX 2026-12-27 (аудит, «удаление клиента молча уничтожает его кассу»):
+    # client_payments.client_id — это ON DELETE CASCADE, поэтому удаление
+    # клиента стирало всю его кассу (приходы и сторно-возвраты) одним каскадом,
+    # а paid_amount его сделок оставался. Деньги клиента исчезали без
+    # предупреждения и без возможности их потом увидеть.
+    #
+    # Поэтому клиента с движениями по кассе удалить нельзя: сначала деньги
+    # надо обнулить или закрыть (снять привязки, удалить приходы). Клиент без
+    # единой записи в кассе удаляется как раньше — там терять нечего.
+    # Ненулевой остаток — частный случай наличия записей, поэтому гейт один:
+    # любая запись client_payments означает «движения по кассе».
+    payments = tenant_query(db, models.ClientPayment, current_user).filter(
+        models.ClientPayment.client_id == client_id
+    ).all()
+    if payments:
+        # Остаток кассы считается так же, как в /clients/{id}/balance:
+        # приходы минус сторно-возвраты (волна C, 24.10).
+        cash = round(sum(
+            -float(p.amount or 0) if (p.kind or "deposit") == "refund"
+            else float(p.amount or 0)
+            for p in payments
+        ), 2)
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"У клиента есть движения по кассе ({len(payments)} записей, "
+                f"остаток кассы {cash:.2f} BYN) — удаление запрещено: деньги "
+                f"пропали бы вместе с клиентом. Сначала обнулите или закройте "
+                f"кассу клиента."
+            ),
+        )
     # FIX 2026-08-29 (FK ON): в фактическом DDL нет ON DELETE — отвязываем
     # детей вручную, иначе удаление клиента с карточками падает.
     db.query(models.Card).filter(

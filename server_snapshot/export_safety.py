@@ -17,15 +17,25 @@
 GET /nakladnye/export/products-excel).
 """
 
+import re
+
 # Ведущие символы, с которых Excel/LibreOffice считают ячейку формулой.
 FORMULA_LEAD_CHARS = ("=", "+", "-", "@", "\t", "\r")
+
+# Число — не формула: «-500,00» Excel разбирает как число, и с апострофом оно
+# стало бы текстом (и сломало бы итоги в таблице). Опасен не сам знак минус,
+# а текст, который Excel не может разобрать как число («-2+3+cmd|' /C calc'!A0»).
+NUMBER_LIKE = re.compile(r"^[+-]?\d+([.,]\d+)?$")
 
 
 def is_formula_text(value) -> bool:
     """Начинается ли значение с символа, который Excel считает формулой."""
     if value is None:
         return False
-    return str(value)[:1] in FORMULA_LEAD_CHARS
+    text = str(value)
+    if text[:1] not in FORMULA_LEAD_CHARS:
+        return False
+    return not NUMBER_LIKE.match(text.strip())
 
 
 def csv_safe_cell(value) -> str:
@@ -33,7 +43,7 @@ def csv_safe_cell(value) -> str:
     if value is None:
         return ""
     text = str(value)
-    if text[:1] in FORMULA_LEAD_CHARS:
+    if is_formula_text(text):
         return "'" + text
     return text
 
@@ -58,15 +68,35 @@ def to_number(value):
     Исключение не поднимается намеренно: битые данные (qty="abc") в одной
     позиции товара не должны ронять выгрузку целиком. Пустая строка и None —
     тоже «не число»: их место занимает ноль (товар без количества).
+
+    Число, записанное по-русски («1 234,50»), разбирается: пробелы — разделители
+    тысяч, запятая — десятичная, если после неё 1-2 цифры («2,5» → 2.5,
+    «1234,50» → 1234.5), и разделитель тысяч, если цифр три («1,234» → 1234).
     """
     if value is None or isinstance(value, bool):
         return None
     if isinstance(value, (int, float)):
         return float(value)
-    text = str(value).strip()
+    text = str(value).strip().replace(" ", "").replace(" ", "")
     if not text:
         return None
     try:
         return float(text)
     except (TypeError, ValueError):
-        return None
+        pass
+    # Русская запись с запятой.
+    if "," in text:
+        head, _, tail = text.rpartition(",")
+        if "." not in text and head and tail.isdigit():
+            if len(tail) == 3:
+                # Три цифры после запятой — разделитель тысяч: «1,234» → 1234.
+                try:
+                    return float(head + tail)
+                except (TypeError, ValueError):
+                    return None
+            if len(tail) in (1, 2):
+                try:
+                    return float(head + "." + tail)
+                except (TypeError, ValueError):
+                    return None
+    return None

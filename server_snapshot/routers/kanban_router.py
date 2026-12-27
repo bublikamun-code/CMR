@@ -19,6 +19,7 @@ import schemas
 from auth import get_current_user, require_role
 from database import get_db
 from db_utils import PAGE_MAX_SIZE, cap_list, resolve_page, set_page_headers
+from export_safety import csv_safe_cell
 from services.card_money import compute_card_money, derive_payment_status
 from tenant_policy import (
     assign_tenant,
@@ -192,6 +193,18 @@ def create_card(card: schemas.CardCreate, db: Session = Depends(get_db), current
     # журнала, но внешняя видимость до конца запроса ни к чему.
     db.flush()
     db.refresh(new_card)
+    # FIX 2026-12-27 (аудит, «сделка сразу в «Сборке» без реестра оплат»):
+    # запись-остаток в реестре оплат создавали только две ветки — кнопка
+    # «В Сборку» и перетаскивание карточки в статус «Сборка» (PATCH
+    # /cards/{id}/status). Сделка, СОЗДАННАЯ сразу в статусе «Сборка», минуя
+    # корзину, в реестр не попадала: остатка сделки не было — списать её
+    # было нечем, и деньги клиента «зависали» вне реестра.
+    # ensure_registry_remainder идемпотентна (у сделки уже есть запись —
+    # ничего не создаёт) и tenant берёт у самой сделки, поэтому вызов
+    # безопасен и для второго тенанта.
+    if (new_card.status or "") == "Сборка":
+        from services.writeoffs import ensure_registry_remainder
+        ensure_registry_remainder(db, new_card)
     log = models.ActivityLog(
         user_id=current_user.id,
         card_id=new_card.id,
@@ -596,7 +609,17 @@ def permanent_delete_card(card_id: int, force: bool = False, db: Session = Depen
     # Финально и только теперь снимаем файлы: база уже приведена в порядок,
     # и ошибка удаления файла не оставит ссылки в никуда.
     for raw_path in doomed_files:
-        real_path = os.path.realpath(raw_path)
+        # FIX 2026-12-27 (аудит, «почтовые вложения не удаляются с диска»):
+        # у вложений, импортированных из письма, путь в БД ОТНОСИТЕЛЬНЫЙ
+        # («uploads/<имя>»). realpath такого пути считал его относительно
+        # рабочего каталога процесса, commonpath с каталогом загрузок не
+        # совпадал — и файл оставался на диске навсегда. Относительный путь
+        # приводим к каталогу загрузок (по имени файла — как это делает
+        # _resolve_file_path в card_details_router).
+        candidate = raw_path
+        if candidate and not os.path.isabs(candidate):
+            candidate = os.path.join(upload_dir, os.path.basename(candidate))
+        real_path = os.path.realpath(candidate)
         try:
             inside_uploads = os.path.commonpath((upload_dir, real_path)) == upload_dir
         except ValueError:
@@ -638,15 +661,21 @@ def export_cards_csv(db: Session = Depends(get_db), current_user: models.User = 
     writer = csv.writer(output, delimiter=';', quoting=csv.QUOTE_ALL)
     writer.writerow(["ID", "Название", "Статус", "Сумма", "Клиент", "Приоритет", "Дата создания", "Описание"])
     for card in cards:
+        # FIX 2026-12-27 (аудит безопасности): значения из БД шли в CSV как
+        # есть. Ячейка, начинающаяся с «=», «+», «-» или «@», при открытии
+        # в Excel/LibreOffice выполняется как формула — название сделки или
+        # клиента вида «=HYPERLINK("http://evil","клик")» выполнился бы у
+        # получателя выгрузки. Экранирование — общим хелпером
+        # export_safety.csv_safe_cell (логика не дублируется здесь).
         writer.writerow([
-            card.id,
-            card.title,
-            card.status,
-            card.total_amount or 0,
-            card.client.name if card.client else "",
-            card.priority or "",
-            card.created_at.isoformat() if card.created_at else "",
-            (card.description or "").replace('\n', ' ').replace('\r', ' ')
+            csv_safe_cell(card.id),
+            csv_safe_cell(card.title),
+            csv_safe_cell(card.status),
+            csv_safe_cell(card.total_amount or 0),
+            csv_safe_cell(card.client.name if card.client else ""),
+            csv_safe_cell(card.priority or ""),
+            csv_safe_cell(card.created_at.isoformat() if card.created_at else ""),
+            csv_safe_cell((card.description or "").replace('\n', ' ').replace('\r', ' '))
         ])
     output.seek(0)
     return StreamingResponse(output, media_type="text/csv", headers={"Content-Disposition": "attachment; filename=cards_export.csv"})

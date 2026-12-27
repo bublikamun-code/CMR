@@ -14,6 +14,7 @@
    письма лежит в записи журнала «Импорт почты», а не в описании сделки.
 """
 import json
+import os
 
 import pytest
 from fastapi import HTTPException
@@ -195,3 +196,49 @@ def test_link_moves_letter_body_from_import_log(client, db, manager):
     fresh = db.query(models.Card).filter(models.Card.id == dst.id).first()
     assert body_text in fresh.description, fresh.description
     assert "Заявка: люстра" in fresh.description
+
+
+# ---------------------------------------------------------------------------
+# 5. Вложения из почты удаляются с диска
+# ---------------------------------------------------------------------------
+
+@pytest.fixture
+def uploads_dir(tmp_path, monkeypatch):
+    """Изолированный каталог загрузок вместо боевого."""
+    from routers import card_details_router as card_router
+    directory = tmp_path / "uploads"
+    directory.mkdir()
+    monkeypatch.setattr(card_router, "UPLOAD_DIR", str(directory))
+    return directory
+
+
+@pytest.mark.integrity
+def test_attachment_with_relative_path_is_removed_from_disk(
+        client, db, manager, make_card, uploads_dir):
+    """Вложение из письма (путь относительный) удаляется с диска.
+
+    Импорт из почты пишет в БД относительный путь («uploads/<имя>»).
+    Удаление считало его относительно рабочего каталога процесса, файл
+    не находился — и оставался на диске навсегда (аудит 27.12.2026).
+    """
+    _user, headers = manager
+    card = make_card()
+    stored = uploads_dir / "letter.png"
+    stored.write_bytes(b"\x89PNG\r\n\x1a\n")
+    attachment = models.CardAttachment(
+        file_name="letter.png",
+        file_path=os.path.join("uploads", "letter.png"),
+        card_id=card.id,
+    )
+    db.add(attachment)
+    db.commit()
+    db.refresh(attachment)
+    attachment_id = attachment.id
+
+    response = client.delete(f"/attachments/{attachment_id}", headers=headers)
+
+    assert response.status_code == 200, response.text
+    assert not stored.exists(), "файл вложения остался на диске"
+    db.expire_all()
+    assert db.query(models.CardAttachment).filter(
+        models.CardAttachment.id == attachment_id).first() is None

@@ -289,8 +289,6 @@ def upload_checklist_invoice(request: Request, checklist_id: int, file: UploadFi
     if ext not in ALLOWED_EXTS:
         raise HTTPException(status_code=400, detail=f"Тип файла не разрешён: {ext}")
     _validate_upload_content(file, ext)
-    if item.invoice_file_path and os.path.exists(item.invoice_file_path):
-        os.remove(item.invoice_file_path)
     original_name = os.path.basename(file.filename or "schet")
     safe_filename = f"chk{checklist_id}_{uuid.uuid4().hex[:8]}_{original_name}"
     file_path = os.path.join(UPLOAD_DIR, safe_filename)
@@ -299,19 +297,54 @@ def upload_checklist_invoice(request: Request, checklist_id: int, file: UploadFi
     # за пределы каталога).
     _require_inside_uploads(file_path)
     size = 0
-    with Path(file_path).open("wb") as buffer:
-        while chunk := file.file.read(1024 * 1024):
-            size += len(chunk)
-            if size > MAX_UPLOAD_BYTES:
-                buffer.close()
-                os.remove(file_path)
-                raise HTTPException(status_code=413, detail="Файл слишком большой (макс. 25 МБ)")
-            buffer.write(chunk)
+    # FIX 2026-12-27 (аудит, «новый счёт удалял прежний ДО записи нового»):
+    # старый файл стирался ДО того, как новый был записан. Любой сбой записи
+    # (диск, БД) оставлял сделку без счёта вообще, а в БД — ссылку на уже
+    # удалённый файл. Теперь порядок обратный: сначала пишем новый файл,
+    # потом обновляем запись, и только после успешного коммита убираем старый.
+    try:
+        with Path(file_path).open("wb") as buffer:
+            while chunk := file.file.read(1024 * 1024):
+                size += len(chunk)
+                if size > MAX_UPLOAD_BYTES:
+                    buffer.close()
+                    os.remove(file_path)
+                    raise HTTPException(status_code=413, detail="Файл слишком большой (макс. 25 МБ)")
+                buffer.write(chunk)
+    except OSError:
+        # Запись не удалась — огрызок нового файла убираем, прежний счёт
+        # остаётся на месте и в БД, и на диске (его удаление теперь
+        # происходит только после успешной записи нового).
+        with contextlib.suppress(OSError):
+            os.remove(file_path)
+        raise
     _require_written_inside_uploads(file_path)
+    # Прежний путь запоминаем ДО перезаписи ссылки в БД.
+    old_path = item.invoice_file_path
     item.invoice_file_name = original_name
     item.invoice_file_path = file_path
-    db.commit()
+    try:
+        db.commit()
+    except Exception:
+        # БД не приняла новую ссылку — откатываем и убираем новый файл:
+        # состояние остаётся прежним (старый счёт на месте).
+        db.rollback()
+        with contextlib.suppress(OSError):
+            os.remove(file_path)
+        raise
     db.refresh(item)
+    # Старый файл убираем ПОСЛЕ коммита: запись в БД уже указывает на новый
+    # файл, и невозможность удалить старый — это осиротевший мусор, а не
+    # потерянные данные. Ошибку только логируем, операцию не ломаем.
+    if old_path and old_path != file_path and os.path.exists(old_path):
+        try:
+            os.remove(old_path)
+        except OSError:
+            logger.warning(
+                "Прежний счёт чек-листа не удалён, остался сиротой "
+                "code=invoice_old_file_failed checklist_id=%s path=%s",
+                checklist_id, old_path, exc_info=True,
+            )
     return item
 
 
@@ -472,8 +505,18 @@ def delete_attachment(attachment_id: int, db: Session = Depends(get_db), current
     )
     if not attachment:
         raise HTTPException(status_code=404, detail="Файл не найден")
-    if os.path.exists(attachment.file_path):
-        os.remove(attachment.file_path)
+    # FIX 2026-12-27 (аудит, «почтовые вложения не удаляются с диска»):
+    # путь из БД у вложений из письма ОТНОСИТЕЛЬНЫЙ («uploads/<имя>»), а
+    # os.path.exists считал его относительно рабочего каталога процесса —
+    # файл на диске оставался навсегда. Заодно уходил и guard: os.remove
+    # вызывался по пути из БД без проверки, что он внутри каталога
+    # загрузок. Теперь путь приводится к абсолютному через общий
+    # _resolve_file_path (он же проверяет, что файл лежит внутри
+    # UPLOAD_DIR), и удаляется уже проверенный файл.
+    file_path = _resolve_file_path(attachment.file_path)
+    if file_path:
+        with contextlib.suppress(OSError):
+            os.remove(file_path)
     db.delete(attachment)
     db.commit()
     return {"detail": "Файл успешно удален"}
