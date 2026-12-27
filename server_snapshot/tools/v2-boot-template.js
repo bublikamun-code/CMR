@@ -1201,7 +1201,15 @@
         const incoming = (nakladnye || []).map(function (n) {
             return {
                 id: 'n' + n.id,
-                supplier: n.supplier_name || n.supplier || '',
+                // Поставщик: снимок supplier_name пуст у накладных, распознанных
+                // ботом, — тогда берём имя из связанной записи справочника
+                // (n.supplier приходит объектом). Раньше объект попадал в
+                // строку как есть, и в столбце «Поставщик» вкладки «Входящие»
+                // показывалось «[object Object]» вместо названия
+                // (перепись v2, 27.12.2026).
+                supplier: n.supplier_name
+                    || (n.supplier && typeof n.supplier === 'object' ? n.supplier.name : n.supplier)
+                    || '',
                 // Номер — как в БД: без склейки серии и префикса «ТН» (решение 18.09).
                 number: String(n.doc_number || ''),
                 date: isoToRu(n.doc_date),
