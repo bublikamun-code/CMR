@@ -112,6 +112,18 @@ def list_tasks(my: Optional[int] = None, status: Optional[str] = None,
                                  models.Task.creator_id == current_user.id))
     if my:
         query = query.filter(models.Task.assignee_id == current_user.id)
+    # FIX 2026-12-27 (аудит логики): неизвестный статус молча игнорировался —
+    # фильтр «status=закрыта» (опечатка или устаревшее название) возвращал
+    # ВСЕ задачи без всякого признака, что фильтр не сработал. Теперь это
+    # явный отказ 400 со списком допустимых статусов.
+    if status and status not in schemas.TASK_STATUSES:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"Неизвестный статус задачи «{status}». Допустимые: "
+                + ", ".join(schemas.TASK_STATUSES)
+            ),
+        )
     if status in schemas.TASK_STATUSES:
         query = query.filter(models.Task.status == status)
     if q:

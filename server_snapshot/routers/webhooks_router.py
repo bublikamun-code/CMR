@@ -31,7 +31,7 @@ from webhook_security import (
 logger = logging.getLogger(__name__)
 
 from auth import get_current_user, require_admin
-from tenant_policy import writable_tenant_id
+from tenant_policy import get_tenant_object, tenant_query, writable_tenant_id
 
 
 def _validate_webhook_url(url: str) -> str:
@@ -106,9 +106,12 @@ def _webhook_response(webhook: models.Webhook) -> dict:
 
 @router.get("/")
 def list_webhooks(db: Session = Depends(get_db), current_user=Depends(get_current_user)):
-    hooks = db.query(models.Webhook).filter(
-        models.Webhook.tenant_id == current_user.tenant_id
-    ).all()
+    # FIX 2026-12-27 (аудит прав доступа): выборка шла по
+    # `tenant_id == current_user.tenant_id` в обход tenant_query, а у
+    # суперадмина tenant_id = NULL — он видел пустой список и не мог
+    # управлять вебхуками, хотя tenant-policy прямо оставляет за суперадмином
+    # глобальную видимость. Теперь выборка идёт через общий tenant_query.
+    hooks = tenant_query(db, models.Webhook, current_user).all()
     # Секрет никогда не входит в сериализацию, даже признаком его значения.
     return [_webhook_response(webhook) for webhook in hooks]
 
@@ -119,6 +122,19 @@ def create_webhook(
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
 ):
+    # FIX 2026-12-27 (аудит прав доступа): суперадмин видит и правит вебхуки
+    # всех tenant'ов, но СОЗДАТЬ новый не может — вебхук принадлежит
+    # tenant'у, а у суперадмина tenant не назначен. Отказ внятный: иначе
+    # «Tenant пользователя не настроен» выглядит как поломка.
+    # Проверка идёт ПЕРВОЙ: сначала account, потом уже адрес получателя.
+    if current_user.tenant_id is None:
+        raise HTTPException(
+            status_code=403,
+            detail=(
+                "Вебхук создаётся в конкретной компании: создайте его "
+                "администратором компании, у которой назначен tenant."
+            ),
+        )
     url = _validate_webhook_url(wh.url)
     fernet = _obtain_webhook_fernet()
     encrypted_secret = (
@@ -149,13 +165,9 @@ def update_webhook(
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
 ):
-    webhook = db.query(models.Webhook).filter(
-        models.Webhook.id == wh_id,
-        models.Webhook.tenant_id == current_user.tenant_id,
-    ).first()
-    if not webhook:
-        raise HTTPException(status_code=404, detail="Webhook не найден")
-
+    webhook = get_tenant_object(
+        db, models.Webhook, wh_id, current_user, detail="Webhook не найден"
+    )
     if "url" in wh.model_fields_set:
         url = (wh.url or "").strip()
         if not url:
@@ -201,12 +213,9 @@ def delete_webhook(
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
 ):
-    webhook = db.query(models.Webhook).filter(
-        models.Webhook.id == wh_id,
-        models.Webhook.tenant_id == current_user.tenant_id,
-    ).first()
-    if not webhook:
-        raise HTTPException(status_code=404, detail="Webhook не найден")
+    webhook = get_tenant_object(
+        db, models.Webhook, wh_id, current_user, detail="Webhook не найден"
+    )
     db.delete(webhook)
     db.commit()
     return {"message": "Удалено"}
@@ -229,12 +238,9 @@ def test_webhook(
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
 ):
-    webhook = db.query(models.Webhook).filter(
-        models.Webhook.id == wh_id,
-        models.Webhook.tenant_id == current_user.tenant_id,
-    ).first()
-    if not webhook:
-        raise HTTPException(status_code=404, detail="Webhook не найден")
+    webhook = get_tenant_object(
+        db, models.Webhook, wh_id, current_user, detail="Webhook не найден"
+    )
 
     payload = {
         "event": "test",
@@ -245,10 +251,12 @@ def test_webhook(
         db,
         webhook_id=webhook.id,
         event="test",
-        # FIX 2026-09-30 (аудит прав доступа): тот же 500 вместо 403, что был
-        # на создании вебхука — у суперадмина tenant_id NULL, а у
-        # webhook_deliveries та же NOT NULL и тот же триггер.
-        tenant_id=writable_tenant_id(current_user),
+        # FIX 2026-12-27 (аудит прав доступа): tenant берётся у ВЕБХУКА, а не
+        # у пользователя. Раньше здесь стояло writable_tenant_id(current_user):
+        # у суперадмина tenant_id = NULL, и тест вебхука (который суперадмин
+        # теперь вправе запустить) падал в 403. Доставка принадлежит вебхуку —
+        # значит и tenant у неё должен быть вебхуковский.
+        tenant_id=webhook.tenant_id,
         payload=payload,
     )
     outcome = deliver_delivery(delivery.id, payload)

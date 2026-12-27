@@ -1209,7 +1209,27 @@ def link_card_to_existing(card_id: int, payload: LinkCardRequest, db: Session = 
     )
 
     stamp = src.created_at.strftime("%d.%m.%Y %H:%M") if src.created_at else ""
-    addition = f"\n\n--- Письмо от {stamp} ---\n{src.title}\n{src.description or ''}"
+    # FIX 2026-12-27 (аудит логики): переносилась только тема письма. Тело
+    # импортированного письма лежит не в описании сделки (оно пустое — desc=""
+    # при создании карточки из письма), а в записи журнала «Импорт почты»:
+    # без него перенос терял всё содержимое письма, а это и есть смысл
+    # связывания. Тема берём из карточки, тело — из журнала импорта.
+    body = ""
+    import_log = (
+        db.query(models.ActivityLog)
+        .filter(
+            models.ActivityLog.card_id == src.id,
+            models.ActivityLog.action == IMPORT_LOG_ACTION,
+        )
+        .order_by(models.ActivityLog.id.desc())
+        .first()
+    )
+    if import_log is not None and import_log.details:
+        # Отрезаем шапку журнала (Message-ID/От/Тема) — тема уже есть строкой
+        # выше, а в тело попадает только содержимое письма.
+        _header, _sep, letter_body = import_log.details.partition("\n\n")
+        body = letter_body.strip()
+    addition = f"\n\n--- Письмо от {stamp} ---\n{src.title}\n{body or src.description or ''}"
     dst.description = (dst.description or "") + addition
     dst.updated_at = datetime.now(timezone.utc)
 
