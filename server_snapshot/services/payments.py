@@ -967,3 +967,232 @@ def _issue_invoice(session, card_id, payload, actor):
         "message": (f"Накладная {number} на {_fmt_byn(amount)} BYN списана. "
                     + ("Сделка закрыта." if card_closed else f"Остаток {_fmt_byn(max(rest_after, 0.0))} BYN.")),
     }
+
+
+# ---------------------------------------------------------------------------
+# Правка суммы накладной: деньги должны сдвинуться (27.12.2026)
+# ---------------------------------------------------------------------------
+#
+# Дефект (жалоба владельца 27.12.2026): правка суммы выписанной ТН в
+# карточке сделки («Накладные» → «Изменить») правила КОПИЮ накладной в
+# «Документах» — а копия не деньги. Настоящая запись реестра, остаток
+# сделки, «выписано» и долг оставались прежними: ответ был 200, интерфейс
+# показывал новую сумму, а по деньгам ничего не менялось. Симметрично и
+# наоборот: правка настоящей записи не подтягивала сумму в копию, и
+# «Документы» показывали прежнюю.
+#
+# Накладная — физический документ: её сумма = Σ долей по сделкам
+# («2 сделки — 1 накладная»), а доли лежат в реестре. Поэтому сумма
+# накладной раскладывается по долям, а не пишется в копию.
+
+
+def _ledger_rows(session, card_id, actor):
+    """Не-документные записи реестра карточки (запись-остаток и накладные)."""
+    return tenant_query(session, models.Transaction, actor).filter(
+        models.Transaction.card_id == card_id,
+        models.Transaction.is_document == False,  # noqa: E712
+    ).all()
+
+
+def sync_card_remainder(session, card, actor, ledger=None):
+    """Запись-остаток и статус сделки — по факту выписанного.
+
+    Инвариант: остаток = сумма сделки − (складские списания + записи с
+    номером накладной). Остаток нулевой — запись удаляется (нулевая запись
+    в реестре — мусор), положительный при отсутствии записи — создаётся:
+    сделка обязана быть видна в «Реестре оплат».
+    """
+    if ledger is None:
+        ledger = _ledger_rows(session, card.id, actor)
+    issued_total = round(sum(
+        float(t.amount or 0) for t in ledger
+        if t.is_warehouse_writeoff or (t.invoice_number or "").strip()), 2)
+    new_rest = round(float(card.total_amount or 0) - issued_total, 2)
+    remainder = next((t for t in ledger
+                      if not t.is_warehouse_writeoff and not (t.invoice_number or "").strip()), None)
+    if remainder is not None:
+        if money_is_zero(new_rest):
+            session.delete(remainder)
+        else:
+            remainder.amount = new_rest
+    elif money_is_present(new_rest) and card.status in ("Сборка", "На списание", "Закрыто"):
+        session.add(models.Transaction(
+            company_name=card.title, amount=new_rest,
+            store_location=card.store_location, card_id=card.id,
+            tenant_id=card.tenant_id,
+        ))
+    if card.status in ("На списание", "Закрыто"):
+        card.status = writeoff_status_for(card, ledger)
+    return new_rest
+
+
+def sync_group_total_of_card(session, card, actor):
+    """Итог группы карточки — по тем же правилам, что и в PATCH /cards/{id}.
+
+    Правка суммы накладной меняет остаток сделки, а значит и итог её
+    группы: без пересчёта плитка группы на доске списания и в акте
+    показывали прежнюю сумму.
+    """
+    if card is None or card.writeoff_group_id is None:
+        return None
+    group = tenant_query(session, models.WriteoffGroup, actor).filter(
+        models.WriteoffGroup.id == card.writeoff_group_id
+    ).first()
+    if group is None:
+        return None
+    session.flush()
+    return recompute_group_total(session, group)
+
+
+def split_invoice_amount(parts, new_total):
+    """Новая сумма накладной по её долям — пропорционально.
+
+    Накладная — физический документ, её сумма = Σ долей по сделкам. Правка
+    суммы накладной раскладывается по долям в прежнем соотношении;
+    округление до копеек добирает последняя доля, чтобы сумма долей
+    совпала с новой суммой ровно.
+    """
+    new_total = round(float(new_total), 2)
+    if len(parts) == 1:
+        return [new_total]
+    old_total = round(sum(float(p.amount or 0) for p in parts), 2)
+    if old_total <= 0:
+        raise HTTPException(
+            status_code=400,
+            detail=("Доли накладной без суммы — разложить новую сумму не по чему. "
+                    "Правьте сумму сделки."),
+        )
+    shares = []
+    acc = 0.0
+    for part in parts[:-1]:
+        share = round(new_total * float(part.amount or 0) / old_total, 2)
+        shares.append(share)
+        acc = round(acc + share, 2)
+    shares.append(round(new_total - acc, 2))
+    return shares
+
+
+def _check_part_amount(part, card, ledger, new_amount):
+    """Новая сумма доли не должна превышать остаток по своей сделке.
+
+    Тот же гейт, что в add_invoice: сумма накладной больше остатка сделки
+    — 400, а не «выписано больше, чем есть».
+    """
+    others_issued = round(sum(
+        float(t.amount or 0) for t in ledger
+        if t.id != part.id
+        and (t.is_warehouse_writeoff or (t.invoice_number or "").strip())), 2)
+    available = round(float(card.total_amount or 0) - others_issued, 2)
+    if round(float(new_amount), 2) > available:
+        raise HTTPException(
+            status_code=400,
+            detail=(f"Сумма накладной ({round(float(new_amount), 2)}) больше остатка "
+                    f"по сделке ({available})"),
+        )
+
+
+def _sync_document_amount(session, part, actor):
+    """Копия накладной в «Документах» — по сумме её долей.
+
+    Накладная — физический документ: её сумма = Σ долей по сделкам. Без
+    этого копия расходилась с реестром: правили долю, а в «Документах»
+    висела прежняя сумма (и наоборот).
+    """
+    number = (part.invoice_number or "").strip()
+    if not number:
+        return
+    parts = invoice_parts(session, part.tenant_id, number)
+    if not parts:
+        return
+    total = round(sum(float(p.amount or 0) for p in parts), 2)
+    doc = find_invoice_document(session, part.tenant_id, number)
+    if doc is not None:
+        doc.amount = total
+        return
+    # Групповая накладная: её копия — запись-документ с card_id IS NULL,
+    # find_invoice_document такие не ищет (у них своя ветка).
+    if part.writeoff_group_id is not None:
+        group_doc = session.query(models.Transaction).filter(
+            models.Transaction.tenant_id == part.tenant_id,
+            models.Transaction.is_document == True,  # noqa: E712
+            models.Transaction.writeoff_group_id == part.writeoff_group_id,
+        ).first()
+        if group_doc is not None:
+            group_doc.amount = total
+
+
+def _apply_part_amount(session, part, new_amount, actor):
+    """Новая сумма доли накладной: остаток, статус, копия, итог группы."""
+    card = get_tenant_object(session, models.Card, part.card_id, actor,
+                              detail="Карточка не найдена")
+    ledger = _ledger_rows(session, part.card_id, actor)
+    invoice_like = bool(part.is_warehouse_writeoff or (part.invoice_number or "").strip())
+    if invoice_like and card is not None:
+        _check_part_amount(part, card, ledger, new_amount)
+    part.amount = new_amount
+    session.flush()
+    if card is not None:
+        sync_card_remainder(session, card, actor, ledger)
+        sync_group_total_of_card(session, card, actor)
+    _sync_document_amount(session, part, actor)
+
+
+def _apply_document_amount(session, doc, new_amount, actor):
+    """Новая сумма копии накладной — раскладывается по её долям.
+
+    Доли берутся из реестра по номеру накладной: это те же строки, на
+    которых лежат деньги, — поэтому остатки и статусы сделок
+    пересчитываются вместе с ними.
+    """
+    number = (doc.invoice_number or "").strip()
+    if not number:
+        raise HTTPException(
+            status_code=400,
+            detail="У накладной нет номера — править сумму негде.",
+        )
+    parts = invoice_parts(session, doc.tenant_id, number)
+    if not parts:
+        raise HTTPException(
+            status_code=400,
+            detail=("У накладной нет долей по сделкам — править сумму негде. "
+                    "Правьте сумму сделки."),
+        )
+    shares = split_invoice_amount(parts, new_amount)
+    touched = []
+    for part, share in zip(parts, shares):
+        card = get_tenant_object(session, models.Card, part.card_id, actor,
+                                 detail="Карточка не найдена")
+        ledger = _ledger_rows(session, part.card_id, actor)
+        if card is not None:
+            _check_part_amount(part, card, ledger, share)
+        part.amount = share
+        touched.append((card, ledger))
+    session.flush()
+    for card, ledger in touched:
+        if card is None:
+            continue
+        sync_card_remainder(session, card, actor, ledger)
+        sync_group_total_of_card(session, card, actor)
+    doc.amount = new_amount
+
+
+def apply_invoice_amount(session, tx, actor, new_amount):
+    """Применить новую сумму накладной — так, чтобы деньги сдвинулись.
+
+    Направления:
+      * правится ДОЛЯ (запись реестра с номером накладной) — сумма
+        применяется к доле, остаток и статус сделки пересчитываются, копия
+        накладной в «Документах» подтягивает сумму долей, итог группы
+        (если сделка в группе) — тоже;
+      * правится КОПИЯ (is_document=True) — новая сумма накладной
+        раскладывается по её долям пропорционально, остатки и статусы
+        сделок пересчитываются;
+      * запись без сделки — просто поле, как раньше.
+    """
+    new_amount = round(float(new_amount), 2)
+    if tx.is_document:
+        _apply_document_amount(session, tx, new_amount, actor)
+    elif tx.card_id is not None:
+        _apply_part_amount(session, tx, new_amount, actor)
+    else:
+        tx.amount = new_amount

@@ -178,8 +178,8 @@ def card_remaining_amount(session, card: models.Card) -> float:
     return max(0.0, round(total - card_issued_total(session, card), 2))
 
 
-def recompute_group_total(session, group: models.WriteoffGroup, rows_by_card=None):
-    """Сумма группы = Σ ОСТАТКОВ карточек, а не их полных сумм.
+def recompute_group_total(session, group, rows_by_card=None):
+    """Итог группы: у открытой — сумма остатков карточек, у выписанной — сумма долей.
 
     Жалоба 04.11 (кейс ВТФ/АВКО): по карточке выписана часть суммы одной
     накладной, остаток собирается в группу — и групповая накладная тянула
@@ -191,7 +191,23 @@ def recompute_group_total(session, group: models.WriteoffGroup, rows_by_card=Non
     (ledger_rows_by_card), а не по SELECT'у на карточку. Уже прочитанные
     строки можно передать (rows_by_card) — тогда пересчёт вообще не ходит
     в базу.
+
+    ВЫПИСАННАЯ группа (жалоба владельца 27.12.2026): её итог — сумма
+    выписанной накладной (доли накладной), а НЕ сумма остатков карточек.
+    Раньше обе ветки считались остатками, и любая правка суммы сделки в
+    выписанной группе переписывала итог группы на остатки: накладная на
+    2 400,00 превращалась в «500,00» — число, не относящееся ни к
+    накладной, ни к группе. Доли выписанной накладной лежат в реестре
+    (записи с writeoff_group_id группы), поэтому итог выписанной группы —
+    их сумма. Карточки с частичной долей из группы вышли, но их доли в
+    накладную входят — считаются по всем записям группы, а не только по
+    её нынешним карточкам.
     """
+    if group.written_off:
+        parts = group_parts_by_group(session, [group.id]).get(group.id, [])
+        group.total_amount = round(
+            sum(float(part.get("amount") or 0) for part in parts), 2)
+        return group.total_amount
     cards = list(group.cards)
     if rows_by_card is None:
         rows_by_card = ledger_rows_by_card(session, [card.id for card in cards])

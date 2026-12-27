@@ -131,26 +131,118 @@ def test_full_coverage_deletes_remainder_and_closes_card(client, manager, db,
 # Случаи, которые пересчёт не должен затрагивать
 # ---------------------------------------------------------------------------
 
-def test_document_amount_patch_does_not_touch_card(client, manager, db,
-                                                   make_card, make_transaction):
-    """Правка суммы КОПИИ-документа не трогает сделку: документ — копия, не деньги.
+def test_document_amount_patch_moves_money_to_parts(client, manager, db,
+                                                    make_card, make_transaction):
+    """Правка суммы КОПИИ-документа переносится на долю накладной.
 
-    Его номер повторяет оригинал по дизайну, сумма его ни на что не влияет.
+    Дефект (жалоба владельца 27.12.2026): карточка сделки правит сумму
+    копии в «Документах» («Накладные» → «Изменить») — а копия не деньги.
+    Ответ был 200, интерфейс показывал новую сумму, а остаток сделки и
+    «выписано» оставались прежними: по деньгам ничего не менялось.
+
+    Теперь новая сумма раскладывается по долям накладной, а остаток
+    сделки пересчитывается.
     """
     _, h = manager
     card, tx1, tx2 = _base_layout(make_card, make_transaction)
     doc = make_transaction(card, is_document=True, invoice_number="ТН-1",
-                           amount=100.0)
+                           amount=400.0)
 
     r = _patch(client, h, doc.id, {"amount": 250.0})
     assert r.status_code == 200, r.text
 
     _reload(db)
+    fresh_tx1 = db.query(models.Transaction).filter(
+        models.Transaction.id == tx1.id).first()
+    assert round(float(fresh_tx1.amount), 2) == 250.0, "доля накладной не переехала"
+    remainder = next(t for t in _ledger(db, card.id)
+                     if not (t.invoice_number or "").strip())
+    assert round(float(remainder.amount), 2) == 750.0, "остаток сделки не пересчитан"
     fresh_card = db.query(models.Card).filter(models.Card.id == card.id).first()
     assert fresh_card.status == "На списание"
-    ledger = {t.id: t for t in _ledger(db, card.id)}
-    assert round(float(ledger[tx1.id].amount), 2) == 400.0
-    assert round(float(ledger[tx2.id].amount), 2) == 600.0
+    # Копия в «Документах» осталась в согласии с долями.
+    fresh_doc = db.query(models.Transaction).filter(
+        models.Transaction.id == doc.id).first()
+    assert round(float(fresh_doc.amount), 2) == 250.0
+
+
+def test_part_amount_patch_syncs_document_copy(client, manager, db,
+                                               make_card, make_transaction):
+    """Правка суммы ДОЛИ — копия накладной в «Документах» подтягивает.
+
+    Симметричная часть предыдущего: накладная — одна сущность, и её сумма
+    = Σ долей по сделкам. Раньше копия оставалась с прежней суммой, и
+    «Документы» показывали не то, что в реестре.
+    """
+    _, h = manager
+    card, tx1, tx2 = _base_layout(make_card, make_transaction)
+    doc = make_transaction(card, is_document=True, invoice_number="ТН-1",
+                           amount=400.0)
+
+    r = _patch(client, h, tx1.id, {"amount": 100.0})
+    assert r.status_code == 200, r.text
+
+    _reload(db)
+    fresh_doc = db.query(models.Transaction).filter(
+        models.Transaction.id == doc.id).first()
+    assert round(float(fresh_doc.amount), 2) == 100.0, "копия не подтянула сумму"
+    remainder = next(t for t in _ledger(db, card.id)
+                     if not (t.invoice_number or "").strip())
+    assert round(float(remainder.amount), 2) == 900.0
+
+
+def test_document_amount_patch_splits_between_cards(client, manager, db,
+                                                   make_card, make_transaction):
+    """Накладная на двух сделках: новая сумма раскладывается по долям.
+
+    Накладная — физический документ: её сумма = Σ долей («2 сделки — 1
+    накладная»). Правка суммы накладной делится между сделками в прежнем
+    соотношении, и у каждой сделки пересчитывается свой остаток.
+    """
+    _, h = manager
+    a = make_card(title="А", total_amount=1000.0, status="На списание")
+    b = make_card(title="Б", total_amount=1000.0, status="На списание")
+    part_a = make_transaction(a, amount=600.0, invoice_number="ТН-9")
+    make_transaction(a, amount=400.0)
+    part_b = make_transaction(b, amount=200.0, invoice_number="ТН-9")
+    make_transaction(b, amount=800.0)
+    doc = make_transaction(a, is_document=True, invoice_number="ТН-9",
+                           amount=800.0)
+
+    r = _patch(client, h, doc.id, {"amount": 400.0})
+    assert r.status_code == 200, r.text
+
+    _reload(db)
+    fresh_a = db.query(models.Transaction).filter(
+        models.Transaction.id == part_a.id).first()
+    fresh_b = db.query(models.Transaction).filter(
+        models.Transaction.id == part_b.id).first()
+    # 600 и 200 из 800 → 300 и 100 из 400.
+    assert round(float(fresh_a.amount), 2) == 300.0
+    assert round(float(fresh_b.amount), 2) == 100.0
+    rest_a = next(t for t in _ledger(db, a.id)
+                  if not (t.invoice_number or "").strip())
+    rest_b = next(t for t in _ledger(db, b.id)
+                  if not (t.invoice_number or "").strip())
+    assert round(float(rest_a.amount), 2) == 700.0
+    assert round(float(rest_b.amount), 2) == 900.0
+
+
+def test_document_amount_patch_without_parts_rejected(client, manager, db,
+                                                      make_card, make_transaction):
+    """Копия накладной без долей по сделкам — 400, а не «применилось в пустоту».
+
+    Раньше такая правка отвечала 200 и меняла только копию: деньги не
+    двигались, а интерфейс показывал новую сумму.
+    """
+    _, h = manager
+    card = make_card(title="Сделка", total_amount=500.0, status="На списание")
+    doc = make_transaction(card, is_document=True, invoice_number="ТН-77",
+                           amount=100.0)
+
+    r = _patch(client, h, doc.id, {"amount": 250.0})
+    assert r.status_code == 400, r.text
+    assert "долей" in r.json()["detail"], r.json()["detail"]
 
 
 def test_row_without_card_is_patched_without_recalc(client, manager, db,

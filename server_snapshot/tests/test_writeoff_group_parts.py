@@ -678,3 +678,51 @@ def test_annul_partial_invoice_restores_group(client, manager, admin, db, make_c
     assert {log.card_id for log in logs} == {a.id, b.id, c.id}
     assert any("доля" in (log.details or "") for log in logs), \
         "журнал не упоминает возвращённые доли"
+
+
+# ---------------------------------------------------------------------------
+# 4. Итог выписанной группы (27.12.2026)
+# ---------------------------------------------------------------------------
+
+def test_written_off_group_total_is_invoice_sum(client, manager, db, make_card):
+    """Итог выписанной группы — сумма её накладной, а не сумма остатков.
+
+    Дефект (жалоба владельца 27.12.2026): итог группы считался как Σ остатков
+    карточек ВСЕГДА, и любая правка суммы сделки в выписанной группе
+    переписывала его: накладная на 300,00 превращалась в «50,00» — число,
+    не относящееся ни к накладной, ни к группе.
+    """
+    _, mh = manager
+    group_id, (a, b) = _mk_group(client, db, make_card, mh)
+
+    r = _issue_parts(client, mh, group_id, [
+        {"card_id": a.id, "amount": 100.0},
+        {"card_id": b.id, "amount": 200.0},
+    ])
+    assert r.status_code == 200, r.text
+    assert round(float(r.json()["total_amount"]), 2) == 300.0
+
+    # Правка суммы сделки, оставшейся в выписанной группе.
+    changed = client.patch(f"/cards/{a.id}", headers=mh, json={"total_amount": 150.0})
+    assert changed.status_code == 200, changed.text
+
+    _reload(db)
+    group = db.get(models.WriteoffGroup, group_id)
+    assert group.written_off is True
+    assert round(float(group.total_amount), 2) == 300.0, \
+        "итог выписанной группы переписан остатками карточек"
+
+
+def test_card_amount_change_updates_open_group_total(client, manager, db, make_card):
+    """Открытая группа: итог = Σ остатков её карточек (как раньше)."""
+    _, mh = manager
+    group_id, (a, b) = _mk_group(client, db, make_card, mh)
+
+    changed = client.patch(f"/cards/{a.id}", headers=mh, json={"total_amount": 150.0})
+    assert changed.status_code == 200, changed.text
+
+    _reload(db)
+    group = db.get(models.WriteoffGroup, group_id)
+    assert group.written_off is False
+    assert round(float(group.total_amount), 2) == 350.0, \
+        "итог открытой группы не пересчитан (150 + 200)"

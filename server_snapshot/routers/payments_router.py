@@ -26,6 +26,7 @@ from services.invoices import (
     repoint_invoice_document,
 )
 from services.payments import add_invoice as add_invoice_svc
+from services.payments import apply_invoice_amount
 from services.payments import delete_transaction as delete_transaction_svc
 from services.payments import issue_invoice as issue_invoice_svc
 from services.payments import tx_dict
@@ -536,6 +537,14 @@ def update_transaction_checkboxes(transaction_id: int, updates: schemas.Transact
         db.expire_all()
         tx = get_tenant_object(db, models.Transaction, transaction_id, current_user, detail="Транзакция не найдена")
         update_data = updates.model_dump(exclude_unset=True) if hasattr(updates, 'model_dump') else updates.dict(exclude_unset=True)
+        # Сумма накладной — не просто поле: она тянет за собой остаток сделки,
+        # статус сделки, копию в «Документах» и итог группы. Поэтому её правит
+        # сервис (services.payments.apply_invoice_amount), а не общий setattr.
+        # Раньше правка копии документа (как это делает карточка сделки —
+        # «Накладные» → «Изменить») меняла ТОЛЬКО копию: деньги, остаток и
+        # «выписано» оставались прежними, а ответ был 200 (жалоба владельца
+        # 27.12.2026).
+        amount_requested = update_data.pop("amount", None)
         # V7 (пункт 17 плана v2): is_invoice_doc / is_bill_doc — флаги
         # «оригинал ТН у нас» и «оригинал счёта у нас». Каноническое место
         # хранения — запись-документ (is_document=True): её читают «Документы»
@@ -605,9 +614,9 @@ def update_transaction_checkboxes(transaction_id: int, updates: schemas.Transact
         # вернуть инвариант, который система чинит в шести местах. Правильный
         # путь для пользователя — поменять сумму сделки, и остаток пересчитается
         # сам. Поэтому говорим это прямо вместо тихой подмены значения.
-        if "amount" in update_data and not tx.is_document and tx.card_id is not None:
+        if amount_requested is not None and not tx.is_document and tx.card_id is not None:
             _is_remainder = not tx.is_warehouse_writeoff and not (tx.invoice_number or "").strip()
-            if _is_remainder and update_data.get("amount") is not None:
+            if _is_remainder:
                 raise HTTPException(
                     status_code=400,
                     detail=("Запись остатка производная: её сумма равна сумме сделки "
@@ -649,60 +658,16 @@ def update_transaction_checkboxes(transaction_id: int, updates: schemas.Transact
                     detail=(f"Накладная {tx.invoice_number.strip()} уже есть по этой сделке "
                             f"(запись #{duplicate.id}). Второй раз тот же номер поставить нельзя."),
                 )
-        # V4 (аудит прода 19.09): правка суммы ТН раньше не пересчитывала
-        # запись-остаток и статус карточки — реестр расходился с напечатанными
-        # накладными. Формула и ветки — как в add_invoice (services/payments.py,
-        # блок «Инварианты как во всей системе») и в PATCH /cards/{id}
-        # (card_details_router.update_card): запись-остаток = сумма сделки −
-        # выписанное; вторую копию формулы плодить нельзя, ветка создания
-        # остатка — только из «Сборки» и дальше, как в PATCH /cards/{id}.
-        # Документы и записи без карточки правятся как раньше, без пересчёта.
-        if "amount" in update_data and not tx.is_document and tx.card_id is not None:
-            db.flush()  # autoflush=False: SELECT ниже обязан увидеть правку суммы
-            card = get_tenant_object(db, models.Card, tx.card_id, current_user, detail="Карточка не найдена")
-            ledger = tenant_query(db, models.Transaction, current_user).filter(
-                models.Transaction.card_id == tx.card_id,
-                models.Transaction.is_document == False,
-            ).all()
-            # Валидация против остатка — только для записей-накладных
-            # (складское списание или номер): сумму остатка сам остаток
-            # не ограничивает, он производный.
-            invoice_like = bool(tx.is_warehouse_writeoff or (tx.invoice_number or "").strip())
-            if invoice_like and card is not None:
-                others_issued = round(sum(float(t.amount or 0) for t in ledger
-                                          if t.id != tx.id
-                                          and (t.is_warehouse_writeoff or (t.invoice_number or "").strip())), 2)
-                available = round(float(card.total_amount or 0) - others_issued, 2)
-                # FIX 2026-09-30 (аудит денег): available уже округлено до копеек,
-                # а tx.amount приходит из Numeric(12,2), который диалект квантует
-                # при чтении, — обе стороны чистые, допуск не нужен. С ним правка
-                # накладной на копейку сверх остатка проходила молча.
-                if float(tx.amount or 0) > available:
-                    raise HTTPException(status_code=400,
-                        detail=f"Сумма накладной ({round(float(tx.amount or 0), 2)}) больше остатка по сделке ({available})")
-            if card is not None:
-                issued_total = round(sum(float(t.amount or 0) for t in ledger
-                                         if t.is_warehouse_writeoff or (t.invoice_number or "").strip()), 2)
-                new_rest = round(float(card.total_amount or 0) - issued_total, 2)
-                remainder = next((t for t in ledger
-                                  if not t.is_warehouse_writeoff and not (t.invoice_number or "").strip()), None)
-                if remainder is not None:
-                    # FIX 2026-09-26 (аудит денег): «остаток исчерпан» —
-                    # округление до копеек, а не MONEY_EPSILON. Иначе остаток
-                    # в одну копейку закрывал сделку и запись-остаток
-                    # УДАЛЯЛАСЬ, то есть деньги исчезали из реестра.
-                    if money_is_zero(new_rest):
-                        db.delete(remainder)
-                    else:
-                        remainder.amount = new_rest
-                elif money_is_present(new_rest) and card.status in ("Сборка", "На списание", "Закрыто"):
-                    db.add(models.Transaction(
-                        company_name=card.title, amount=new_rest,
-                        store_location=card.store_location, card_id=card.id,
-                        tenant_id=card.tenant_id,
-                    ))
-                if card.status in ("На списание", "Закрыто"):
-                    card.status = writeoff_status_for(card, ledger)
+        # Правка суммы — через сервис: он переносит её на настоящие записи
+        # реестра (копия документа сама по себе не деньги), пересчитывает
+        # остаток и статус сделки, подтягивает сумму в копию накладной и
+        # пересчитывает итог группы. Формулы и ветки — те же, что в
+        # add_invoice (services/payments.py, блок «Инварианты как во всей
+        # системе») и в PATCH /cards/{id} (card_details_router.update_card):
+        # запись-остаток = сумма сделки − выписанное; вторую копию формулы
+        # здесь плодить нельзя.
+        if amount_requested is not None:
+            apply_invoice_amount(db, tx, current_user, amount_requested)
         db.commit()
         db.refresh(tx)
         # Волна D: payment.updated — правка реестра (галочки, дата, статус
