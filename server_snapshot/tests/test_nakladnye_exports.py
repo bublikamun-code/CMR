@@ -24,11 +24,13 @@
 
 Часть тестов фиксирует ЗАМЕЧЕННЫЕ ДЕФЕКТЫ (прод-код не чинился, тесты
 документируют фактическое поведение и падают, когда дефект починят):
-  * имя файла в Content-Disposition собирается из doc_type/doc_series/doc_number
-    без учёта кодировки → кириллица роняет ответ (см. тест с doc_type=«ТТН»);
   * несуществующий supplier_id в create → 500 (FK), в patch → 409 «уже принята»;
   * в ответе `supplier` отдаётся поставщик чужого tenant'а, если его id
     заслан в накладную.
+
+Починенные дефекты (27.12.2026, аудит безопасности) закреплены здесь же
+обратными тестами: кириллица в имени файла выгрузки, формульная инъекция
+в XLSX и битое количество в позиции товара.
 """
 import io
 import itertools
@@ -168,7 +170,8 @@ def test_excel_export_sets_filename_and_content_type(client, manager, db):
     response = client.get(f"/nakladnye/{nak.id}/excel", headers=headers)
     assert response.status_code == 200, response.text
     assert response.headers["content-disposition"] == \
-        'attachment; filename="nak_doc_TTN1234567.xlsx"'
+        ('attachment; filename="nak_doc_TTN1234567.xlsx"; '
+         "filename*=UTF-8''nak_doc_TTN1234567.xlsx")
     assert response.headers["content-type"] == (
         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
     )
@@ -181,8 +184,10 @@ def test_excel_export_filename_falls_back_to_id(client, manager, db):
 
     response = client.get(f"/nakladnye/{nak.id}/excel", headers=headers)
     assert response.status_code == 200, response.text
+    # Имя файла идёт по RFC 5987: ASCII-версия в filename=, полное — в filename*.
     assert response.headers["content-disposition"] == \
-        f'attachment; filename="nak_doc_{nak.id}.xlsx"'
+        (f'attachment; filename="nak_doc_{nak.id}.xlsx"; '
+         f"filename*=UTF-8''nak_doc_{nak.id}.xlsx")
 
 
 def test_excel_export_survives_missing_amounts(client, manager, db):
@@ -248,35 +253,98 @@ def test_excel_export_of_foreign_nakladnaya_is_404_even_without_openpyxl(
     assert response.json()["detail"] == "Накладная не найдена"
 
 
-def test_excel_export_filename_with_cyrillic_series_breaks_response(
-        raw_client, manager, db):
-    """ДЕФЕКТ: кириллица в серии/типе роняет выгрузку в 500.
+def test_excel_export_filename_with_cyrillic_series_works(client, manager, db):
+    """Кириллица в серии/типе больше не роняет выгрузку в 500.
 
-    Имя файла подставляется в Content-Disposition сырым текстом, а HTTP-заголовки
-    кодируются latin-1: «ТТН» в серии (штатный тип документа!) даёт
-    UnicodeEncodeError → 500 вместо файла. Проверка зафиксирована как есть,
-    потому что без неё дефект вернётся незаметно: тесты соседей касаются
-    только 404-ветки, а имя файла там не собирается.
+    Раньше имя файла подставлялось в Content-Disposition сырым текстом, а
+    HTTP-заголовки кодируются latin-1: «ТТН» в серии (штатный тип документа!)
+    давал UnicodeEncodeError → 500 вместо файла. Теперь имя файла
+    санитизируется, в `filename=` кладётся ASCII-версия, полное UTF-8-имя —
+    в `filename*` (RFC 5987).
 
-    Ожидаемое поведение после починки — 200 и RFC 5987
-    (`filename*=UTF-8''...`), поэтому тест помечен как xfail-строгий только
-    на ожидаемый код: как только ручка начнёт отдавать файл, тест упадёт
-    и заставит обновить утверждение.
+    Тест был помечен как xfail на ожидаемый 500; после починки он закрепляет
+    правильное поведение — чтобы дефект не вернулся.
     """
     _user, headers = manager
     broken = _nak(db, doc_type="ТТН", doc_series="ТТН", doc_number="4881030")
-    working = _nak(db, doc_type=None, doc_series="TTN", doc_number="4881031")
 
-    failed = raw_client.get(f"/nakladnye/{broken.id}/excel", headers=headers)
-    assert failed.status_code == 500, (
-        f"ожидался зафиксированный дефект (500 на кириллице в имени файла), "
-        f"получено {failed.status_code}: {failed.text[:200]}"
-    )
+    response = client.get(f"/nakladnye/{broken.id}/excel", headers=headers)
+    assert response.status_code == 200, response.text
+    disposition = response.headers["content-disposition"]
+    assert disposition.startswith("attachment; filename=")
+    # ASCII-версия имени — без кириллицы и без управляющих символов.
+    ascii_name = disposition.split('filename="')[1].split('"')[0]
+    assert ascii_name.isascii(), ascii_name
+    # Полное имя — в RFC 5987-части, кириллица там закодирована.
+    assert "filename*=UTF-8''" in disposition
+    assert "%D0%A2%D0%A2%D0%9D" in disposition, disposition
 
-    # Тот же документ с латинской серией выгружается — триггер именно в имени.
-    ok = raw_client.get(f"/nakladnye/{working.id}/excel", headers=headers)
-    assert ok.status_code == 200, ok.text
-    assert ok.headers["content-disposition"] == 'attachment; filename="nak_doc_TTN4881031.xlsx"'
+
+def test_excel_export_escapes_formula_in_supplier_name(client, manager, db):
+    """Название поставщика, начинающееся с «=», не должно стать формулой.
+
+    openpyxl сам превращает строку, начинающуюся с «=», в формулу: в XML
+    книги появляется элемент <f>, и Excel выполняет её при открытии файла.
+    Значит клиент с названием «=HYPERLINK("http://evil","клик")» выполнил бы
+    код у того, кто открыл выгрузку (аудит безопасности 27.12.2026).
+    """
+    _user, headers = manager
+    payload = '=HYPERLINK("http://evil.example","клик")'
+    nak = _nak(db, doc_type="ТТН", doc_series="TTN", doc_number="4881040",
+               supplier_name=payload)
+
+    response = client.get(f"/nakladnye/{nak.id}/excel", headers=headers)
+    assert response.status_code == 200, response.text
+    workbook = load_workbook(io.BytesIO(response.content))
+    sheet = workbook.active
+    values = [c.value for row in sheet.iter_rows() for c in row]
+    assert payload in values, "значение поставщика должно сохраниться как есть"
+    # В книге не должно быть ни одной формулы.
+    formulas = [c.value for row in sheet.iter_rows() for c in row
+                if c.data_type == "f"]
+    assert formulas == [], formulas
+
+
+def test_products_export_survives_broken_qty(client, manager, db):
+    """Битое количество в одной позиции не роняет выгрузку товаров.
+
+    Раньше qty="abc" давал TypeError → 500 на ВСЮ выгрузку товаров: одна
+    испорченная позиция в одной старой накладной блокировала отчёт целиком
+    (аудит безопасности 27.12.2026). Теперь значение остаётся видимым как
+    текст, а сумма по такой позиции пуста.
+    """
+    _user, headers = manager
+    _nak(db, doc_series="TTN", doc_number="4881050",
+         products_json=_products(
+             {"name": "Лампа LED", "qty": 2, "unit": "шт", "price_no_vat": 5.0},
+             {"name": "Битая позиция", "qty": "abc", "price_no_vat": 10.0},
+         ))
+
+    response = client.get("/nakladnye/export/products-excel", headers=headers)
+    assert response.status_code == 200, response.text
+    rows = _xlsx_rows(response.content)
+    assert len(rows) == 3, rows
+    assert rows[1][6] == "Лампа LED"
+    assert rows[2][6] == "Битая позиция"
+    assert rows[2][7] == "abc", "битое количество остаётся видимым, а не превращается в ноль"
+    assert rows[2][10] in (None, ""), "сумма по нечисловой позиции не выдумывается"
+
+
+def test_nakladnaya_create_rejects_non_numeric_qty(client, manager, db):
+    """Нечисловое количество не принимается на входе (422).
+
+    Битые данные больше не попадают в базу, а выгрузка товаров не падает
+    (аудит безопасности 27.12.2026).
+    """
+    _user, headers = manager
+    response = client.post("/nakladnye", headers=headers, json={
+        "supplier_name": "ООО «Ромашка»",
+        "doc_series": "TTN",
+        "doc_number": "4881060",
+        "products": [{"name": "Лампа", "qty": "abc"}],
+    })
+    assert response.status_code == 422, response.text
+    assert "числом" in response.text, response.text
 
 
 # ---------------------------------------------------------------------------

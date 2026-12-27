@@ -20,6 +20,8 @@ import models_tenant
 import schemas
 from auth import get_current_user, require_role
 from database import get_db
+from download_names import content_disposition, sanitize_download_name
+from export_safety import to_number, write_xlsx_cell
 from services.nakladnye import (
     commit_with_doc_key_guard,
     effective_amounts,
@@ -36,6 +38,30 @@ from tenant_policy import (
 logger = logging.getLogger(__name__)
 
 _APP_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def _product_numbers(product):
+    """Количество, цена и сумма позиции товара.
+
+    Количество и цена могут быть битыми в старых накладных (qty="abc"): выгрузка
+    обязана отдавать файл, а не падать в 500 на одной позиции (аудит
+    27.12.2026). Нечисловое значение пишем как есть — оператор увидит аномалию,
+    а не выдуманный ноль; сумма в такой строке остаётся пустой.
+    """
+    qty_raw = product.get("qty")
+    price_raw = product.get("price_no_vat")
+    qty = to_number(qty_raw)
+    price = to_number(price_raw)
+    if qty is None:
+        qty = 0 if qty_raw is None or not str(qty_raw).strip() else qty_raw
+    if price is None:
+        price = 0 if price_raw is None or not str(price_raw).strip() else price_raw
+    if isinstance(qty, (int, float)) and isinstance(price, (int, float)):
+        total = round(qty * price, 2)
+    else:
+        total = ""
+    return qty, price, total
+
 UPLOAD_DIR = os.path.abspath(
     os.environ.get("CRM_UPLOADS_DIR")
     or os.path.join(os.environ.get("CRM_DATA_DIR") or _APP_DIR, "uploads")
@@ -590,7 +616,10 @@ def get_nakladnaya_excel(
         bold = Font(bold=True)
         for i, (label, val) in enumerate(info, 1):
             ws.cell(row=i, column=1, value=label).font = bold
-            ws.cell(row=i, column=2, value=val)
+            # FIX 2026-12-27 (аудит безопасности): значение из БД пишем
+            # безопасно — строка, начинающаяся с «=», иначе выполняется
+            # в Excel как формула (openpyxl сам делает из неё формулу).
+            write_xlsx_cell(ws, i, 2, val)
 
         # Таблица товаров
         row_start = len(info) + 2
@@ -601,14 +630,12 @@ def get_nakladnaya_excel(
             cell.alignment = Alignment(horizontal="center")
 
         for i, p in enumerate(products, row_start + 1):
-            qty = p.get("qty") or 0
-            price = p.get("price_no_vat") or 0
-            total = round(qty * price, 2)
-            ws.cell(row=i, column=1, value=p.get("name", ""))
-            ws.cell(row=i, column=2, value=qty)
-            ws.cell(row=i, column=3, value=p.get("unit", ""))
-            ws.cell(row=i, column=4, value=price)
-            ws.cell(row=i, column=5, value=total)
+            qty, price, total = _product_numbers(p)
+            write_xlsx_cell(ws, i, 1, p.get("name", ""))
+            write_xlsx_cell(ws, i, 2, qty)
+            write_xlsx_cell(ws, i, 3, p.get("unit", ""))
+            write_xlsx_cell(ws, i, 4, price)
+            write_xlsx_cell(ws, i, 5, total)
 
         for col in ws.columns:
             max_len = max(len(str(c.value or "")) for c in col)
@@ -620,11 +647,18 @@ def get_nakladnaya_excel(
         buf.seek(0)
 
         fname = f"nak_{nak.doc_type or 'doc'}_{nak.doc_series or ''}{nak.doc_number or nak.id}.xlsx"
+        # FIX 2026-12-27 (аудит безопасности): имя файла собирается из
+        # doc_type/doc_series/doc_number — то есть из кириллицы («ТН»,
+        # «ВХ-501»). Starlette кодирует значения заголовков в latin-1, и
+        # ответ падал 500 на КАЖДОЙ накладной (кнопка «📊 Excel» не
+        # работала никогда). Здесь то же правило, что в выгрузке чек-листов:
+        # ASCII-имя в filename= и полное UTF-8-имя в filename* (RFC 5987).
+        safe_fname = sanitize_download_name(fname)
         from fastapi.responses import StreamingResponse
         return StreamingResponse(
             buf,
             media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            headers={"Content-Disposition": f'attachment; filename="{fname}"'},
+            headers={"Content-Disposition": content_disposition(safe_fname)},
         )
     finally:
         db.close()
@@ -674,20 +708,20 @@ def export_products_excel(
                 continue
             products = parse_products(nak)
             for p in products:
-                qty = p.get("qty") or 0
-                price = p.get("price_no_vat") or 0
-                total = round(qty * price, 2)
-                ws.cell(row=row_num, column=1, value=nak.doc_date or "")
-                ws.cell(row=row_num, column=2, value=nak.supplier_name or "")
-                ws.cell(row=row_num, column=3, value=nak.doc_type or "")
-                ws.cell(row=row_num, column=4, value=nak.doc_series or "")
-                ws.cell(row=row_num, column=5, value=nak.doc_number or "")
-                ws.cell(row=row_num, column=6, value=nak.store or "")
-                ws.cell(row=row_num, column=7, value=p.get("name", ""))
-                ws.cell(row=row_num, column=8, value=qty)
-                ws.cell(row=row_num, column=9, value=p.get("unit", ""))
-                ws.cell(row=row_num, column=10, value=price)
-                ws.cell(row=row_num, column=11, value=total)
+                qty, price, total = _product_numbers(p)
+                # FIX 2026-12-27 (аудит безопасности): значения из БД пишем
+                # безопасно — «=» в начале значения превращается в формулу.
+                write_xlsx_cell(ws, row_num, 1, nak.doc_date or "")
+                write_xlsx_cell(ws, row_num, 2, nak.supplier_name or "")
+                write_xlsx_cell(ws, row_num, 3, nak.doc_type or "")
+                write_xlsx_cell(ws, row_num, 4, nak.doc_series or "")
+                write_xlsx_cell(ws, row_num, 5, nak.doc_number or "")
+                write_xlsx_cell(ws, row_num, 6, nak.store or "")
+                write_xlsx_cell(ws, row_num, 7, p.get("name", ""))
+                write_xlsx_cell(ws, row_num, 8, qty)
+                write_xlsx_cell(ws, row_num, 9, p.get("unit", ""))
+                write_xlsx_cell(ws, row_num, 10, price)
+                write_xlsx_cell(ws, row_num, 11, total)
                 row_num += 1
 
         for col in ws.columns:

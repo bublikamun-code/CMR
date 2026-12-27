@@ -1,11 +1,8 @@
 import contextlib
 import logging
 import os
-import re
-import unicodedata
 import uuid
 from pathlib import Path
-from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse
@@ -15,6 +12,11 @@ import models
 import schemas
 from auth import get_current_user
 from constants import MONEY_EPSILON
+from download_names import (
+    UNSAFE_NAME_CHARS,
+    content_disposition,
+    sanitize_download_name,
+)
 from services.writeoffs import money_is_present, money_is_zero
 from services.card_money import derive_payment_status
 from database import get_db
@@ -1099,10 +1101,10 @@ def pay_card(card_id: int, payload: schemas.CardPayRequest, db: Session = Depend
 # /checklists/{id}/invoice/download.
 
 
-_UNSAFE_NAME_CHARS = re.compile(r'[\x00-\x1f\x7f"\\/:*?<>|]')
-# Браузер и файловая система всё равно не примут длинное имя; обрезаем здесь,
-# чтобы не упереться в лимит заголовка (RFC 6266) на не-ASCII именах.
-MAX_DOWNLOAD_NAME_LEN = 120
+_UNSAFE_NAME_CHARS = UNSAFE_NAME_CHARS
+# Правила чистки имени файла и сборки заголовка вынесены в download_names.py:
+# ту же ошибку (кириллица в Content-Disposition → 500) повторяли выгрузки
+# накладных. Здесь остаются тонкие обёртки — на них ссылаются тесты.
 
 
 def _sanitize_download_name(name: str) -> str:
@@ -1117,18 +1119,7 @@ def _sanitize_download_name(name: str) -> str:
     прочие управляющие/служебные символы — иначе они либо ломают заголовок,
     либо подставляют в него произвольное значение filename.
     """
-    if not name:
-        return "attachment"
-    if "=?" in name:
-        with contextlib.suppress(Exception):
-            from email.header import decode_header, make_header
-            name = str(make_header(decode_header(name)))
-    # Сначала разделители пути (в т.ч. и обратный слэш), потом — управляющие
-    # символы: после basename в имени может остаться хвост вида "a\rb".
-    name = name.replace("\\", "/").split("/")[-1]
-    name = _UNSAFE_NAME_CHARS.sub("_", name).strip(" .")
-    name = name[:MAX_DOWNLOAD_NAME_LEN].strip(" .")
-    return name or "attachment"
+    return sanitize_download_name(name)
 
 
 def _content_disposition(filename: str) -> str:
@@ -1139,14 +1130,7 @@ def _content_disposition(filename: str) -> str:
     уходит в ``filename*=UTF-8''…`` (RFC 5987), а в кавычках — безопасная
     ASCII-транслитерация, которую понимают старые клиенты.
     """
-    ascii_fallback = unicodedata.normalize("NFKD", filename).encode(
-        "ascii", "ignore"
-    ).decode("ascii")
-    ascii_fallback = re.sub(r"\s+", "_", ascii_fallback).strip("._") or "attachment"
-    return (
-        f'attachment; filename="{ascii_fallback}"; '
-        f"filename*=UTF-8''{quote(filename, safe='')}"
-    )
+    return content_disposition(filename)
 
 
 def _file_download_response(file_path: str, stored_name: str) -> FileResponse:

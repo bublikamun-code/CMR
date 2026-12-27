@@ -5,6 +5,8 @@ from typing import List, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from export_safety import to_number
+
 
 MONEY_MAX = Decimal("9999999999.99")
 
@@ -901,6 +903,39 @@ def _check_nakladnaya_amounts(amount, vat_amount):
         )
 
 
+def _check_nakladnaya_products(products):
+    """Товары накладной: количество и цена — числа.
+
+    FIX 2026-12-27 (аудит безопасности): в базу попадали позиции с qty="abc",
+    и выгрузка товаров (GET /nakladnye/export/products-excel) падала в 500 на
+    одной битой позиции — выгрузка не отдавалась вовсе. Теперь такая позиция
+    не принимается на входе (422 с внятным текстом), а уже лежащие в базе
+    битые данные выгрузка переживает (export_safety.to_number).
+
+    Числовые строки приводятся к float: бот и OCR присылают «2» вместо 2.
+    """
+    if products is None:
+        return products
+    normalized = []
+    for index, item in enumerate(products, 1):
+        if not isinstance(item, dict):
+            raise ValueError(f"Позиция товара №{index}: ожидался список полей")
+        row = dict(item)
+        for field in ("qty", "price_no_vat"):
+            value = row.get(field)
+            if value is None:
+                continue
+            number = to_number(value)
+            if number is None:
+                raise ValueError(
+                    f"Позиция товара №{index}: «{field}» должно быть числом "
+                    f"(сейчас {value!r})"
+                )
+            row[field] = number
+        normalized.append(row)
+    return normalized
+
+
 class NakladnayaBase(BaseModel):
     supplier_id: Optional[int] = None
     supplier_name: Optional[str] = None
@@ -935,6 +970,11 @@ class NakladnayaBase(BaseModel):
     @classmethod
     def validate_money_amounts(cls, v):
         return validate_money(v, field_name="Сумма накладной")
+
+    @field_validator("products")
+    @classmethod
+    def validate_products(cls, v):
+        return _check_nakladnaya_products(v)
 
     @model_validator(mode="after")
     def validate_amounts(self):
@@ -979,6 +1019,11 @@ class NakladnayaUpdate(BaseModel):
     @classmethod
     def validate_money_amounts(cls, v):
         return validate_money(v, field_name="Сумма накладной")
+
+    @field_validator("products")
+    @classmethod
+    def validate_products(cls, v):
+        return _check_nakladnaya_products(v)
 
     @model_validator(mode="after")
     def validate_amounts(self):
