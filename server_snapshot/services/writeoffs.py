@@ -205,8 +205,22 @@ def recompute_group_total(session, group, rows_by_card=None):
     """
     if group.written_off:
         parts = group_parts_by_group(session, [group.id]).get(group.id, [])
-        group.total_amount = round(
-            sum(float(part.get("amount") or 0) for part in parts), 2)
+        if parts:
+            group.total_amount = round(
+                sum(float(part.get("amount") or 0) for part in parts), 2)
+            return group.total_amount
+        # Выписка «целиком» (legacy-путь без долей): у группы нет записей с
+        # writeoff_group_id, поэтому итог не из долей — берём сумму САМОЙ
+        # групповой накладной (запись-документ группы, card_id IS NULL).
+        # Без этого итог выписанной группы был 0,00 — а накладная на 300,00
+        # (аудит 27.12.2026).
+        doc = session.query(models.Transaction).filter(
+            models.Transaction.tenant_id == group.tenant_id,
+            models.Transaction.is_document == True,  # noqa: E712
+            models.Transaction.writeoff_group_id == group.id,
+        ).first()
+        if doc is not None:
+            group.total_amount = round(float(doc.amount or 0), 2)
         return group.total_amount
     cards = list(group.cards)
     if rows_by_card is None:

@@ -31,6 +31,49 @@ from services.writeoffs import (
 from tenant_policy import get_tenant_object, tenant_query
 
 
+def group_invoice_document(session, tenant_id, group_id):
+    """Копия групповой накладной: запись-документ группы (card_id IS NULL).
+
+    У групповой накладной своя ветка: find_invoice_document ищет копию по
+    номеру Среди документов с карточкой, а документ группы карточки не
+    имеет — иначе он не находился (аудит 27.12.2026).
+    """
+    return session.query(models.Transaction).filter(
+        models.Transaction.tenant_id == tenant_id,
+        models.Transaction.is_document == True,  # noqa: E712
+        models.Transaction.writeoff_group_id == group_id,
+    ).first()
+
+
+def sync_group_invoice_after_part_change(session, tenant_id, group_id, number,
+                                         exclude_id=None):
+    """Сумма групповой накладной = Σ её долей — и итог группы тому же.
+
+    Накладная — физический документ: её сумма = Σ долей по сделкам. Удаление
+    доли уменьшает накладную, и копия в «Документах» обязана уменьшиться
+    вместе с ней; иначе «сумма накладной ≠ Σ её долей» (аудит 27.12.2026).
+
+    exclude_id — удаляемая доля: сессия с autoflush=False, поэтому без
+    исключения строка ещё видна в запросе и в сумму попадает дважды.
+    """
+    doc = group_invoice_document(session, tenant_id, group_id)
+    if doc is None:
+        return None
+    parts = invoice_parts(session, tenant_id, number, exclude_id=exclude_id)
+    if parts:
+        doc.amount = round(sum(float(p.amount or 0) for p in parts), 2)
+    else:
+        session.delete(doc)
+    group = session.query(models.WriteoffGroup).filter(
+        models.WriteoffGroup.id == group_id,
+        models.WriteoffGroup.tenant_id == tenant_id,
+    ).first()
+    if group is not None:
+        session.flush()
+        recompute_group_total(session, group)
+    return doc
+
+
 @contextlib.contextmanager
 def rollback_on_error(session):
     """Откатить незавершённую операцию и поднять исходную ошибку дальше.
@@ -224,6 +267,14 @@ def _delete_transaction(session, transaction_id, actor):
         twins = []
         if was_invoice:
             returns.append((card_id, amount, store))
+        # Групповая доля: у группы своя копия накладной (card_id IS NULL),
+        # find_invoice_document её не видит. После удаления доли сумма
+        # накладной и итог группы должны уменьшиться вместе с ней, иначе
+        # «сумма накладной ≠ Σ её долей» (аудит 27.12.2026).
+        if tx.writeoff_group_id is not None:
+            sync_group_invoice_after_part_change(
+                session, tx.tenant_id, tx.writeoff_group_id, number,
+                exclude_id=tx.id)
     else:
         # Записи без номера (остатки, складские списания без накладной) —
         # прежняя логика пар внутри одной карточки.
@@ -674,16 +725,28 @@ def _add_invoice(session, card_id, payload, actor=None):
     # и в issue_invoice. Без неё дубль обходился бы через соседнюю дверь —
     # этот эндпоинт тоже создаёт запись реестра с номером накладной,
     # а issued_total в обоих местах суммирует все записи с номером.
-    # Пустой номер пропускаем: сюда можно добавить и запись без номера.
-    if (payload.invoice_number or "").strip():
-        duplicate = find_duplicate_invoice(existing, payload.invoice_number)
-        if duplicate is not None:
-            raise HTTPException(
-                status_code=400,
-                detail=(f"Накладная {payload.invoice_number.strip()} уже есть по этой "
-                        f"сделке (запись #{duplicate.id}). Второй раз тот же номер "
-                        f"добавить нельзя."),
-            )
+    #
+    # FIX 2026-12-27 (аудит 27.12.2026): запись БЕЗ номера через эту дверь
+    # больше не добавляется. Раньше она попадала в инвариантный блок как
+    # «запись-остаток», и тот переписывал её сумму на всю сумму сделки —
+    # пользователь просил 100, а получал 1000; а если запись-остаток уже
+    # была, вставка падала в 500 (IntegrityError на uq_remainder_per_card).
+    # Запись без номера — это остаток сделки, а не накладная; остаток
+    # создаётся в других местах и этим эндпоинтом не добавляется.
+    if not (payload.invoice_number or "").strip():
+        raise HTTPException(
+            status_code=400,
+            detail=("У накладной должен быть номер: запись без номера — это "
+                    "остаток сделки, а не накладная."),
+        )
+    duplicate = find_duplicate_invoice(existing, payload.invoice_number)
+    if duplicate is not None:
+        raise HTTPException(
+            status_code=400,
+            detail=(f"Накладная {payload.invoice_number.strip()} уже есть по этой "
+                    f"сделке (запись #{duplicate.id}). Второй раз тот же номер "
+                    f"добавить нельзя."),
+        )
 
     if payload.amount is not None:
         # сумму задал пользователь в форме — проверяем её против остатка
@@ -1048,11 +1111,26 @@ def split_invoice_amount(parts, new_total):
     """Новая сумма накладной по её долям — пропорционально.
 
     Накладная — физический документ, её сумма = Σ долей по сделкам. Правка
-    суммы накладной раскладывается по долям в прежнем соотношении;
-    округление до копеек добирает последняя доля, чтобы сумма долей
-    совпала с новой суммой ровно.
+    суммы накладной раскладывается по долям в прежнем соотношении.
+
+    Распределение — методом наибольшего остатка: доли считаются в копейках,
+    недостающие копейки достаются тем долям, у которых дробная часть
+    больше. Так сумма долей совпадает с новой суммой ровно, и НИ ОДНА доля
+    не может стать отрицательной.
+
+    FIX 2026-12-27 (аудит безопасности/денег, критичная находка): прежний
+    вариант округлял каждую долю, а последней отдавал «остаток» —
+    `new_total − acc`. При копеечной новой сумме (0,02 на четыре доли)
+    округления накапливались, последняя доля становилась −0,01, а такая
+    строка реестра роняла ВЕСЬ реестр оплат (500 на сериализации:
+    TransactionResponse.amount не принимает отрицательные суммы).
     """
     new_total = round(float(new_total), 2)
+    if new_total < 0:
+        raise HTTPException(
+            status_code=400,
+            detail="Сумма накладной не может быть отрицательной.",
+        )
     if len(parts) == 1:
         return [new_total]
     old_total = round(sum(float(p.amount or 0) for p in parts), 2)
@@ -1062,14 +1140,19 @@ def split_invoice_amount(parts, new_total):
             detail=("Доли накладной без суммы — разложить новую сумму не по чему. "
                     "Правьте сумму сделки."),
         )
-    shares = []
-    acc = 0.0
-    for part in parts[:-1]:
-        share = round(new_total * float(part.amount or 0) / old_total, 2)
-        shares.append(share)
-        acc = round(acc + share, 2)
-    shares.append(round(new_total - acc, 2))
-    return shares
+    # Целочисленные копейки: точное деление, без накопления ошибки округления.
+    total_cents = int(round(new_total * 100))
+    weights = [max(0.0, float(p.amount or 0)) for p in parts]
+    weight_sum = sum(weights)
+    exact = [total_cents * w / weight_sum for w in weights]
+    floors = [int(x // 1) for x in exact]
+    leftover = total_cents - sum(floors)
+    # Копейки достаются долям с наибольшей дробной частью (метод
+    # наибольшего остатка): сумма сходится ровно, доли неотрицательны.
+    order = sorted(range(len(exact)), key=lambda i: (exact[i] - floors[i], -i), reverse=True)
+    for k in range(leftover):
+        floors[order[k % len(order)]] += 1
+    return [round(cents / 100, 2) for cents in floors]
 
 
 def _check_part_amount(part, card, ledger, new_amount):
@@ -1083,6 +1166,13 @@ def _check_part_amount(part, card, ledger, new_amount):
         if t.id != part.id
         and (t.is_warehouse_writeoff or (t.invoice_number or "").strip())), 2)
     available = round(float(card.total_amount or 0) - others_issued, 2)
+    # Отрицательная доля недопустима: такая строка реестра роняет весь
+    # реестр оплат (TransactionResponse.amount не принимает минус).
+    if round(float(new_amount), 2) < 0:
+        raise HTTPException(
+            status_code=400,
+            detail="Сумма накладной не может быть отрицательной.",
+        )
     if round(float(new_amount), 2) > available:
         raise HTTPException(
             status_code=400,
@@ -1174,6 +1264,18 @@ def _apply_document_amount(session, doc, new_amount, actor):
         sync_card_remainder(session, card, actor, ledger)
         sync_group_total_of_card(session, card, actor)
     doc.amount = new_amount
+    # Групповой документ: итог группы пересчитываем по самой группе, а не
+    # по карточкам. Когда все карточки группы вышли, sync_group_total_of_card
+    # не вызывается ни для одной — и итог оставался прежним (накладная на 60
+    # при итоге группы 90, аудит 27.12.2026).
+    if doc.writeoff_group_id is not None:
+        group = session.query(models.WriteoffGroup).filter(
+            models.WriteoffGroup.id == doc.writeoff_group_id,
+            models.WriteoffGroup.tenant_id == doc.tenant_id,
+        ).first()
+        if group is not None:
+            session.flush()
+            recompute_group_total(session, group)
 
 
 def apply_invoice_amount(session, tx, actor, new_amount):

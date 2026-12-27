@@ -266,6 +266,77 @@ def test_row_without_card_is_patched_without_recalc(client, manager, db,
 
 
 # ---------------------------------------------------------------------------
+# Регресс: копеечная новая сумма не должна дать отрицательную долю
+# ---------------------------------------------------------------------------
+
+def test_split_invoice_amount_never_negative():
+    """Распределение суммы по долям не даёт отрицательных долей.
+
+    Прежний вариант округлял каждую долю, а последней отдавал «остаток»
+    (`new_total − acc`). При копеечной новой сумме округления
+    накапливались, и последняя доля становилась отрицательной. Такая
+    строка реестра роняла ВЕСЬ реестр оплат: TransactionResponse.amount
+    не принимает минус, и сериализация падала с 500 на весь tenant
+    (аудит 27.12.2026, критичная находка).
+    """
+    from services.payments import split_invoice_amount
+
+    class _Part:
+        def __init__(self, amount):
+            self.amount = amount
+
+    for parts_amount, new_total in (
+        ([100.0, 100.0, 100.0, 100.0], 0.02),
+        ([100.0, 100.0, 100.0, 100.0], 0.01),
+        ([100.0, 100.0, 100.0, 100.0], 0.03),
+        ([1000.0, 2000.0, 3000.0], 0.05),
+        ([100.0, 100.0, 100.0, 100.0], 2500.0),
+        ([33.33, 33.33, 33.34], 99.99),
+    ):
+        shares = split_invoice_amount([_Part(a) for a in parts_amount], new_total)
+        assert len(shares) == len(parts_amount), (parts_amount, new_total, shares)
+        assert all(s >= 0 for s in shares), (parts_amount, new_total, shares)
+        assert round(sum(shares), 2) == round(new_total, 2), (
+            parts_amount, new_total, shares)
+
+
+def test_document_amount_patch_with_tiny_amount_keeps_registry_valid(
+        client, manager, db, make_card, make_transaction):
+    """Копеечная правка накладной не ломает реестр оплат.
+
+    Сценарий: одна накладная на четырёх сделках, сумму опускают до 0,02 —
+    доли должны остаться неотрицательными, а реестр — отдавать 200, а не
+    500 (раньше в нём появлялась строка с amount = −0,01, и сериализация
+    реестра падала).
+    """
+    _, h = manager
+    parts = []
+    for i in range(4):
+        card = make_card(title=f"Копейка {i}", total_amount=100.0,
+                         status="На списание")
+        part = make_transaction(card, amount=100.0, invoice_number="ТН-К")
+        parts.append((card, part))
+    doc = make_transaction(parts[0][0], is_document=True, invoice_number="ТН-К",
+                           amount=400.0)
+
+    r = _patch(client, h, doc.id, {"amount": 0.02})
+    assert r.status_code == 200, r.text
+
+    _reload(db)
+    total = 0.0
+    for card, part in parts:
+        fresh = db.query(models.Transaction).filter(
+            models.Transaction.id == part.id).first()
+        assert float(fresh.amount) >= 0, f"доля отрицательная: {fresh.amount}"
+        total += round(float(fresh.amount), 2)
+    assert round(total, 2) == 0.02, total
+
+    # Реестр обязан отдаваться: отрицательных сумм в нём нет.
+    reg = client.get("/payments/transactions", headers=h)
+    assert reg.status_code == 200, reg.text
+
+
+# ---------------------------------------------------------------------------
 # Регресс: прежнее поведение правки номера сохраняется
 # ---------------------------------------------------------------------------
 

@@ -28,6 +28,7 @@ from services.invoices import (
 from services.payments import add_invoice as add_invoice_svc
 from services.payments import apply_invoice_amount
 from services.payments import delete_transaction as delete_transaction_svc
+from services.payments import group_invoice_document
 from services.payments import issue_invoice as issue_invoice_svc
 from services.payments import tx_dict
 from services.sqlite_writer import reserve_model_rows
@@ -460,7 +461,23 @@ def duplicate_as_document(transaction_id: int, db: Session = Depends(get_db), cu
         # (контракт владельца 04.11). FIX 2026-11-24: поиск по паре создавал
         # вторую копию той же накладной на второй сделке.
         result = None
-        if original.card_id is not None and original.invoice_number:
+        if original.writeoff_group_id is not None:
+            # Групповая накладная: копия у неё ОДНА — запись-документ группы
+            # (card_id IS NULL). Создавать вторую нельзя: по контракту
+            # владельца 04.11 «в документах должна появляться только одна
+            # строчка, так как накладная только одна», а вторая копия
+            # ломала синхронизацию (групповой документ переставал быть
+            # источником правды по сумме накладной — аудит 27.12.2026).
+            existing_doc = group_invoice_document(
+                db, original.tenant_id, original.writeoff_group_id)
+            if existing_doc is None:
+                raise HTTPException(
+                    status_code=400,
+                    detail=("У групповой накладной нет копии в «Документах» — "
+                            "создавать вторую нельзя."),
+                )
+            result = existing_doc
+        elif original.card_id is not None and original.invoice_number:
             existing_doc = repoint_invoice_document(
                 db, original.tenant_id, original.invoice_number
             )

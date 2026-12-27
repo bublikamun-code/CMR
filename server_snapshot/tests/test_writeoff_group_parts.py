@@ -726,3 +726,153 @@ def test_card_amount_change_updates_open_group_total(client, manager, db, make_c
     assert group.written_off is False
     assert round(float(group.total_amount), 2) == 350.0, \
         "итог открытой группы не пересчитан (150 + 200)"
+
+
+# ---------------------------------------------------------------------------
+# Регрессы аудита 27.12.2026: группа, документ и список групп не расходятся
+# ---------------------------------------------------------------------------
+
+def test_full_issue_without_parts_keeps_group_total_equal_invoice(
+        client, manager, db, make_card):
+    """Выписка «целиком» (legacy, без долей): итог группы = сумма накладной.
+
+    У выписки без долей у группы нет записей с writeoff_group_id, поэтому
+    итог выписанной группы не из долей — он берётся из документа
+    групповой накладной. Раньше итог был 0,00 при накладной на 300,00
+    (аудит 27.12.2026).
+    """
+    _, mh = manager
+    group_id, (a, b) = _mk_group(client, db, make_card, mh)
+
+    r = client.post(f"/writeoffs/groups/{group_id}/issue-invoice", headers=mh,
+                    json={"invoice_number": "ТН-БЕЗ-ДОЛЕЙ",
+                          "invoice_date": "2026-12-27"})
+    assert r.status_code == 200, r.text
+
+    _reload(db)
+    group = db.get(models.WriteoffGroup, group_id)
+    assert group.written_off is True
+    assert round(float(group.total_amount), 2) == 300.0, \
+        "итог выписанной группы должен совпадать с суммой её накладной"
+
+
+def test_written_off_group_without_cards_still_in_list(client, manager, db, make_card):
+    """Выписанная группа без карточек остаётся в списке — её ТН можно отменить.
+
+    Раньше группа без участников отфильтровывалась, и вместе с ней из
+    интерфейса исчезала групповая накладная: кнопку «Отменить» было
+    негде нажать (жалоба владельца 27.12.2026).
+    """
+    _, mh = manager
+    group_id, (a, b) = _mk_group(client, db, make_card, mh)
+    r = _issue_parts(client, mh, group_id,
+                     [{"card_id": a.id, "amount": 100.0},
+                      {"card_id": b.id, "amount": 50.0}])
+    assert r.status_code == 200, r.text
+
+    # Все карточки выходят из группы (частичная выписка).
+    _reload(db)
+    for card in (a, b):
+        fresh = db.get(models.Card, card.id)
+        fresh.writeoff_group_id = None
+    db.commit()
+
+    listed = client.get("/writeoffs/groups/", headers=mh)
+    assert listed.status_code == 200, listed.text
+    ids = [g["id"] for g in listed.json()]
+    assert group_id in ids, "выписанная группа без карточек пропала из списка"
+
+
+def test_deleting_group_part_syncs_group_document(client, manager, admin, db, make_card):
+    """Удаление доли уменьшает сумму групповой накладной.
+
+    Накладная — физический документ: её сумма = Σ долей по сделкам.
+    Раньше удаление доли оставляло документ группы и итог группы прежними
+    (аудит 27.12.2026). Удаление записи реестра — админская операция
+    (DELETE /payments/transactions/{id}), поэтому удаляет админ.
+    """
+    _, mh = manager
+    _, ah = admin
+    group_id, (a, b) = _mk_group(client, db, make_card, mh)
+    r = _issue_parts(client, mh, group_id,
+                     [{"card_id": a.id, "amount": 100.0},
+                      {"card_id": b.id, "amount": 50.0}])
+    assert r.status_code == 200, r.text
+
+    _reload(db)
+    part_b = db.query(models.Transaction).filter(
+        models.Transaction.writeoff_group_id == group_id,
+        models.Transaction.card_id == b.id,
+        models.Transaction.is_document == False,
+    ).first()
+    assert part_b is not None
+
+    deleted = client.delete(f"/payments/transactions/{part_b.id}", headers=ah)
+    assert deleted.status_code == 200, deleted.text
+
+    _reload(db)
+    doc = db.query(models.Transaction).filter(
+        models.Transaction.writeoff_group_id == group_id,
+        models.Transaction.is_document == True,
+    ).first()
+    assert doc is not None, "документ групповой накладной исчез"
+    assert round(float(doc.amount), 2) == 100.0, \
+        "сумма накладной не равна сумме оставшихся долей"
+
+    group = db.get(models.WriteoffGroup, group_id)
+    assert round(float(group.total_amount), 2) == 100.0, \
+        "итог группы не пересчитан после удаления доли"
+
+
+def test_duplicate_group_part_does_not_create_second_document(
+        client, manager, db, make_card):
+    """Дублирование доли групповой накладной не плодит вторую копию.
+
+    По контракту владельца 04.11 «в документах должна появляться только
+    одна строчка, так как накладная только одна». У групповой накладной
+    копия одна — запись-документ группы (аудит 27.12.2026).
+    """
+    _, mh = manager
+    group_id, (a, b) = _mk_group(client, db, make_card, mh)
+    r = _issue_parts(client, mh, group_id,
+                     [{"card_id": a.id, "amount": 100.0},
+                      {"card_id": b.id, "amount": 50.0}])
+    assert r.status_code == 200, r.text
+
+    _reload(db)
+    part_a = db.query(models.Transaction).filter(
+        models.Transaction.writeoff_group_id == group_id,
+        models.Transaction.card_id == a.id,
+        models.Transaction.is_document == False,
+    ).first()
+
+    dup = client.post(
+        f"/payments/transactions/{part_a.id}/duplicate_as_document", headers=mh)
+    assert dup.status_code == 200, dup.text
+
+    _reload(db)
+    docs = db.query(models.Transaction).filter(
+        models.Transaction.writeoff_group_id == group_id,
+        models.Transaction.is_document == True,
+    ).all()
+    assert len(docs) == 1, f"у групповой накладной появилось копий: {len(docs)}"
+
+
+def test_add_invoice_without_number_rejected(client, manager, db, make_card):
+    """Накладная без номера через добавление — 400, а не 500 и не тихая подмена.
+
+    Раньше запись без номера попадала в инвариантный блок как «остаток»,
+    и тот переписывал её сумму на всю сумму сделки; а при уже
+    существующем остатке вставка падала в 500 (аудит 27.12.2026).
+    """
+    _, mh = manager
+    card = make_card(title="Без номера", total_amount=1000.0, status="Сборка",
+                     store_location=STORE)
+    trigger = client.post(f"/payments/trigger_from_card/{card.id}", headers=mh,
+                           json={"store_location": STORE})
+    assert trigger.status_code == 200, trigger.text
+
+    r = client.post(f"/payments/cards/{card.id}/invoices", headers=mh,
+                    json={"amount": 100.0})
+    assert r.status_code == 400, r.text
+    assert "номер" in r.json()["detail"], r.json()["detail"]
