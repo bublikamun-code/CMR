@@ -4,8 +4,8 @@
 сколько раз маршрут вызвали тесты за прогон: единица означает, что
 ручка задета, но почти не проверена.
 
-- Всего маршрутов (метод+путь): **163**
-- Покрыто: **163**
+- Всего маршрутов (метод+путь): **160**
+- Покрыто: **160**
 - Не покрыто: **0**
 - Из покрытых задеты только отказом (4xx/5xx): **0**
 
@@ -29,12 +29,12 @@
 
 | Маршрут | Вызовов | Успешных |
 | --- | --- | --- |
-| `GET /` | 6 | 6 |
+| `GET /` | 7 | 7 |
 | `GET /activity` | 12 | 8 |
 | `POST /activity` | 5 | 1 |
 | `DELETE /activity/{entry_id}` | 6 | 2 |
 | `PATCH /activity/{entry_id}` | 9 | 2 |
-| `GET /admin` | 5 | 5 |
+| `GET /admin` | 4 | 4 |
 | `GET /api/version` | 1 | 1 |
 | `DELETE /attachments/{attachment_id}` | 3 | 1 |
 | `GET /attachments/{attachment_id}/download` | 6 | 2 |
@@ -46,7 +46,7 @@
 | `POST /auth/users` | 14 | 3 |
 | `DELETE /auth/users/{user_id}` | 8 | 4 |
 | `PATCH /auth/users/{user_id}` | 36 | 17 |
-| `PATCH /cards/{card_id}` | 95 | 73 |
+| `PATCH /cards/{card_id}` | 97 | 75 |
 | `POST /cards/{card_id}/attachments` | 8 | 2 |
 | `POST /cards/{card_id}/checklists` | 8 | 2 |
 | `POST /cards/{card_id}/pay` | 8 | 5 |
@@ -84,7 +84,7 @@
 | `GET /dictionaries/stores` | 3 | 2 |
 | `POST /dictionaries/stores` | 8 | 3 |
 | `PATCH /dictionaries/stores/{store_id}` | 9 | 3 |
-| `GET /docs` | 5 | 2 |
+| `GET /docs` | 6 | 2 |
 | `POST /email-parser/link/{card_id}` | 9 | 4 |
 | `GET /email-parser/related/{card_id}` | 4 | 2 |
 | `GET /email-parser/settings` | 2 | 1 |
@@ -110,9 +110,6 @@
 | `POST /kanban/saved-views` | 8 | 5 |
 | `DELETE /kanban/saved-views/{view_id}` | 3 | 1 |
 | `GET /kanban/trash` | 6 | 5 |
-| `GET /legacy` | 4 | 4 |
-| `GET /legacy/admin` | 2 | 2 |
-| `GET /manifest.json` | 3 | 3 |
 | `GET /nakladnye` | 31 | 29 |
 | `POST /nakladnye` | 34 | 19 |
 | `GET /nakladnye/bot/check-duplicate` | 20 | 16 |
@@ -132,7 +129,7 @@
 | `GET /openapi.json` | 5 | 2 |
 | `GET /payments/cards/{card_id}/invoices` | 2 | 1 |
 | `POST /payments/cards/{card_id}/invoices` | 6 | 3 |
-| `POST /payments/cards/{card_id}/issue-invoice` | 73 | 58 |
+| `POST /payments/cards/{card_id}/issue-invoice` | 79 | 64 |
 | `POST /payments/cards/{card_id}/sync-writeoff-status` | 12 | 11 |
 | `DELETE /payments/cards/{card_id}/writeoff` | 8 | 4 |
 | `GET /payments/cards/{card_id}/writeoff-status` | 4 | 3 |
@@ -140,10 +137,10 @@
 | `POST /payments/repair-writeoffs` | 8 | 4 |
 | `GET /payments/transactions` | 50 | 42 |
 | `DELETE /payments/transactions/{transaction_id}` | 26 | 16 |
-| `PATCH /payments/transactions/{transaction_id}` | 39 | 21 |
+| `PATCH /payments/transactions/{transaction_id}` | 42 | 23 |
 | `POST /payments/transactions/{transaction_id}/duplicate_as_document` | 1 | 1 |
-| `POST /payments/trigger_from_card/{card_id}` | 124 | 122 |
-| `GET /redoc` | 4 | 1 |
+| `POST /payments/trigger_from_card/{card_id}` | 186 | 184 |
+| `GET /redoc` | 5 | 1 |
 | `GET /search` | 13 | 13 |
 | `GET /suppliers` | 13 | 12 |
 | `POST /suppliers` | 4 | 4 |
@@ -181,14 +178,14 @@
 | `POST /workflows/{wf_id}/steps` | 3 | 2 |
 | `GET /workflows/{wf_id}/triggers` | 7 | 5 |
 | `POST /workflows/{wf_id}/triggers` | 3 | 3 |
-| `GET /writeoffs/groups/` | 3 | 2 |
-| `POST /writeoffs/groups/` | 43 | 39 |
-| `DELETE /writeoffs/groups/{group_id}` | 13 | 4 |
-| `GET /writeoffs/groups/{group_id}` | 1 | 1 |
-| `POST /writeoffs/groups/{group_id}/annul` | 20 | 11 |
+| `GET /writeoffs/groups/` | 6 | 5 |
+| `POST /writeoffs/groups/` | 80 | 75 |
+| `DELETE /writeoffs/groups/{group_id}` | 14 | 4 |
+| `GET /writeoffs/groups/{group_id}` | 3 | 3 |
+| `POST /writeoffs/groups/{group_id}/annul` | 22 | 16 |
 | `DELETE /writeoffs/groups/{group_id}/cards/{card_id}` | 7 | 5 |
-| `POST /writeoffs/groups/{group_id}/cards/{card_id}` | 9 | 5 |
-| `POST /writeoffs/groups/{group_id}/issue-invoice` | 33 | 27 |
+| `POST /writeoffs/groups/{group_id}/cards/{card_id}` | 11 | 8 |
+| `POST /writeoffs/groups/{group_id}/issue-invoice` | 56 | 43 |
 | `GET /writeoffs/pending` | 3 | 2 |
 | `POST /writeoffs/{card_id}/execute` | 7 | 2 |
 | `POST /writeoffs/{card_id}/finish_assembly` | 7 | 2 |
