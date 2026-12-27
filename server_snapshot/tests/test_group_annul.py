@@ -13,8 +13,13 @@
      Лечение — POST /writeoffs/groups/{id}/annul (services.payments.
      annul_group_writeoff), зеркало одиночной отмены delete_transaction.
 
-Гейт роли — тот же, что у одиночной отмены (V11, коммит 5828f2d):
-manager / warehouse / documents → 403, admin / superadmin → 200.
+Роль отмены — решение владельца 27.12.2026: отменить групповую накладную
+может ЛЮБОЙ сотрудник (manager / warehouse / documents / admin / superadmin),
+как и выписать её. Раньше гейт был админским («как у одиночной отмены»,
+V11, коммит 5828f2d) — и сотрудник не мог убрать ошибочно выписанную
+групповую накладную. Отмена полностью обратима: документ удаляется, доли
+возвращаются в остатки, карточки возвращаются в группу и в очередь
+«На списание». Роспуск группы (DELETE /{id}) остался админским.
 
 Стиль и фикстуры — tests/test_role_gates_v11.py.
 """
@@ -147,23 +152,54 @@ def test_invoice_transaction_id_is_adhoc_and_absent_elsewhere(client, manager, d
 
 @pytest.mark.access
 @pytest.mark.parametrize("role", NON_ADMIN_ROLES)
-def test_annul_denied_for_non_admin(client, make_user, manager, db, make_card, role):
-    """manager / warehouse / documents групповую ТН не отменяют (V11)."""
+def test_annul_allowed_for_non_admin(client, make_user, manager, db, make_card, role):
+    """manager / warehouse / documents отменяют групповую ТН (27.12.2026).
+
+    Выписать групповую накладную может любой сотрудник — и убрать
+    ошибочную должен быть способен тот же. Отмена обратима: остатки
+    возвращаются, карточки выходят из «Закрыто».
+    """
     _, mh = manager
     group_id, cards, _ = _mk_issued_group(client, db, make_card, mh)
 
     h = _headers(make_user, role)
     r = client.post(f"/writeoffs/groups/{group_id}/annul", headers=h)
-    assert r.status_code == 403, f"роль {role}: {r.status_code} {r.text}"
+    assert r.status_code == 200, f"роль {role}: {r.status_code} {r.text}"
+    assert r.json()["written_off"] is False
 
     _reload(db)
     g = db.query(models.WriteoffGroup).filter(
         models.WriteoffGroup.id == group_id).first()
-    assert g.written_off is True, "после 403 группа обязана остаться закрытой"
-    assert _group_doc(db, group_id) is not None, "после 403 документ группы жив"
+    assert g.written_off is False, "после отмены группа обязана быть открытой"
+    assert _group_doc(db, group_id) is None, "документ группы обязан исчезнуть"
     for c in cards:
         db.refresh(c)
-        assert c.status == "Закрыто", f"после 403 карточка {c.id} не должна выйти из «Закрыто»"
+        assert c.status == "На списание", f"карточка {c.id} обязана выйти из «Закрыто»"
+
+
+@pytest.mark.access
+def test_disband_group_still_admin_only(client, make_user, manager, db, make_card):
+    """Роспуск группы — по-прежнему админская операция.
+
+    Отмена накладной и роспуск группы — разные вещи: отмена возвращает
+    выписку, роспуск разбирает саму группу (снятие группы со всех карточек
+    сразу, «кто что складывал в одну накладную» теряется). Решение
+    владельца 27.12.2026 сняло гейт только с отмены.
+    """
+    _, mh = manager
+    cards = _mk_cards(client, db, make_card, mh, (100.0, 200.0))
+    created = client.post("/writeoffs/groups/", headers=mh,
+                          json={"card_ids": [c.id for c in cards], "name": "Группа"})
+    assert created.status_code == 200, created.text
+    group_id = created.json()["id"]
+
+    h = _headers(make_user, "manager")
+    r = client.delete(f"/writeoffs/groups/{group_id}", headers=h)
+    assert r.status_code == 403, f"роспуск группы: {r.status_code} {r.text}"
+
+    _reload(db)
+    assert db.query(models.WriteoffGroup).filter(
+        models.WriteoffGroup.id == group_id).first() is not None, "группа жива"
 
 
 @pytest.mark.access

@@ -477,8 +477,7 @@ def issue_group_invoice(group_id: int, payload: IssueGroupInvoiceRequest, db: Se
     return group
 
 
-@router.post("/{group_id}/annul", response_model=schemas.WriteoffGroupResponse,
-             dependencies=[Depends(require_role("admin", "superadmin"))])
+@router.post("/{group_id}/annul", response_model=schemas.WriteoffGroupResponse)
 def annul_group_invoice(group_id: int, db: Session = Depends(get_db), current_user: models.User = Depends(get_current_user)):
     """Отмена групповой накладной: разматывает выписку группы целиком.
 
@@ -488,8 +487,21 @@ def annul_group_invoice(group_id: int, db: Session = Depends(get_db), current_us
     ни карточки из «Закрыто» (дефект 2 реестра), а клиент в сессии выписки
     вообще слал туда id группы и удалял постороннюю транзакцию (дефект 1).
 
-    Гейт роли — как у одиночной отмены (DELETE /payments/transactions/{id},
-    V11 коммита 5828f2d): групповая операция не может быть шире одиночной.
+    Роль (решение владельца 27.12.2026): отмену групповой накладной может
+    выполнить любой сотрудник, а не только администратор. Выписать
+    групповую ТН (POST /{id}/issue-invoice) может любой авторизованный —
+    и убрать ошибочную должен быть способен тот же, кто её выписал. Отмена
+    здесь полностью обратима: документ удаляется, доли возвращаются в
+    остатки сделок, флаги снимаются, карточки возвращаются в группу и в
+    очередь «На списание» (services.payments.annul_group_writeoff). Раньше
+    гейт был админским — «как у одиночной отмены» (решение 23.09), и из-за
+    этого сотрудник не мог убрать ошибочно выписанную групповую накладную
+    (жалоба владельца 27.12.2026).
+
+    Роспуск группы (DELETE /{group_id}) — по-прежнему админская операция:
+    он снимает группу со всех карточек сразу, и сборка «кто что складывал
+    в одну накладную» теряется.
+
     Идемпотентность: повторный вызов для уже разматанной группы — 400 с
     причиной, а не 500 (см. services.payments.annul_group_writeoff).
     """

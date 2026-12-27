@@ -19,10 +19,9 @@
                                      tags/{id} DELETE, nakladnye/{id} DELETE,
                                      email-parser POST /settings (V11) и
                                      POST /sync (V12 — пункт 9),
-                                     writeoff_groups POST /{id}/annul (P0-хотфикс
-                                     23.09) и DELETE /{id} — роспуск (состав
-                                     группы: add/remove карточки — остаются
-                                     операционными)
+                                     writeoff_groups DELETE /{id} — роспуск
+                                     (состав группы: add/remove карточки —
+                                     остаются операционными)
   require_role(manager, warehouse,   весь роутер email-parser, кроме записи
               admin, superadmin)     настроек и запуска синка (см. выше); роль
                                      documents к почте не допускается
@@ -31,8 +30,11 @@
   БЕЗ проверки роли                  payments (создание/правка записей, выписка,
                                      дублирование в документы), nakladnye
                                      create/update/photos, writeoffs,
-                                     writeoff_groups create/get/состав и
-                                     issue-invoice (роспуск — см. выше),
+                                     writeoff_groups create/get/состав,
+                                     issue-invoice и ОТМЕНА (решение владельца
+                                     27.12.2026: отменить ошибочную групповую
+                                     накладную должен тот же сотрудник, который
+                                     её выписал; роспуск — см. выше),
                                      kanban create/status/reorder/restore,
                                      PATCH /cards/{id}, теги на сделке,
                                      поставщики create/update (справочник
