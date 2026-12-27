@@ -679,7 +679,7 @@
     function paymentRowHtml(r) {
         return `<tr data-record="${r.id}"${r.cardId ? ` data-card="${r.cardId}"` : ''}>
             <td>${dateEditButton(r)}<br>${cardOpen(r.cardId, r.client, r.card)}<small>${esc(r.card)}</small></td>
-            <td class="num">${money(r.amount)}</td><td class="num">Оплачено ${money(r.paid)}<small>Долг ${money(r.amount - r.paid)}</small></td>
+            <td class="num">${money(r.amount)}</td><td class="num fin-debt">Оплачено ${money(r.paid)}<small>Долг ${money(r.amount - r.paid)}</small></td>
             <td>${esc(r.store)}<small>${esc(r.estimate)}</small></td><td>${tnText(r)}</td>
             <td>${checkbox(r, 'calculated', 'Просчёт')}</td><td>${checkbox(r, 'posted', 'Списано')}</td>
             <td><details><summary>Реквизиты и примечание</summary><p>${printLine(r)}</p><p>${authorityLine(r)}</p><textarea class="fin-note-edit" data-record="${r.id}" rows="3" aria-label="Примечание к оплате" placeholder="Примечание (сохраняется автоматически)">${esc(r.note || '')}</textarea></details></td>
