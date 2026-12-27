@@ -24,6 +24,91 @@
             return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
         });
     }
+    // ── Ролевая видимость (пункт 9 плана) ───────────────────────────────
+    // Разрушающие действия, закрытые на сервере ролью admin, помечаются
+    // data-admin-only, а скрывает их одна функция загрузчика — V2Role.apply
+    // (v2-boot-template.js). Тот же приём, что на доске (shell-v2-board.js,
+    // applyRoleMarks): вызов идемпотентен, поэтому повторяется после каждой
+    // перерисовки своих узлов. В предпросмотре мокапа (file://, ?demo=1)
+    // загрузчика нет — молчим, там интерфейс показывают целиком намеренно.
+    function applyRoleMarks(root) {
+        if (window.V2Role && window.V2Role.apply) window.V2Role.apply(root);
+    }
+    // ── Текст ошибки сервера ────────────────────────────────────────────
+    // Тот же текст, что на доске (shell-v2-board.js, reasonText): общий слой
+    // API нормализует detail в строку — KBApi.errorText (v2-api-template.js),
+    // поэтому 422 печатает «Сумма должна быть больше нуля», а не
+    // «[object Object]» (аудит 27.12.2026). Локальный фолбэк нужен там, где
+    // KBApi нет (предпросмотр мокапа) и для ошибок, собранных на клиенте:
+    // он умеет и строку, и массив detail (422), и объект с detail.
+    var ERROR_MSGS = {
+        'Field required': 'обязательное поле',
+        'Input should be a valid string': 'ожидалась строка',
+        'Input should be a valid integer': 'ожидалось целое число',
+        'Input should be a valid number': 'ожидалось число',
+        'Input should be a valid boolean': 'ожидалось да или нет',
+        'Input should be a valid list': 'ожидался список',
+        'Input should be a valid date': 'ожидалась дата',
+        'Input should be greater than 0': 'значение должно быть больше нуля'
+    };
+    // Имя поля из loc: ['body', 'items', 0, 'amount'] → 'items[0].amount'.
+    function errorFieldName(loc) {
+        if (!Array.isArray(loc)) return '';
+        var parts = loc.map(function (p) { return String(p); });
+        if (parts.length && ['body', 'query', 'path', 'header', 'cookie'].indexOf(parts[0]) !== -1) parts.shift();
+        var name = '';
+        parts.forEach(function (p) {
+            if (/^\d+$/.test(p)) { name += '[' + p + ']'; return; }
+            if (name) name += '.';
+            name += p;
+        });
+        return name;
+    }
+    // Одна ошибка валидации — строкой для показа.
+    function errorItemText(item) {
+        if (item === null || item === undefined) return '';
+        if (typeof item === 'string') return item.trim();
+        if (typeof item !== 'object') return String(item);
+        var msg = String(item.msg || item.message || item.error || '').trim();
+        // Наши валидаторы говорят по-русски, pydantic оборачивает их в
+        // «Value error, …» — обёртку снимаем, текст оставляем как есть.
+        var valueError = /^value error,\s*/i.exec(msg);
+        if (valueError) return msg.slice(valueError[0].length).trim();
+        if (ERROR_MSGS[msg]) msg = ERROR_MSGS[msg];
+        else if (/^Input should be /.test(msg)) msg = 'неверное значение';
+        if (!msg && item.type === 'missing') msg = 'обязательное поле';
+        var name = errorFieldName(item.loc);
+        if (name && msg) return 'Поле ' + name + ': ' + msg;
+        if (name) return 'Поле ' + name;
+        return msg;
+    }
+    // Текст ошибки для показа: строка, массив detail (422) или объект с detail.
+    function humanErrorText(err, fallback) {
+        var spare = fallback || 'ошибка';
+        // Корневой слой (KBApi.errorText) — тот же приём, что на доске: он
+        // знает и про истёкший сеанс (401), и про «HTTP 500», и про 422-массив.
+        // Если detail уже строкой (его так нормализует api()) — отдаём как есть.
+        if (window.KBApi && typeof window.KBApi.errorText === 'function') return window.KBApi.errorText(err, spare);
+        if (err === null || err === undefined) return spare;
+        if (typeof err === 'string') return err || spare;
+        var detail = err.detail;
+        if (detail === null || detail === undefined) {
+            // Тела ответа нет — показываем код ответа, а не «HTTP 422».
+            if (err.status) return 'ошибка сервера (код ' + err.status + ')';
+            return err.message || spare;
+        }
+        if (typeof detail === 'string') return detail || spare;
+        if (Array.isArray(detail)) {
+            var parts = detail.map(errorItemText).filter(Boolean);
+            return parts.length ? parts.join('; ') : spare;
+        }
+        if (typeof detail === 'object') return errorItemText(detail) || spare;
+        return String(detail);
+    }
+    // Второй IIFE этого файла (клиенты) берёт хелпер отсюда — так же, как он
+    // берёт KBInsightsBalance: копия в двух половинах файла разъехалась бы
+    // при правке словаря.
+    window.KBInsightsError = { humanErrorText: humanErrorText };
     function money(cents) {
         var sign = cents < 0 ? '−' : '';
         var abs = Math.abs(cents);
@@ -391,9 +476,15 @@
                 // их из клавиатуры) и получили доступное имя с названием клиента.
                 // Это <button type="button">, поэтому Enter/Space дают click.
                 '<button type="button" class="icon-action" data-cl-edit="' + esc(c.id) + '" title="Редактировать клиента" aria-label="Редактировать клиента — ' + esc(c.name) + '"><svg class="i-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 20h4l10-10-4-4L4 16z"/></svg></button>' +
-                '<button type="button" class="icon-action danger" data-cl-delete="' + esc(c.id) + '" title="Удалить клиента" aria-label="Удалить клиента — ' + esc(c.name) + '"><svg class="i-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M9 6V4h6v2M6 6l1 14h10l1-14"/></svg></button>' +
+                '<button type="button" class="icon-action danger" data-cl-delete="' + esc(c.id) + '" data-admin-only title="Удалить клиента" aria-label="Удалить клиента — ' + esc(c.name) + '"><svg class="i-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M9 6V4h6v2M6 6l1 14h10l1-14"/></svg></button>' +
                 '</div></td></tr>';
         }).join('');
+        // Удаление клиента закрыто на сервере ролью admin
+        // (clients_router.py:205, require_role("admin","superadmin")): кнопку
+        // прячет загрузчик по метке data-admin-only, как разрушающие действия
+        // на доске. Список перерисовывается целиком — метки надо расставить
+        // заново после каждой перерисовки.
+        applyRoleMarks(tbody);
         var count = document.getElementById('cl-count');
         if (count) count.textContent = String(rows.length);
         if (!rows.some(function (c) { return c.id === selectedClient; })) {
@@ -734,16 +825,32 @@
             var assignee = D.users[Number(taskDialog.querySelector('#task-assignee').value)] || D.users[0];
             var clientId = taskDialog.querySelector('#task-client').value || null;
             var seq = D.tasks.reduce(function (max, t) { var n = Number(String(t.id).replace('task-', '')); return n > max ? n : max; }, 0) + 1;
-            D.tasks.push({ id: 'task-' + seq, title: title, clientId: clientId, assignee: assignee.id, due: m ? m[3] + '.' + m[2] + '.' + m[1] : due, done: false });
-            apiMutate('task-create', {
+            // FIX 2026-12-27 (аудит логики): задача добавлялась в модель ДО
+            // ответа сервера — при отказе (400/403) она оставалась в списке,
+            // то есть интерфейс показывал задачу, которой нет в базе. Теперь
+            // модель меняется только после успешной записи, а при отказе
+            // показывается причина.
+            var draft = { id: 'task-' + seq, title: title, clientId: clientId, assignee: assignee.id, due: m ? m[3] + '.' + m[2] + '.' + m[1] : due, done: false };
+            var request = apiMutate('task-create', {
                 title: title,
                 due: due,
                 assignee: Number(String(assignee.id).replace('us-', '')) || null,
                 client: clientId ? Number(String(clientId).replace('cl-', '')) || null : null
             });
-            taskDialog.close();
-            renderTasks();
-            renderCalendar();
+            var finish = function () {
+                D.tasks.push(draft);
+                taskDialog.close();
+                renderTasks();
+                renderCalendar();
+            };
+            if (request && typeof request.then === 'function') {
+                request.then(finish).catch(function (err) {
+                    toast('Задача не создана: ' + humanErrorText(err, 'ошибка сервера'), true);
+                });
+            } else {
+                // Предпросмотр мокапа (file://, ?demo=1) — сервера нет.
+                finish();
+            }
         });
         document.body.append(taskDialog);
         taskDialog.showModal();
@@ -751,26 +858,62 @@
         taskDialog.querySelector('#task-title').focus();
     }
 
-    function apiMutate(kind, payload) { if (D.mutate) D.mutate(kind, payload); }
+    // Промис возвращается: mutate при отказе сервера ОТКАЗЫВАЕТСЯ (аудит
+    // 27.12.2026), и вызывающий должен уметь откатить локальную правку и
+    // показать причину. Раньше промис терялся, и отказ был виден только
+    // тостом в общем слое.
+    function apiMutate(kind, payload) {
+        if (!D.mutate) return Promise.resolve(null);
+        return D.mutate(kind, payload);
+    }
 
-    // Отметка «выполнено / вернуть» делегированием по списку задач
+    // Отметка «выполнено / вернуть» делегированием по списку задач.
+    // Сервер — источник истины: раньше галочка ставилась сразу, а ответ не
+    // проверялся — при отказе (403/404/422) интерфейс показывал «выполнено»,
+    // а в базе задача оставалась прежней. Теперь сначала спрашиваем сервер и
+    // только потом меняем локальное состояние; при ошибке — текст от сервера.
+    // Запрос шлём напрямую (не через KBData.mutate): mutate проглатывает
+    // отказ и отдаёт false, а нужен сам текст ошибки.
     document.getElementById('tasks-list').addEventListener('click', function (e) {
         var box = e.target.closest('[data-task-toggle]');
         if (!box) return;
         var task = D.tasks.filter(function (t) { return t.id === box.dataset.taskToggle; })[0];
         if (!task) return;
-        task.done = !task.done;
-        apiMutate('task-status', { id: Number(String(task.id).replace('task-', '')), status: task.done ? 'done' : 'todo' });
-        if (task.done) {
+        var done = !task.done;
+        var id = Number(String(task.id).replace('task-', ''));
+        // Предпросмотр мокапа (file://, ?demo=1) — сервера нет: меняем
+        // локально, как раньше.
+        if (!window.V2Api || !window.V2Api.token()) {
+            applyTaskDone(task, done);
+            renderTasks();
+            renderCalendar();
+            return;
+        }
+        // Пока ответ не пришёл — галочка не нажимается: иначе второй клик
+        // отправил бы повторный PATCH с тем же статусом.
+        box.disabled = true;
+        window.V2Api.api('/tasks/' + id, { method: 'PATCH', body: { status: done ? 'done' : 'todo' } })
+            .then(function () {
+                applyTaskDone(task, done);
+                renderTasks();
+                renderCalendar();
+            })
+            .catch(function (err) {
+                box.disabled = false;
+                if (window.KBToast) window.KBToast.show('Задача не сохранена: ' + humanErrorText(err), true);
+            });
+    });
+    // Локальное состояние задачи: отметка «выполнено» и дата закрытия.
+    function applyTaskDone(task, done) {
+        task.done = done;
+        if (done) {
             // B3: дата закрытия задачи — по UTC, чтобы совпадать с серверной датой.
             var todayUtc = todayUTC();
             var dd = String(todayUtc.getUTCDate()).padStart(2, '0');
             var mm = String(todayUtc.getUTCMonth() + 1).padStart(2, '0');
             task.closed = 'закрыто ' + dd + '.' + mm;
         } else delete task.closed;
-        renderTasks();
-        renderCalendar();
-    });
+    }
 
     // Фильтры «Все / Просроченные» над списком задач. Нажатое состояние —
     // aria-pressed, как в фильтрах финансов; список перерисовывается целиком.
@@ -1051,6 +1194,10 @@
     'use strict';
     var insightsBalance = window.KBInsightsBalance;
     var numeric = insightsBalance.numeric;
+    // Текст ошибки сервера — общий хелпер файла (первый IIFE): у FastAPI 422
+    // detail — массив объектов {loc, msg, type}, и в тост он попадал как
+    // «[object Object]».
+    var humanErrorText = window.KBInsightsError.humanErrorText;
     // Терминальная ошибка хранится в closure, а не только в dataset: renderClients
     // пересоздаёт body и может затереть DOM-метку раньше, чем observer успеет
     // увидеть mutation. Ключ одновременно защищает от ретрая старого клиента.
@@ -1093,7 +1240,7 @@
     function refreshAll() {
         if (window.KBData && typeof window.KBData.reload === 'function') {
             window.KBData.reload().catch(function (err) {
-                toast('Не удалось обновить данные: ' + (err && (err.detail || err.message) ? (err.detail || err.message) : 'ошибка'), true);
+                toast('Не удалось обновить данные: ' + humanErrorText(err, 'ошибка'), true);
             });
             return;
         }
@@ -1250,7 +1397,7 @@
             if (!title) return;
             window.V2Api.api('/kanban/cards', { method: 'POST', body: { title: title, status: 'Новый запрос', total_amount: 0, client_id: numeric(clientId) } })
                 .then(function () { toast('Сделка создана в «Новый запрос».'); refreshAll(); })
-                .catch(function (e) { toast('Не создано: ' + (e.detail || e.message || 'ошибка'), true); });
+                .catch(function (e) { toast('Не создано: ' + humanErrorText(e, 'ошибка'), true); });
         });
     }
 
@@ -1279,7 +1426,7 @@
                 toast('Оплата ' + amount + ' BYN принята в кассу клиента.');
                 refreshAll();
             })
-            .catch(function (e2) { toast('Не принято: ' + (e2.detail || e2.message || 'ошибка'), true); })
+            .catch(function (e2) { toast('Не принято: ' + humanErrorText(e2, 'ошибка'), true); })
             .finally(function () { if (button) button.disabled = false; });
     }
 
@@ -1319,7 +1466,7 @@
                     toast('Клиент создан.');
                     setTimeout(refreshAll, 600);
                 })
-                .catch(function (e) { toast('Не создано: ' + (e.detail || e.message || 'ошибка'), true); });
+                .catch(function (e) { toast('Не создано: ' + humanErrorText(e, 'ошибка'), true); });
         });
     });
 
@@ -1333,12 +1480,20 @@
                 if (!fields) return;
                 window.V2Api.api('/clients/' + num, { method: 'PATCH', body: fields })
                     .then(function () { toast('Клиент сохранён.'); setTimeout(refreshAll, 600); })
-                    .catch(function (e) { toast('Не сохранено: ' + (e.detail || e.message || 'ошибка'), true); });
+                    .catch(function (e) { toast('Не сохранено: ' + humanErrorText(e, 'ошибка'), true); });
             });
             return;
         }
         var delBtn = event.target.closest('[data-cl-delete]');
         if (delBtn) {
+            // Удалять клиента может только администратор (clients_router.py:205,
+            // require_role("admin","superadmin")): не-админу кнопка спрятана
+            // меткой data-admin-only, но и по прямому обращению (список или
+            // карточка клиента) запрос не уходит — сервер ответил бы 403.
+            if (window.V2Api && !window.V2Api.isAdmin()) {
+                toast('Удалить клиента может только администратор.', true);
+                return;
+            }
             var num2 = numeric(delBtn.dataset.clDelete);
             var cl = (window.KBData.clients || []).filter(function (c) { return numeric(c.id) === num2; })[0];
             if (!cl) return;
@@ -1350,13 +1505,13 @@
             }
             window.KBConfirm.ask({
                 title: 'Удалить клиента?',
-                message: 'Клиент «' + (cl.name || '') + '» будет удалён. Сделки останутся, но отвяжутся от клиента.',
+                message: 'Клиент «' + (cl.name || '') + '» будет удалён. Сделки останутся, но отвяжутся от клиента. Если у клиента есть движения по кассе, сервер откажет в удалении — сначала обнулите или закройте кассу.',
                 confirmText: 'Удалить'
             }).then(function (ok) {
                 if (!ok) return;
                 window.V2Api.api('/clients/' + num2, { method: 'DELETE' })
                     .then(function () { toast('Клиент удалён.'); refreshAll(); })
-                    .catch(function (e) { toast('Не удалено: ' + (e.detail || e.message || 'недостаточно прав'), true); });
+                    .catch(function (e) { toast('Не удалено: ' + humanErrorText(e, 'недостаточно прав'), true); });
             });
         }
     });

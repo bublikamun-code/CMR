@@ -309,9 +309,58 @@
     }
     // Причина отказа одним текстом: серверные detail идут по-русски и без
     // точки на конце — конечную пунктуацию срезаем, когда вставляем причину
-    // в середину фразы.
+    // в середину фразы. Текст берём из API-слоя: там detail нормализован
+    // в строку, поэтому 422-валидация печатает «Поле name: обязательное
+    // поле», а не «[object Object]» (аудит 27.12.2026).
     function reasonText(err) {
-        return String((err && (err.detail || err.message)) || 'ошибка').replace(/[.!?]+$/, '');
+        var text = (window.KBApi && typeof window.KBApi.errorText === 'function')
+            ? window.KBApi.errorText(err, 'ошибка')
+            : ((err && (err.detail || err.message)) || 'ошибка');
+        return String(text).replace(/[.!?]+$/, '');
+    }
+    // Ответ сервера на выписку накладной → локальная модель карточки.
+    // Источник истины — ответ: rest (остаток), card_amount (сумма сделки)
+    // и card_closed (статус). Выписанная сумма = сумма сделки − остаток —
+    // тот же issued_total, что сервер отдаёт в карточке. Раньше правился
+    // только card.issued, а «Выписано» в карточке читало серверный
+    // issued_total — из-за этого «Выписано» и «Осталось выписать»
+    // показывали разные числа (аудит 27.12.2026).
+    function applyIssuedFromServer(card, saved) {
+        if (!card) return;
+        var rest = (saved && saved.rest !== undefined && saved.rest !== null)
+            ? Math.round(Number(saved.rest) * 100) : null;
+        if (rest !== null) card.remaining_kop = rest;
+        var issued = null;
+        if (saved && saved.card_amount !== undefined && saved.card_amount !== null && rest !== null) {
+            issued = Math.round(Number(saved.card_amount) * 100) - rest;
+        }
+        if (issued === null) {
+            // Ответ без суммы сделки (или предпросмотр мокапа без сервера) —
+            // выписанное берём по накладным карточки.
+            issued = Math.round((card.docs || []).reduce(function (a, d) { return a + (d.amount || 0); }, 0));
+        }
+        card.issued = issued;
+        card.issued_total = issued / 100;
+        // Статус — как на сервере: закрытая сделка это «Закрыто» (id
+        // 'closed'), а не псевдо-этап полной выписки 'done' (Р2 пункта 12).
+        if (saved && saved.card_closed) card.stage = 'closed';
+    }
+    // Правка полей карточки с откатом: значение меняется в модели сразу (чтобы
+    // интерфейс не дёргался), а при отказе сервера возвращается прежнее —
+    // раньше локальная правка оставалась, и карточка показывала то, чего в
+    // базе нет (аудит 27.12.2026).
+    // prev — снимок прежних значений тех же полей.
+    function saveCardFields(card, fields, prev, label) {
+        return apiMutate('card', { id: Number(card.id), fields: fields })
+            .then(function () {
+                syncCard(card, { documents: true });
+            })
+            .catch(function (err) {
+                Object.keys(prev).forEach(function (k) { card[k] = prev[k]; });
+                syncCard(card, { documents: true });
+                if (activeCard === card && dialog.open) openCard(card);
+                notify((label || 'Правка карточки') + ' не сохранена: ' + reasonText(err), true);
+            });
     }
     // 'cl-22' → 22: клиентские id в v2 с префиксом, API ждёт число
     // (фидбек 18.09: Number('cl-22') = NaN ломал баланс и кассу клиента)
@@ -708,8 +757,7 @@
         // Перенос между колонками меняет сделку, но не состав групповых ТН —
         // kb:groups здесь был мёртвым грузом (перестройка строк групп в финансах).
         dispatchDocuments();
-        apiMutate('status', { id: cardId, status: status }).then(function (ok) {
-            if (ok === false) { refresh(); return; } // сервер отказал: тост уже показан boot-слоем
+        apiMutate('status', { id: cardId, status: status }).then(function () {
             // Успех раньше был молчаливым: оптимистичный переезд плитки выглядит
             // готовым фактом и не отличался от незаписанного этапа. Тост только
             // для переноса между колонками — перестановка внутри колонки этап не
@@ -722,6 +770,13 @@
                 var freshMoved = cards.find(function (x) { return x.id === movedCard.id; }) || movedCard;
                 offerAssemblyClient(freshMoved);
             }
+        }).catch(function (err) {
+            // Отказ сервера: оптимистичный переезд откатываем — карточка
+            // возвращается в прежнюю колонку, иначе доска показывала бы этап,
+            // которого в базе нет.
+            if (movedCard) movedCard.stage = fromStage;
+            refresh();
+            notify('Сделка ' + cardId + ' не перенесена: ' + reasonText(err), true);
         });
     });
     document.addEventListener('dragend', cleanupDrag);
@@ -1782,14 +1837,28 @@
             if (field) field.value = name || '';
         }
         function attachExisting(m) {
+            var prevClientId = card.clientId, prevClient = card.client;
             card.clientId = m.id;
             card.client = m.name;
-            apiMutate('card', { id: Number(card.id), fields: { client_id: numericClientIdValue(m.id) } });
             syncCard(card, { documents: true });
             if (reopenDrawer) openCard(card);
             syncDrawerClientField(m.name);
             dlg.close();
-            notify('Сделка ' + card.id + ': клиент «' + m.name + '» привязан.');
+            // Привязка подтверждается сервером: раньше локальная правка
+            // оставалась даже при отказе, и карточка показывала клиента,
+            // которого в базе нет (аудит 27.12.2026).
+            apiMutate('card', { id: Number(card.id), fields: { client_id: numericClientIdValue(m.id) } })
+                .then(function () {
+                    notify('Сделка ' + card.id + ': клиент «' + m.name + '» привязан.');
+                })
+                .catch(function (err) {
+                    card.clientId = prevClientId;
+                    card.client = prevClient;
+                    syncCard(card, { documents: true });
+                    if (reopenDrawer) openCard(card);
+                    syncDrawerClientField(prevClient);
+                    notify('Клиент не привязан: ' + reasonText(err), true);
+                });
         }
         dlg.innerHTML = '<h2 id="kb-asm-title">Сделка ' + esc(card.id) + ' → «' + esc(assemblyStageName()) + '»</h2>' +
             '<p class="kb-confirm-msg">Клиент не указан. Привяжите клиента из справочника или создайте карточку на месте — либо продолжите без клиента.</p>' +
@@ -1832,14 +1901,27 @@
                     if (!KBData.clients.some(function (x) { return numericClientIdValue(x.id) === created.id; })) {
                         KBData.clients.push(entry);
                     }
+                    var prevClientId = card.clientId, prevClient = card.client;
                     card.clientId = entry.id;
                     card.client = entry.name;
-                    apiMutate('card', { id: Number(card.id), fields: { client_id: created.id } });
                     syncCard(card, { documents: true });
                     if (reopenDrawer) openCard(card);
                     syncDrawerClientField(entry.name);
                     dlg.close();
-                    notify('Клиент «' + entry.name + '» создан и привязан к сделке ' + card.id + '.');
+                    // Клиент на сервере уже создан — откатывать надо только
+                    // привязку к сделке, если PATCH карточки не прошёл.
+                    apiMutate('card', { id: Number(card.id), fields: { client_id: created.id } })
+                        .then(function () {
+                            notify('Клиент «' + entry.name + '» создан и привязан к сделке ' + card.id + '.');
+                        })
+                        .catch(function (err) {
+                            card.clientId = prevClientId;
+                            card.client = prevClient;
+                            syncCard(card, { documents: true });
+                            if (reopenDrawer) openCard(card);
+                            syncDrawerClientField(prevClient);
+                            notify('Клиент «' + entry.name + '» создан, но к сделке ' + card.id + ' не привязан: ' + reasonText(err), true);
+                        });
                 })
                 .catch(function (e) {
                     attachBtn.disabled = createBtn.disabled = false;
@@ -1917,10 +1999,21 @@
         var result = window.KBPayment.validate(c, parseMoney);
         if (c.paymentDetails && c.paymentDetails.prepay !== null && c.paymentDetails.prepay >= c.amount) c.paymentDetails = null;
         if (result.valid) {
+            var prevDetails = c.paymentDetails;
+            var prevTerms = c.paymentTerms;
             c.paymentDetails = { terms: d.terms, mode: result.due ? d.mode : '',
                 due: result.due, start: result.due && d.mode === 'days' ? d.start : '',
                 days: result.due && d.mode === 'days' ? Number(d.days) : null, prepay: result.prepay };
-            apiMutate('payment-terms', { id: Number(c.id), terms: d.terms || null, due: result.due || null });
+            // Условия оплаты меняются в модели сразу, а при отказе сервера
+            // возвращаются прежние: иначе карточка показывала бы условия,
+            // которых в базе нет (аудит 27.12.2026).
+            apiMutate('payment-terms', { id: Number(c.id), terms: d.terms || null, due: result.due || null })
+                .catch(function (err) {
+                    c.paymentDetails = prevDetails;
+                    c.paymentTerms = prevTerms;
+                    paintPayment(c, result, false);
+                    notify('Условия оплаты не сохранены: ' + reasonText(err), true);
+                });
             // Дата оплаты появилась/изменилась — календарю пульта нужно перерисоваться.
             document.dispatchEvent(new CustomEvent('kb:payment-saved', { detail: { cardId: c.id } }));
         }
@@ -2335,7 +2428,9 @@
             const resp = await window.V2Api.download('/attachments/' + id + '/download');
             if (!resp.ok) {
                 let detail = '';
-                try { const j = await resp.json(); if (j && j.detail) detail = String(j.detail); } catch (e) {}
+                // Текст ошибки — нормализованный (API-слой): у 422 detail это
+                // массив объектов, и String() отдавал «[object Object]».
+                try { const j = await resp.json(); detail = (window.KBApi && window.KBApi.errorText) ? window.KBApi.errorText({ detail: j && j.detail }, '') : ''; } catch (e) {}
                 throw new Error(detail || ('HTTP ' + resp.status));
             }
             const blob = await resp.blob();
@@ -2401,7 +2496,9 @@
             window.V2Api.upload('/files/attach/' + cardId, file).then(function (resp) {
                 if (!resp.ok) {
                     return resp.json().then(function (j) {
-                        throw new Error(j && j.detail ? String(j.detail) : ('HTTP ' + resp.status));
+                        // Нормализованный текст: detail у 422 — массив объектов.
+                        const text = (window.KBApi && window.KBApi.errorText) ? window.KBApi.errorText({ detail: j && j.detail }, '') : '';
+                        throw new Error(text || ('HTTP ' + resp.status));
                     });
                 }
                 return resp.json();
@@ -2906,8 +3003,7 @@
     function deleteCard(c, resetBtn) {
         var setDisabled = function (disabled) { if (resetBtn) resetBtn.disabled = disabled; };
         setDisabled(true);
-        apiMutate('card-delete', { id: Number(c.id) }).then(function (ok) {
-            if (ok === false) { setDisabled(false); notify('Удаление не прошло на сервере.'); return; }
+        apiMutate('card-delete', { id: Number(c.id) }).then(function () {
             var ci = KBData.cards.indexOf(c);
             if (ci >= 0) KBData.cards.splice(ci, 1);
             // Реестр финансов чистим на месте: фин-модуль держит ссылку на
@@ -2927,7 +3023,7 @@
             notify(c.id + ' — карточка удалена в корзину.');
         }).catch(function (err) {
             setDisabled(false);
-            notify('Не удалено: ' + (err.detail || err.message || 'ошибка'));
+            notify('Не удалено: ' + reasonText(err), true);
         });
     }
     // Дефект 8 реестра V2-WORKPLAN-2026-09-22: дровер собирается целиком
@@ -3236,7 +3332,23 @@
         if (!dialog.open) dialog.showModal();
         dialog.querySelector('.kb-detail-content').scrollTop = scrollTop;
         var send = document.getElementById('kb-send');
-        if (send) send.onclick = function() { c.stage = 'writeoff'; apiMutate('status', { id: Number(c.id), status: stageName('writeoff') }); closeDialog(); refresh(); notify(c.id + ' — передана в очередь выписки.'); };
+        if (send) send.onclick = function () {
+            // Этап меняется сразу, но подтверждается сервером: при отказе
+            // возвращаем прежний — иначе карточка числилась бы в «На списание»
+            // без записи в базе (аудит 27.12.2026).
+            var prevStage = c.stage;
+            c.stage = 'writeoff';
+            closeDialog(); refresh();
+            apiMutate('status', { id: Number(c.id), status: stageName('writeoff') })
+                .then(function () {
+                    notify(c.id + ' — передана в очередь выписки.');
+                })
+                .catch(function (err) {
+                    c.stage = prevStage;
+                    refresh();
+                    notify('Сделка ' + c.id + ' не передана в очередь выписки: ' + reasonText(err), true);
+                });
+        };
         var issue = document.getElementById('kb-issue');
         if (issue) issue.onclick = function() { openIssue(c); };
         var pay = document.getElementById('kb-pay');
@@ -3446,12 +3558,17 @@
                 if (amount2 > total) { err.textContent = 'Оплаченная часть не может превышать счёт.'; return; }
                 if (!dueInput.value) { err.textContent = 'Укажите дату отсрочки.'; return; }
                 busy(true);
-                apiMutate('register-payment', { id: Number(c.id), fields: { paid_amount: amount2 / 100, payment_due_date: dueInput.value } }).then(function (ok) {
+                apiMutate('register-payment', { id: Number(c.id), fields: { paid_amount: amount2 / 100, payment_due_date: dueInput.value } }).then(function () {
                     busy(false);
-                    if (ok === false) { notify('Отсрочка не сохранена на сервере.'); return; }
                     applyLocal(amount2, dueInput.value);
                     closeDialog(); refresh();
                     notify(c.id + ' — отсрочка до ' + dueInput.value + ', покрыто ' + money(amount2) + ' BYN.');
+                }).catch(function (e2) {
+                    // Отказ: покрытие счёта в базе прежнее (applyLocal только
+                    // после успеха), но кнопка осталась бы заблокированной.
+                    busy(false);
+                    err.textContent = 'Отсрочка не сохранена: ' + reasonText(e2);
+                    notify('Отсрочка не сохранена: ' + reasonText(e2), true);
                 });
                 return;
             }
@@ -3487,12 +3604,14 @@
                 }).then(function (ok) {
                     if (!ok) return;
                     busy(true);
-                    apiMutate('register-payment', { id: Number(c.id), fields: { paid_amount: 0, payment_due_date: null } }).then(function (ok2) {
+                    apiMutate('register-payment', { id: Number(c.id), fields: { paid_amount: 0, payment_due_date: null } }).then(function () {
                         busy(false);
-                        if (ok2 === false) { notify('Сброс не сохранён на сервере.'); return; }
                         applyLocal(0, '');
                         closeDialog(); refresh();
                         notify(c.id + ' — покрытие счёта обнулено (касса без изменений).');
+                    }).catch(function (e2) {
+                        busy(false);
+                        notify('Сброс не сохранён: ' + reasonText(e2), true);
                     });
                 });
             }
@@ -3552,31 +3671,73 @@
             var number = document.getElementById('kb-number').value.trim();
             var date = document.getElementById('kb-date').value;
             var remVal = cardRemaining(c);
+            // FIX 2026-12-27 (аудит логики, «поле “Серия” обязательно, но не
+            // отправляется»): серия собиралась и ТЕРЯЛАСЬ — на сервер уходил
+            // только номер, а клиентская проверка дубля сравнивала d.series
+            // (в модели он всегда пустой) с введённой серией, то есть
+            // срабатывала НИКОГДА. Теперь:
+            // * серия уходит на сервер вместе с номером — номер накладной
+            //   хранится целиком («ТТН 4881030»), ровно как в боевых данных;
+            // * проверка дубля сравнивает ЦИФРЫ номера — так же, как сервер
+            //   (services/invoices.py, norm_invoice_number: «ТТН4881006»,
+            //   «ТТН 4881006» и «4881006» — одна и та же накладная).
+            var invoiceNumber = (series + ' ' + number).trim();
+            var digitsOf = function (value) { return String(value || '').replace(/\D/g, ''); };
+            var typedDigits = digitsOf(number);
             var error = !series || !number || !date ? 'Заполните дату, серию и номер.' :
                 !Number.isSafeInteger(amount) || amount <= 0 || (remVal !== null && amount > remVal) ? 'Сумма должна быть больше нуля и не превышать остаток.' :
-                c.docs.some(function(d) { return d.series.toLowerCase() === series.toLowerCase() && d.number.toLowerCase() === number.toLowerCase(); }) ? 'Эта накладная уже выписана по карточке.' : '';
+                c.docs.some(function(d) {
+                    var known = digitsOf(d.number);
+                    if (!typedDigits || !known) return String(d.number || '').toLowerCase() === number.toLowerCase();
+                    return known === typedDigits;
+                }) ? 'Эта накладная уже выписана по карточке.' : '';
             if (error) { document.getElementById('kb-error').textContent = error; return; }
             document.getElementById('kb-error').textContent = '';
             submitted = true;
-            // Await server response before mutating local state (item #2/#9).
-            apiMutate('issue-invoice', { id: Number(c.id), number: number, date: date, amount: amount / 100 }).then(function (saved) {
+            // Накладная появляется в модели ТОЛЬКО после успешной записи
+            // (аудит 27.12.2026). Раньше mutate при отказе сервера резолвился
+            // false, .then всё равно выполнялся, и доска добавляла фантомную
+            // накладную, меняла выписанную сумму и показывала ложный тост
+            // «частичная выписка». Теперь mutate отказывается — .then при
+            // отказе не выполняется вовсе, а .catch откатывает и объясняет.
+            apiMutate('issue-invoice', { id: Number(c.id), number: invoiceNumber, date: date, amount: amount / 100 }).then(function (saved) {
+                // null при живом сервере — in-flight guard (такой же сабмит уже
+                // уходит): модель не трогаем, иначе появилась бы фантомная
+                // накладная. null без сервера — предпросмотр мокапа, там
+                // накладная добавляется локально.
+                if (window.KBData && window.KBData.mutate && !saved) {
+                    submitted = false;
+                    var busyErr = document.getElementById('kb-error');
+                    if (busyErr) busyErr.textContent = 'Выписка уже отправляется — дождитесь ответа сервера.';
+                    return;
+                }
                 // Ответ сервера: {success, invoice_id, amount, rest, card_closed, message}
                 var doc = { series: series, number: number, date: ruFromIso(date), amount: amount, originalsReturned: false };
                 if (saved && saved.invoice_id) doc.txId = saved.invoice_id;
                 c.docs.push(doc);
-                c.issued += amount;
-                // Обновляем серверные поля, если сервер их отдал
-                if (saved && saved.rest !== undefined) c.remaining_kop = Math.round(saved.rest * 100);
-                if (saved && saved.card_closed) c.stage = 'done';
-                else if (c.remaining_kop !== null && c.remaining_kop <= 0) c.stage = 'done';
+                // Деньги и статус — из ответа сервера (issued_total, остаток,
+                // статус), а не подстановкой вручную: «Выписано» и «Осталось
+                // выписать» должны считаться из одного источника.
+                applyIssuedFromServer(c, saved);
+                if (!saved || !saved.card_closed) {
+                    if (c.remaining_kop !== null && c.remaining_kop !== undefined && c.remaining_kop <= 0) c.stage = 'done';
+                }
                 closeDialog(); refresh();
                 var nextCard = document.querySelector('#kb-queue-body [data-card="' + c.id + '"]');
                 (nextCard || document.getElementById('kb-q-pending')).focus({ preventScroll: true });
-                notify(c.id + (c.stage === 'done' ? ' — выписана полностью. Перенесена в «Списано».' : ' — частичная выписка. Осталось ' + moneyOrDash(cardRemaining(c)) + ' BYN.'));
+                var fullyIssued = c.stage === 'closed' || c.stage === 'done';
+                notify(c.id + (fullyIssued ? ' — выписана полностью. Перенесена в «Списано».' : ' — частичная выписка. Осталось ' + moneyOrDash(cardRemaining(c)) + ' BYN.'));
             }).catch(function (err) {
+                // Отказ: в модель ничего не попало, откатывать нечего —
+                // снимаем блокировку формы и показываем причину сервера.
                 submitted = false;
+                var text = reasonText(err);
                 var errEl = document.getElementById('kb-error');
-                if (errEl) errEl.textContent = (err && (err.detail || err.message)) || 'Не удалось выписать накладную.';
+                // Текст — и в форме, и тостом: тост живёт в body и закрыт
+                // модальным дровером, поэтому без поля в форме причина отказа
+                // была бы не видна вовсе.
+                if (errEl) errEl.textContent = 'Выписка не сохранена: ' + text;
+                notify('Выписка не сохранена: ' + text, true);
             });
         };
     }
@@ -3678,13 +3839,14 @@
             };
             if (doc.txId) {
                 editSave.disabled = true;
-                apiMutate('invoice-edit', { txId: doc.txId, isoDate: iso, number: number, amountByn: amountKop / 100 }).then(function (ok) {
-                    if (ok === false) {
-                        editSave.disabled = false;
-                        if (errorEl) errorEl.textContent = 'CRM не приняла правку.';
-                        return;
-                    }
+                apiMutate('invoice-edit', { txId: doc.txId, isoDate: iso, number: number, amountByn: amountKop / 100 }).then(function () {
                     applyEdit();
+                }).catch(function (e2) {
+                    // Правка не принята: локально документ не меняем (applyEdit
+                    // только после успеха), кнопку разблокируем и говорим почему.
+                    editSave.disabled = false;
+                    if (errorEl) errorEl.textContent = 'CRM не приняла правку: ' + reasonText(e2);
+                    notify('Правка накладной не сохранена: ' + reasonText(e2), true);
                 });
             } else {
                 applyEdit();
@@ -3824,7 +3986,7 @@
                                 notify('Документ группы ' + groupLabel + ' удалён, но данные не обновились.', true);
                             });
                     }).catch(function (err) {
-                        notify('Отмена группы не прошла: ' + (err.detail || err.message || 'ошибка'));
+                        notify('Отмена группы не прошла: ' + reasonText(err), true);
                     });
                 } else if (group.serverId) {
                     // Группа есть на сервере, но не закрыта накладной и своего
@@ -3869,7 +4031,7 @@
                     if (ok === false) { notify('Отмена не прошла на сервере — обновите страницу.'); return; }
                     doCancelLocal();
                 }).catch(function (err) {
-                    notify('Отмена не прошла: ' + (err.detail || err.message || 'ошибка'));
+                    notify('Отмена не прошла: ' + reasonText(err), true);
                 });
             } else {
                 doCancelLocal();
@@ -3921,17 +4083,17 @@
             var prev = doc.originalsReturned;
             doc.originalsReturned = input.checked;
             if (doc.txId && window.KBData.mutate) {
-                window.KBData.mutate('doc-flag', { field: 'tnHere', txId: doc.txId, checked: input.checked }).then(function (ok) {
-                    if (ok === false) {
-                        doc.originalsReturned = prev;
-                        input.checked = prev;
-                        notify('Флаг не сохранён на сервере.');
-                    }
-                }).catch(function () {
+                window.KBData.mutate('doc-flag', { field: 'tnHere', txId: doc.txId, checked: input.checked }).then(function () {
+                    // Флаг принят сервером — синхронизируем строку ТН.
+                    syncCard(activeCard, { documents: true });
+                }).catch(function (err) {
+                    // Отказ: флаг в базе прежний — возвращаем и галочку, и поле.
                     doc.originalsReturned = prev;
                     input.checked = prev;
-                    notify('Флаг не сохранён: ошибка сети.');
+                    syncCard(activeCard, { documents: true });
+                    notify('Флаг не сохранён: ' + reasonText(err), true);
                 });
+                return;
             }
             // Флаг документа изменился — строка ТН в финансах должна обновиться.
             syncCard(activeCard, { documents: true });
@@ -3941,6 +4103,9 @@
             var key = input.dataset.dealField;
             var value = input.type === 'checkbox' ? input.checked : input.value.trim();
             var error = '';
+            // Прежний этап — для отката: moveCard() переносит карточку сразу,
+            // а при отказе сервера её надо вернуть в прежнюю колонку.
+            var prevStageValue = activeCard.stage;
             if (key === 'amount') {
                 value = parseMoney(value);
                 if (activeCard.stage === 'done') return;
@@ -3978,9 +4143,15 @@
                 // Item #5: пустое значение = клиент не указан; client_id
                 // не отправляется. Создание нового — только явным действием.
                 if (!value.trim()) {
+                    var prevClient = { clientId: activeCard.clientId, client: activeCard.client };
                     activeCard.clientId = null;
                     activeCard.client = '';
-                    apiMutate('card', { id: Number(activeCard.id), fields: { client_id: null } });
+                    // Снятие клиента — явное действие пользователя, поэтому
+                    // флаг clear_client: сервер снимает клиента только когда
+                    // client_id пришёл один (карточка_детали_роутер, A7) или
+                    // с этим флагом. Без него правка молча ничего бы не сделала,
+                    // а карточка показывала бы «без клиента» при клиенте в базе.
+                    saveCardFields(activeCard, { client_id: null, clear_client: true }, prevClient, 'Клиент');
                     syncCard(activeCard, { documents: true });
                     return;
                 }
@@ -3988,9 +4159,10 @@
                     return cl.name && cl.name.toLowerCase() === value.trim().toLowerCase();
                 })[0];
                 if (match) {
+                    var prevClient2 = { clientId: activeCard.clientId, client: activeCard.client };
                     activeCard.clientId = match.id;
                     activeCard.client = match.name;
-                    apiMutate('card', { id: Number(activeCard.id), fields: { client_id: numericClientIdValue(match.id) } });
+                    saveCardFields(activeCard, { client_id: numericClientIdValue(match.id) }, prevClient2, 'Клиент');
                     syncCard(activeCard, { documents: true });
                 } else {
                     // Клиента нет в справочнике — НЕ создаём побочно.
@@ -4000,15 +4172,19 @@
                 }
                 return;
             }
+            // Прежнее значение поля — для отката: локальная правка применяется
+            // сразу, а при отказе сервера возвращается прежняя (аудит 27.12.2026).
+            var prevField = {};
+            prevField[key] = activeCard[key];
             activeCard[key] = value;
-            if (key === 'title') apiMutate('card', { id: Number(activeCard.id), fields: { title: value } });
-            else if (key === 'note') apiMutate('card', { id: Number(activeCard.id), fields: { description: value } });
-            else if (key === 'amount') apiMutate('card', { id: Number(activeCard.id), fields: { total_amount: value / 100 } });
-            else if (key === 'deadline') apiMutate('card', { id: Number(activeCard.id), fields: { due_date: isoFromRu(value) } });
+            if (key === 'title') saveCardFields(activeCard, { title: value }, prevField, 'Название');
+            else if (key === 'note') saveCardFields(activeCard, { description: value }, prevField, 'Заметка');
+            else if (key === 'amount') saveCardFields(activeCard, { total_amount: value / 100 }, prevField, 'Сумма сделки');
+            else if (key === 'deadline') saveCardFields(activeCard, { due_date: isoFromRu(value) }, prevField, 'Срок');
             else if (key === 'sender_email') {
                 // Пустое значение = «очистить адрес»: колонка nullable
                 // (models.py:129), поле есть и в CardUpdate, и в CardResponse.
-                apiMutate('card', { id: Number(activeCard.id), fields: { sender_email: value || null } });
+                saveCardFields(activeCard, { sender_email: value || null }, prevField, 'Адрес отправителя');
             }
             else if (key === 'store') {
                 // Item #6: отправляем store_location только если пользователь
@@ -4017,24 +4193,32 @@
                 // storeRaw перечитывается из сервера только при загрузке,
                 // а guard выписки в openIssue смотрит на него: без этого
                 // выбранный в обзоре магазин снимал бы блок только после F5.
+                prevField.storeRaw = activeCard.storeRaw;
                 activeCard.storeRaw = storeName;
-                apiMutate('card', { id: Number(activeCard.id), fields: { store_location: storeName || null } });
+                saveCardFields(activeCard, { store_location: storeName || null }, prevField, 'Магазин');
             }
             else if (key === 'manager') {
                 // Item #4: owner_id по user.id, а не по индексу массива.
                 var ownerId = value ? (Number(String(value.id).replace('us-', '')) || null) : null;
-                apiMutate('card', { id: Number(activeCard.id), fields: { owner_id: ownerId } });
+                saveCardFields(activeCard, { owner_id: ownerId }, prevField, 'Ответственный');
             }
             else if (key === 'stage') {
                 apiMutate('status', { id: Number(activeCard.id), status: stageName(value) })
-                    .then(function (ok) {
-                        if (ok === false) return; // сервер отказал: тост уже показан boot-слоем
+                    .then(function () {
                         // Волна E: «Сборка» без клиента — развилка диалогом
                         // поверх дровера; после выбора дровер перечитаем.
                         if (value === 'assembly' && !activeCard.clientId) {
                             var freshActive = cards.find(function (x) { return x.id === activeCard.id; }) || activeCard;
                             offerAssemblyClient(freshActive, { reopenDrawer: true });
                         }
+                    })
+                    .catch(function (err) {
+                        // Отказ: этап в базе прежний — возвращаем карточку
+                        // в прежнюю колонку (аудит 27.12.2026).
+                        activeCard.stage = prevStageValue;
+                        refresh();
+                        openCard(activeCard);
+                        notify('Этап не изменён: ' + reasonText(err), true);
                     });
             }
             // Переезд в другую колонку точечно не обновить: плитка должна

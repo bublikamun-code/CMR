@@ -1232,47 +1232,68 @@
         return { outgoing: outgoing, incoming: incoming };
     }
     // Запись (Этап 2.1/2.2): статус/поля карточки и задачи уходят в CRM API.
-    // Неудача показывается тостом; локальное состояние правится отдельно
-    // и выправится следующей перезагрузкой с сервера.
+    // Отказ сервера ПРОМИС-РЕДЖЕКТИТСЯ с понятным текстом (аудит 27.12.2026):
+    // раньше mutate резолвился false, и вызывающий код (доска) считал это
+    // успехом — в модель попадала фантомная накладная, а тост обещал
+    // «частичную выписку». Откат оптимистичных правок — на стороне вызывающего.
     function enableMutations() {
-        window.KBData.mutate = async function (kind, payload) {
+        // Ошибка записи → Error с текстом причины (err.detail — строка).
+        function mutationError(err) {
+            const text = (window.V2Api && typeof window.V2Api.errorText === 'function')
+                ? window.V2Api.errorText(err, 'ошибка')
+                : String((err && (err.detail || err.message)) || 'ошибка');
+            const e = new Error(text);
+            e.detail = text;
+            if (err && err.status) e.status = err.status;
+            if (err && err.unauthorized) e.unauthorized = true;
+            return e;
+        }
+        async function mutate(kind, payload) {
             try {
                 if (kind === 'card') {
                     // A6: не слать пустой note/description (сервер создаёт пустой комментарий).
                     // A7: не слать client_id: null (затирает клиента карточки).
                     var fields = Object.assign({}, payload.fields);
-                    if (fields.client_id === null || fields.client_id === undefined) delete fields.client_id;
+                    // A7: не слать client_id: null в полном сохранении (затирает
+                    // клиента карточки). Но сервер снимает клиента, когда
+                    // client_id — ЕДИНСТВЕННОЕ поле правки, либо когда пришёл
+                    // явный флаг clear_client (card_details_router.py:743-757,
+                    // schemas.py:648-652). Раньше флаг срезался вместе с
+                    // client_id, и действие «снять клиента» в интерфейсе молча
+                    // ничего не делало: карточка показывала «без клиента» при
+                    // клиенте в базе.
+                    if (fields.client_id === null || fields.client_id === undefined) {
+                        var fieldKeys = Object.keys(fields).filter(function (k) { return k !== 'clear_client'; });
+                        var onlyClient = fieldKeys.length === 1 && fieldKeys[0] === 'client_id';
+                        if (!onlyClient && !fields.clear_client) delete fields.client_id;
+                    }
                     if (fields.note === '') delete fields.note;
                     if (fields.description === '') delete fields.description;
                     await window.V2Api.api('/cards/' + payload.id, { method: 'PATCH', body: fields });
                 } else if (kind === 'card-create') {
                     // Создание сделки с доски. Возвращаем объект карточки из
-                    // ответа сервера — доске нужен id новой сделки. Отказ отдаём
-                    // текстом ({ error }), а не в общий catch ниже: тот пишет
-                    // тост без стиля ошибки, и форма осталась бы без причины.
-                    try {
-                        return await window.V2Api._guardCreate(
-                            'card-create:' + payload.title,
-                            function () {
-                                return window.V2Api.api('/kanban/cards', {
-                                    method: 'POST',
-                                    // owner_id не шлём: сервер подставит текущего пользователя
-                                    body: {
-                                        title: payload.title,
-                                        status: payload.status,
-                                        total_amount: payload.total_amount,
-                                        priority: payload.priority,
-                                        client_id: payload.client_id,
-                                        store_location: payload.store_location,
-                                        due_date: payload.due_date
-                                    }
-                                });
-                            }
-                        );
-                    } catch (createErr) {
-                        const detail = createErr && createErr.detail;
-                        return { error: (typeof detail === 'string' && detail) || (createErr && createErr.message) || 'ошибка' };
-                    }
+                    // ответа сервера — доске нужен id новой сделки. Отказ
+                    // пробрасывается наружу (общий catch → тост с текстом
+                    // ошибки и reject): раньше он возвращался значением
+                    // {error}, и вызывающий код путал его с успехом.
+                    return await window.V2Api._guardCreate(
+                        'card-create:' + payload.title,
+                        function () {
+                            return window.V2Api.api('/kanban/cards', {
+                                method: 'POST',
+                                // owner_id не шлём: сервер подставит текущего пользователя
+                                body: {
+                                    title: payload.title,
+                                    status: payload.status,
+                                    total_amount: payload.total_amount,
+                                    priority: payload.priority,
+                                    client_id: payload.client_id,
+                                    store_location: payload.store_location,
+                                    due_date: payload.due_date
+                                }
+                            });
+                        }
+                    );
                 } else if (kind === 'status') {
                     // A6: не слать пустую заметку при смене статуса.
                     var sp = { status: payload.status };
@@ -1405,9 +1426,20 @@
                 return true;
             } catch (err) {
                 console.error('Изменение не сохранено в CRM:', err);
-                toast('Не сохранено в CRM: ' + (err.detail || err.message || 'ошибка'), true);
-                return false;
+                const e = mutationError(err);
+                // Тост остаётся здесь: вызывающие, которые результат не ждут
+                // (инсайты, прототип), всё равно показывают пользователю причину.
+                toast('Не сохранено в CRM: ' + e.detail, true);
+                throw e;
             }
+        }
+        // mutate отдаёт промис, который ОТКАЗЫВАЕТСЯ при отказе сервера.
+        // Страховка от «unhandledrejection» у вызывающих, которые результат
+        // игнорируют: отказ всё равно показан тостом выше.
+        window.KBData.mutate = function (kind, payload) {
+            const p = mutate(kind, payload);
+            p.catch(function () { /* отказ обработает вызывающий */ });
+            return p;
         };
     }
     // showLogin() вызывается и на старте, и по «Повторить» после сбоя загрузки:

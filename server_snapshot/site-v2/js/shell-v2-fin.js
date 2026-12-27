@@ -18,9 +18,25 @@
     // Причина сбоя — из ответа API (detail) или из текста ошибки. Без неё
     // 400, 409 и обрыв сети выглядят одинаково («ошибка»), и человек не
     // понимает, что делать.
+    //
+    // FastAPI при 422 отдаёт detail МАССИВОМ ({loc, msg, type}) — такой detail
+    // нельзя показывать как есть (вышло бы «[object Object]»), поэтому
+    // собираем из него человекочитаемые строки. Если источник
+    // (v2-api-template.js) уже привёл detail к строке, берём её как есть.
     function errText(err, fallback) {
         const detail = err && (err.detail || err.message);
-        return detail ? String(detail) : fallback;
+        if (!detail) return fallback;
+        if (Array.isArray(detail)) {
+            const parts = detail.map((item) => {
+                if (!item || typeof item !== 'object') return String(item);
+                const msg = item.msg || item.message || '';
+                const loc = Array.isArray(item.loc) ? item.loc.join('.') : (item.loc || '');
+                return loc ? loc + ': ' + msg : msg;
+            }).filter(Boolean);
+            return parts.length ? parts.join('; ') : fallback;
+        }
+        if (typeof detail === 'object') return detail.msg || detail.message || fallback;
+        return String(detail);
     }
     // ==== Отложенная сборка раздела (пункт 3 плана, «Стоимость отрисовки») ====
     // Содержимое #view-fin строится при ПЕРВОМ входе в «Финансы», а не на
@@ -115,6 +131,28 @@
     const money = (cents) => (cents / 100).toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     const esc = (value) => String(value).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     const normalize = (value) => String(value).toLocaleLowerCase('ru-RU').replace(/ё/g, 'е').trim();
+    // Безопасная ячейка CSV (аудит безопасности 27.12.2026). Ячейка, которая
+    // начинается с «=», «+», «-», «@» (а также с таба или CR), Excel/LibreOffice
+    // считает формулой и выполняет при открытии файла: клиент с названием
+    // «=HYPERLINK("http://evil","клик")» выполнил бы код у того, кто открыл
+    // выгрузку. Поэтому перед опасным значением ставим апостроф — ровно как
+    // на сервере (server_snapshot/export_safety.py, csv_safe_cell): Excel и
+    // LibreOffice показывают апостроф как префикс текста и ячейку не выполняют.
+    // Правило одно на оба выгрузки (реестр оплат и документы).
+    //
+    // ЧИСЛА исключены: «-500,00» — это число, Excel разбирает его как число и
+    // считает суммы; с апострофом оно стало бы текстом и сломало бы итоги в
+    // таблице. Опасен не сам знак минус, а текст, который Excel не может
+    // разобрать как число («-2+3+cmd|' /C calc'!A0»).
+    const CSV_FORMULA_LEADS = ['=', '+', '-', '@', '\t', '\r'];
+    const CSV_NUMBER_LIKE = /^[+-]?\d+([.,]\d+)?$/;
+    const csvCell = (value) => {
+        const s = (value === null || value === undefined) ? '' : String(value);
+        const dangerous = CSV_FORMULA_LEADS.indexOf(s.charAt(0)) >= 0
+            && !CSV_NUMBER_LIKE.test(s.trim());
+        const safe = dangerous ? "'" + s : s;
+        return /[";\n]/.test(safe) ? '"' + safe.replace(/"/g, '""') + '"' : safe;
+    };
     const matches = (r, query) => normalize([r.client, r.card, r.date, r.store, r.estimate, r.tn?.number || '', r.tn?.date || ''].join(' ')).includes(normalize(query));
     const tnText = (r) => r.tn ? `${esc(r.tn.number)}<small>${esc(r.tn.date)}</small>` : 'Не оформлена';
     const checkbox = (r, field, title) => `<label class="fin-check" for="fin-${field}-${r.id}"><input type="checkbox" id="fin-${field}-${r.id}" data-record="${r.id}" data-field="${field}" aria-label="${esc(title + ' — ' + r.card + ', ' + r.client)}" ${r[field] ? 'checked' : ''}>${title}</label>`;
@@ -524,7 +562,14 @@
                 .then(async (resp) => {
                     if (!resp.ok) {
                         let detail = 'HTTP ' + resp.status;
-                        try { const d = await resp.json(); detail = d.detail || detail; } catch (x) { /* без тела */ }
+                        try {
+                            const d = await resp.json();
+                            // Текст ошибки — через общий разбор: при 422 FastAPI
+                            // отдаёт detail МАССИВОМ объектов, и без разбора в
+                            // сообщение попадало «[object Object]» (аудит
+                            // 27.12.2026).
+                            detail = errText({ detail: d && d.detail, status: resp.status }, detail);
+                        } catch (x) { /* без тела */ }
                         throw new Error(detail);
                     }
                     const blob = await resp.blob();
@@ -1192,12 +1237,12 @@
         const rows = lastVisibleRows;
         if (!rows.length) { alert('Нечего экспортировать — список пуст.'); return; }
         const headers = ['Дата', 'Клиент', 'Карточка', 'Сумма (BYN)', 'Оплачено (BYN)', 'Долг (BYN)', 'Магазин', '№ ТН', 'Дата ТН', 'Просчёт', 'Списано', 'Печать/доверенность', 'Примечание'];
-        const escCsv = (v) => { const s = (v === null || v === undefined) ? '' : String(v); return /[";\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+        // Ячейка — общим правилом csvCell (защита от формул, аудит 27.12.2026).
         const lines = [headers.join(';')].concat(rows.map((r) => [
             r.date, r.client, r.card, money(r.amount), money(r.paid), money(r.amount - r.paid),
             r.store, r.tn ? r.tn.number : '', r.tn ? r.tn.date : '',
             r.calculated ? 'да' : 'нет', r.posted ? 'да' : 'нет', r.print || '', r.note || ''
-        ].map(escCsv).join(';')));
+        ].map(csvCell).join(';')));
         const blob = new Blob(['\ufeff' + lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
@@ -1229,7 +1274,7 @@
         const rows = [...byDoc.values()];
         if (!rows.length) { alert('Нечего экспортировать — список пуст.'); return; }
         const headers = ['Клиент', 'Карточка', 'Магазин', 'Сумма (BYN)', '№ ТН', 'Дата ТН', '№ счёта', 'ТН у нас', 'Счёт у нас', 'Печать/доверенность'];
-        const escCsv = (v) => { const s = (v === null || v === undefined) ? '' : String(v); return /[";\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+        // Ячейка — общим правилом csvCell (защита от формул, аудит 27.12.2026).
         const lines = [headers.join(';')].concat(rows.map((r) => [
             r.client, r.card, r.store, money(docAmountOf(r)),
             // Номер на доске склеен как series + ' ' + number, а серия не
@@ -1238,7 +1283,7 @@
             r.tnHere ? 'да' : 'нет',
             r.billHere ? 'да' : (r.billRequired === false ? 'не оформлен' : 'нет'),
             r.print || ''
-        ].map(escCsv).join(';')));
+        ].map(csvCell).join(';')));
         const blob = new Blob(['\ufeff' + lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
@@ -1563,21 +1608,54 @@
         if (!input.matches('input[type="checkbox"][data-field]')) return;
         const r = byId.get(input.dataset.record);
         if (!r || !['calculated', 'posted', 'tnHere', 'billHere'].includes(input.dataset.field)) return;
-        r[input.dataset.field] = input.checked; // Меняется ровно одно поле.
+        const field = input.dataset.field;
+        const prev = r[field];
+        r[field] = input.checked; // Меняется ровно одно поле.
         // Фидбек 18.09: галочки реестра и документов v2 — те же ручные поля,
         // что в основных «Реестре оплат»/«Документах», и сохраняются в CRM
         // (в демо-режиме KBData.mutate нет — остаётся локальное состояние).
+        //
+        // Аудит 27.12.2026: при отказе сервера (4xx/5xx) локальная отметка
+        // оставалась изменённой — интерфейс показывал то, чего в базе нет.
+        // Запись в CRM отказывается при отказе (boot: mutate reject'ит), и мы
+        // возвращаем галочку в прежнее состояние и показываем причину отказа.
+        const rollback = (reason) => {
+            r[field] = prev;
+            input.checked = prev;
+            toast('Не сохранено: ' + reason, true);
+            // Та же отметка на карточке доски («Оригинал ТН возвращён») живёт
+            // в событии fin:originals — откатываем и её, иначе доска и
+            // финансы показывали бы разное.
+            if (field === 'tnHere' && r.cardId) document.dispatchEvent(new CustomEvent('fin:originals', {
+                detail: { cardId: r.cardId, index: docIndexOf(r), field: 'originalsReturned', checked: prev }
+            }));
+            // Перерисовываем вкладку, где живёт эта галочка («Просчёт»/«Списано»
+            // — реестр оплат, «ТН у нас»/«Счёт у нас» — документы): строка
+            // пересобирается из записи, а значит галочка снова показывает
+            // прежнее значение.
+            if (field === 'calculated' || field === 'posted') updatePayments(true);
+            else updateDocuments(true);
+        };
         if (window.KBData && typeof window.KBData.mutate === 'function') {
-            if (input.dataset.field === 'calculated' || input.dataset.field === 'posted') {
-                window.KBData.mutate('fin-flag', { field: input.dataset.field, cardId: r.cardId, partIds: r.partIds, checked: input.checked });
-            } else if ((input.dataset.field === 'tnHere' || input.dataset.field === 'billHere') && r.docTxId) {
-                window.KBData.mutate('doc-flag', { field: input.dataset.field, txId: r.docTxId, checked: input.checked });
+            let request = null;
+            if (field === 'calculated' || field === 'posted') {
+                request = window.KBData.mutate('fin-flag', { field: field, cardId: r.cardId, partIds: r.partIds, checked: input.checked });
+            } else if ((field === 'tnHere' || field === 'billHere') && r.docTxId) {
+                request = window.KBData.mutate('doc-flag', { field: field, txId: r.docTxId, checked: input.checked });
+            }
+            if (request && typeof request.then === 'function') {
+                request.then((saved) => {
+                    // false — записи не было (сервер не принял изменение).
+                    if (saved === false) rollback('сервер не принял изменение');
+                }, (err) => {
+                    rollback(errText(err, 'ошибка'));
+                });
             }
         }
-        if (r.cardId && input.dataset.field === 'tnHere') document.dispatchEvent(new CustomEvent('fin:originals', {
+        if (r.cardId && field === 'tnHere') document.dispatchEvent(new CustomEvent('fin:originals', {
             detail: { cardId: r.cardId, index: docIndexOf(r), field: 'originalsReturned', checked: input.checked }
         }));
-        if (input.dataset.field === 'posted') updatePayments(true);
+        if (field === 'posted') updatePayments(true);
         else updateDocuments(true);
     });
     // Пересчитываем фильтр после перехода фокуса, а не во время change.

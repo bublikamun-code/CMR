@@ -24,6 +24,84 @@ const MGMT_TOAST = function toast(text, isError) {
     el.classList.toggle('toast-error', Boolean(isError));
 };
 
+/* ── Текст ошибки сервера ────────────────────────────────────────────────
+   Тот же текст, что на доске (shell-v2-board.js, reasonText): общий слой API
+   нормализует detail в строку — KBApi.errorText (v2-api-template.js), поэтому
+   422 печатает «Сумма должна быть больше нуля», а не «[object Object]»
+   (аудит 27.12.2026). Локальный фолбэк нужен там, где KBApi нет
+   (предпросмотр мокапа) и для ошибок, собранных на клиенте: он умеет и
+   строку, и массив detail (422), и объект с detail.
+   Объявлено на уровне файла (модуль плоский, а пользуются три его
+   внутренние области), но внутри них — локальные псевдонимы с тем же
+   именем humanErrorText: */
+const MGMT_ERROR_TEXT = (function () {
+    const ERROR_MSGS = {
+        'Field required': 'обязательное поле',
+        'Input should be a valid string': 'ожидалась строка',
+        'Input should be a valid integer': 'ожидалось целое число',
+        'Input should be a valid number': 'ожидалось число',
+        'Input should be a valid boolean': 'ожидалось да или нет',
+        'Input should be a valid list': 'ожидался список',
+        'Input should be a valid date': 'ожидалась дата',
+        'Input should be greater than 0': 'значение должно быть больше нуля'
+    };
+    // Имя поля из loc: ['body', 'items', 0, 'amount'] → 'items[0].amount'.
+    function errorFieldName(loc) {
+        if (!Array.isArray(loc)) return '';
+        const parts = loc.map((p) => String(p));
+        if (parts.length && ['body', 'query', 'path', 'header', 'cookie'].indexOf(parts[0]) !== -1) parts.shift();
+        let name = '';
+        parts.forEach((p) => {
+            if (/^\d+$/.test(p)) { name += '[' + p + ']'; return; }
+            if (name) name += '.';
+            name += p;
+        });
+        return name;
+    }
+    // Одна ошибка валидации — строкой для показа.
+    function errorItemText(item) {
+        if (item === null || item === undefined) return '';
+        if (typeof item === 'string') return item.trim();
+        if (typeof item !== 'object') return String(item);
+        let msg = String(item.msg || item.message || item.error || '').trim();
+        // Наши валидаторы говорят по-русски, pydantic оборачивает их в
+        // «Value error, …» — обёртку снимаем, текст оставляем как есть.
+        const valueError = /^value error,\s*/i.exec(msg);
+        if (valueError) return msg.slice(valueError[0].length).trim();
+        if (ERROR_MSGS[msg]) msg = ERROR_MSGS[msg];
+        else if (/^Input should be /.test(msg)) msg = 'неверное значение';
+        if (!msg && item.type === 'missing') msg = 'обязательное поле';
+        const name = errorFieldName(item.loc);
+        if (name && msg) return 'Поле ' + name + ': ' + msg;
+        if (name) return 'Поле ' + name;
+        return msg;
+    }
+    // Текст ошибки для показа: строка, массив detail (422) или объект с detail.
+    function humanErrorText(err, fallback) {
+        const spare = fallback || 'ошибка';
+        // Корневой слой (KBApi.errorText) — тот же приём, что на доске: он
+        // знает и про истёкший сеанс (401), и про «HTTP 500», и про 422-массив.
+        // Если detail уже строкой (его так нормализует api()) — отдаём как есть.
+        if (window.KBApi && typeof window.KBApi.errorText === 'function') return window.KBApi.errorText(err, spare);
+        if (err === null || err === undefined) return spare;
+        if (typeof err === 'string') return err || spare;
+        const detail = err.detail;
+        if (detail === null || detail === undefined) {
+            // Тела ответа нет — показываем код ответа, а не «HTTP 422».
+            if (err.status) return 'ошибка сервера (код ' + err.status + ')';
+            return err.message || spare;
+        }
+        if (typeof detail === 'string') return detail || spare;
+        if (Array.isArray(detail)) {
+            const parts = detail.map(errorItemText).filter(Boolean);
+            return parts.length ? parts.join('; ') : spare;
+        }
+        if (typeof detail === 'object') return errorItemText(detail) || spare;
+        return String(detail);
+    }
+    return { humanErrorText: humanErrorText };
+})();
+
 /* ── Ленивые загрузки админских экранов (пункт 15 плана) ────────────────
    Раздел «Управление» отрисован в разметке целиком, но сетевые списки —
    пользователи с сервера, вебхуки, кастомные объекты, автоматизации —
@@ -69,6 +147,7 @@ const MGMT_DICT = (() => {
     'use strict';
     const $ = id => document.getElementById(id);
     const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    const humanErrorText = MGMT_ERROR_TEXT.humanErrorText;
     /* ── Статусы сделок: полный список из API (пункт 12, Р3/Р5) ──────────
        Раздел грузит статусы ПРЯМЫМ GET /dictionaries/statuses: роут
        возвращает ВСЕ строки, включая is_active=false, — а boot кладёт в
@@ -228,7 +307,7 @@ const MGMT_DICT = (() => {
             }
         }).catch(function (err) {
             // B1 fix: не глотаем ошибку сохранения — показываем тост.
-            MGMT_TOAST('Не сохранено: ' + ((err && (err.detail || err.message)) || 'ошибка сохранения'), true);
+            MGMT_TOAST('Не сохранено: ' + humanErrorText(err, 'ошибка сохранения'), true);
         });
     }
     const dialog = document.createElement('dialog');
@@ -865,8 +944,7 @@ const MGMT_DICT = (() => {
                     '<div class="mgmt-actions"><button type="button" class="btn btn-ghost" data-buy-cancel>Закрыть</button></div>';
             })
             .catch(err => {
-                const raw = (err && (err.detail || err.message)) || 'ошибка';
-                const msg = (raw && typeof raw === 'object') ? 'сервер отклонил запрос' : String(raw);
+                const msg = humanErrorText(err, 'ошибка');
                 buyDialog.innerHTML =
                     '<h2 id="mgmt-buy-title">Закупки</h2>' +
                     '<p class="mgmt-note" role="alert">Не удалось загрузить: ' + esc(msg) + '</p>' +
@@ -984,6 +1062,7 @@ const MGMT_DICT = (() => {
     'use strict';
     const $ = (id) => document.getElementById(id);
     const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const humanErrorText = MGMT_ERROR_TEXT.humanErrorText;
     function toast(text, isError) {
         MGMT_TOAST(text, isError);
     }
@@ -1039,7 +1118,7 @@ const MGMT_DICT = (() => {
             $('mgmt-email-pass').value = '';
             toast('Настройки почты сохранены');
             loadMail();
-        } catch (e) { toast('Не сохранено: ' + (e.detail || e.message || 'ошибка'), true); }
+        } catch (e) { toast('Не сохранено: ' + humanErrorText(e, 'ошибка'), true); }
     });
     $('mgmt-email-sync').addEventListener('click', async () => {
         const btn = $('mgmt-email-sync');
@@ -1051,7 +1130,7 @@ const MGMT_DICT = (() => {
             if (res && res.success) toast('Синхронизация выполнена: новых писем ' + (res.count || 0));
             else toast('Синхронизация не прошла: ' + ((res && res.error) || 'ошибка'), true);
             loadMail();
-        } catch (e) { toast('Синхронизация не прошла: ' + (e.detail || e.message || 'ошибка'), true); }
+        } catch (e) { toast('Синхронизация не прошла: ' + humanErrorText(e, 'ошибка'), true); }
         finally { btn.disabled = false; }
     });
 
@@ -1075,7 +1154,7 @@ const MGMT_DICT = (() => {
             await window.V2Api.api('/auth/logout', { method: 'POST' }).catch(() => {});
             window.V2Api.clear();
             location.reload();
-        } catch (e) { err.textContent = e.detail || e.message || 'Не удалось сменить пароль.'; }
+        } catch (e) { err.textContent = humanErrorText(e, 'Не удалось сменить пароль.'); }
     });
 
     /* --- Уведомления: колокольчик --- */
@@ -1231,7 +1310,7 @@ const MGMT_DICT = (() => {
             }
         } catch (e) {
             button.disabled = false;
-            toast('Не отмечено: ' + (e.detail || e.message || 'ошибка'), true);
+            toast('Не отмечено: ' + humanErrorText(e, 'ошибка'), true);
         }
     }
     async function openNotification(id) {
@@ -1247,7 +1326,7 @@ const MGMT_DICT = (() => {
             n.is_read = true;
             notifUnread = Math.max(0, notifUnread - 1);
             setBellBadge(notifUnread);
-        } catch (e) { toast('Не отмечено: ' + (e.detail || e.message || 'ошибка'), true); }
+        } catch (e) { toast('Не отмечено: ' + humanErrorText(e, 'ошибка'), true); }
     }
     async function deleteNotification(button) {
         const panel = $('v2-notif-panel');
@@ -1270,7 +1349,7 @@ const MGMT_DICT = (() => {
             }
         } catch (e) {
             button.disabled = false;
-            toast('Не удалено: ' + (e.detail || e.message || 'ошибка'), true);
+            toast('Не удалено: ' + humanErrorText(e, 'ошибка'), true);
         }
     }
 
@@ -1349,6 +1428,7 @@ const MGMT_ADMIN = (function () {
     'use strict';
     const $ = (id) => document.getElementById(id);
     const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const humanErrorText = MGMT_ERROR_TEXT.humanErrorText;
     const api = (path, opts) => window.V2Api.api(path, opts);
     const online = () => MGMT_LAZY.online();
     const askConfirm = (opts) => MGMT_DICT.askConfirm(opts);
