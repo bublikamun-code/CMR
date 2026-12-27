@@ -188,13 +188,22 @@ with sync_playwright() as p:
     # проверка падала с «{}» — не потому что сводка врёт, а потому что её
     # не на чем было проверить.
     #
-    # Теперь карточка берётся первая с суммой, а эталон — те же поля из API.
-    # Проверка честно ломается, когда интерфейс показывает не то, что сервер.
+    # Теперь карточка берётся первая с суммой, НАРИСОВАННАЯ на доске, а
+    # эталон — те же поля из API. Проверка честно ломается, когда интерфейс
+    # показывает не то, что сервер.
     page.keyboard.press("Escape"); page.wait_for_timeout(200)
     money_check = page.evaluate("""async () => {
         const cards = await window.V2Api.api('/kanban/cards');
-        const c = cards.filter(x => !x.is_deleted && Number(x.total_amount) > 0)[0];
-        if (!c) return {error: 'нет ни одной сделки с суммой'};
+        // Карточку берём ТУ, что реально нарисована на доске. Раньше бралась
+        // первая с суммой из API — а доска по умолчанию показывает не все
+        // этапы (карточки «На списание» живут в отдельной очереди), и шаг
+        // падал с «карточку не открыть: нет элемента» — то есть проверка
+        // не ломалась, а просто не на чем было проверять (27.12.2026).
+        const onBoard = (id) => !!document.querySelector('[data-card-open="' + id + '"]')
+            || !!document.querySelector('.kb-card[data-card="' + id + '"] .kb-card-open');
+        const candidates = cards.filter(x => !x.is_deleted && Number(x.total_amount) > 0);
+        const c = candidates.find(x => onBoard(x.id));
+        if (!c) return {error: 'нет ни одной сделки с суммой, нарисованной на доске'};
         const openCardById = (id) => {
             // Атрибут на карточке называется data-card, а внутри есть отдельная
             // кнопка data-card-open. Раньше здесь искалось .kb-card[data-id=...],
