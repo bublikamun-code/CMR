@@ -30,6 +30,7 @@ from services.card_money import derive_payment_status, set_card_money
 from services.invoice_parser import (
     InvoiceParseError,
     normalize_name,
+    normalize_unp,
     parse_invoice_file,
 )
 from tenant_policy import assign_tenant, tenant_query
@@ -102,32 +103,66 @@ def _escape_like(value: str) -> str:
     return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
+def _tenant_clients(db: Session, current_user) -> list:
+    """Клиенты тенанта — одним запросом.
+
+    Сравнивать клиентов приходится в Python, а не в SQL: SQLite LIKE
+    складывает регистр ТОЛЬКО для ASCII, поэтому «Разумова» и «РАЗУМОВА»
+    (кириллица) не находятся друг другом через ilike. Список клиентов
+    тенанта — сотни строк, один SELECT дешевле, чем кривое совпадение.
+    """
+    return tenant_query(db, models.Client, current_user).all()
+
+
 def _find_client(db: Session, current_user, unp, name, phone):
     """Найти клиента по счёту.
 
-    Порядок: УНП → название (без ОПФ и кавычек) → телефон. Возвращает
-    (клиент, по чему нашли).
+    Порядок: УНП (сначала как есть, потом по цифрам — «193 835 633» и
+    «193835633» это один УНП) → название (без ОПФ и кавычек) → телефон.
+    Возвращает (клиент, по чему нашли).
     """
-    query = tenant_query(db, models.Client, current_user)
+    clients = _tenant_clients(db, current_user)
     if unp:
-        found = query.filter(models.Client.unp == unp).first()
-        if found:
-            return found, "unp"
+        for client in clients:
+            if (client.unp or "") == unp:
+                return client, "unp"
+        digits = normalize_unp(unp)
+        if digits:
+            for client in clients:
+                if normalize_unp(client.unp) == digits:
+                    return client, "unp"
     if name:
         normalized = normalize_name(name)
-        token = _distinctive_token(normalized)
-        if token:
-            candidates = query.filter(
-                models.Client.name.ilike(f"%{_escape_like(token)}%")
-            ).all()
-            for candidate in candidates:
-                if normalize_name(candidate.name) == normalized:
-                    return candidate, "name"
+        for client in clients:
+            if normalize_name(client.name) == normalized:
+                return client, "name"
     if phone:
-        found = query.filter(models.Client.phone == phone).first()
-        if found:
-            return found, "phone"
+        for client in clients:
+            if (client.phone or "") == phone:
+                return client, "phone"
     return None, ""
+
+
+def _client_candidates(db: Session, current_user, name, limit: int = 3):
+    """Похожие клиенты — когда точное совпадение не нашлось.
+
+    Название в счёте и в CRM может отличаться одной буквой («Разумова группа»
+    против «Разумова групп»). Клиента с ТАКИМ названием нельзя привязать
+    молча — но его надо показать, чтобы сделка не уехала к новому клиенту.
+    Критерий: обе стороны делят самое различимое слово («РАЗУМОВА»).
+    """
+    normalized = normalize_name(name)
+    token = _distinctive_token(normalized)
+    if not token:
+        return []
+    candidates = []
+    for client in _tenant_clients(db, current_user):
+        other = normalize_name(client.name)
+        if not other or other == normalized:
+            continue
+        if token in other and _distinctive_token(other) in normalized:
+            candidates.append(client)
+    return candidates[:limit]
 
 
 def _build_title(number, date_value) -> str:
@@ -196,6 +231,7 @@ def preview_invoice(
         parsed.buyer.phone,
     )
     warnings = list(parsed.warnings)
+    candidates = []
     if match:
         warnings.append(
             f"Найден существующий клиент: {match.name}"
@@ -203,7 +239,18 @@ def preview_invoice(
             + " — данные клиента не перезаписываются"
         )
     else:
-        warnings.append("Клиент не найден — будет создан новый")
+        candidates = _client_candidates(db, current_user, parsed.buyer.name)
+        if candidates:
+            warnings.append(
+                "Похожие клиенты: "
+                + ", ".join(
+                    candidate.name + (f" (УНП {candidate.unp})" if candidate.unp else "")
+                    for candidate in candidates
+                )
+                + " — проверьте, тот ли это клиент"
+            )
+        else:
+            warnings.append("Клиент не найден — будет создан новый")
 
     default_title = _build_title(parsed.number, parsed.date)
 
@@ -234,6 +281,15 @@ def preview_invoice(
             unp=match.unp,
             matched_by=matched_by,
         ) if match else None,
+        client_candidates=[
+            schemas.InvoiceImportClientMatch(
+                id=candidate.id,
+                name=candidate.name,
+                unp=candidate.unp,
+                matched_by="name",
+            )
+            for candidate in candidates
+        ],
         default_title=default_title,
         items_enabled=ITEMS_IN_DESCRIPTION_ENABLED,
     )

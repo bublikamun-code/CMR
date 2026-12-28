@@ -1216,6 +1216,10 @@ class InvoiceImportPreview(BaseModel):
     items: List[InvoiceImportItem] = Field(default_factory=list)
     warnings: List[str] = Field(default_factory=list)
     client_match: Optional[InvoiceImportClientMatch] = None
+    # Похожие клиенты, когда точного совпадения не нашлось: название в счёте
+    # и в CRM может отличаться одной буквой. Привязывать молча нельзя —
+    # их показывают, чтобы сделка не уехала к новому клиенту.
+    client_candidates: List[InvoiceImportClientMatch] = Field(default_factory=list)
     default_title: str = ""
     # Сохранение позиций счёта в описание карточки — выключенная по умолчанию
     # возможность (решение владельца: товары из счёта в CRM не нужны).

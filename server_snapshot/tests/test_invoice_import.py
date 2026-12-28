@@ -112,6 +112,23 @@ def test_parse_date_formats(raw, expected):
     assert parse_date(raw) == expected
 
 
+def test_parse_party_block_without_unp_keeps_address_out_of_name():
+    """Без УНП в счёте название не должно проглатывать адрес."""
+    party = parse_party_block(
+        "ООО Разумова группы, Республика Беларусь, г. Минск, тел.: +375291112121"
+    )
+    assert party["name"] == "ООО Разумова группы"
+    assert party["address"] == "Республика Беларусь, г. Минск"
+    assert party["phone"] == "+375291112121"
+    assert party["unp"] is None
+
+
+def test_parse_party_block_keeps_comma_inside_quotes():
+    """Запятая внутри кавычек названия — не разделитель."""
+    party = parse_party_block('ООО "Разумова, групп", Республика Беларусь')
+    assert party["name"] == 'ООО "Разумова, групп"'
+
+
 def test_normalize_name_drops_legal_form():
     """«ООО "Разумова групп"» и «Разумова групп» — один клиент."""
     assert normalize_name('ООО "Разумова групп"') == normalize_name("Разумова групп")
@@ -258,6 +275,75 @@ def test_preview_finds_existing_client_by_unp(client, manager, db):
     match = response.json()["client_match"]
     assert match is not None
     assert match["matched_by"] == "unp"
+
+
+def test_preview_finds_client_by_unp_with_spaces(client, manager, db):
+    """УНП в базе с пробелами — клиент всё равно находится (сравнение по цифрам)."""
+    _, headers = manager
+    db.add(models.Client(
+        name='ООО "Разумова групп"',
+        unp="193 835 633",
+        tenant_id=DEFAULT_TEST_TENANT_ID,
+    ))
+    db.commit()
+
+    response = client.post(
+        "/invoice-import/preview",
+        headers=headers,
+        files={"file": ("счет.xlsx", _xlsx_bytes())},
+    )
+    assert response.status_code == 200, response.text
+    match = response.json()["client_match"]
+    assert match is not None
+    assert match["matched_by"] == "unp"
+
+
+def test_preview_finds_client_by_name_without_legal_form(client, manager, db):
+    """Клиент записан без ОПФ и кавычек — совпадение по названию."""
+    _, headers = manager
+    db.add(models.Client(
+        name="Разумова групп",
+        unp=None,
+        tenant_id=DEFAULT_TEST_TENANT_ID,
+    ))
+    db.commit()
+
+    response = client.post(
+        "/invoice-import/preview",
+        headers=headers,
+        files={"file": ("счет.xlsx", _xlsx_bytes())},
+    )
+    assert response.status_code == 200, response.text
+    match = response.json()["client_match"]
+    assert match is not None
+    assert match["matched_by"] == "name"
+
+
+def test_preview_offers_similar_client_as_candidate(client, manager, db):
+    """Название отличается на букву — клиент показывается как кандидат.
+
+    Молча привязывать нельзя: сделка уехала бы к новому клиенту. Но и
+    оставлять без внимания нельзя — карточка потеряла бы клиента.
+    """
+    _, headers = manager
+    db.add(models.Client(
+        name="ООО Разумова группа",
+        unp=None,
+        tenant_id=DEFAULT_TEST_TENANT_ID,
+    ))
+    db.commit()
+
+    response = client.post(
+        "/invoice-import/preview",
+        headers=headers,
+        files={"file": ("счет.xlsx", _xlsx_bytes())},
+    )
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert data["client_match"] is None
+    candidates = data["client_candidates"]
+    assert len(candidates) == 1
+    assert candidates[0]["name"] == "ООО Разумова группа"
 
 
 # --- API: подтверждение ------------------------------------------------------

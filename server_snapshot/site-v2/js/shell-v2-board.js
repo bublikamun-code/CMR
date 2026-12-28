@@ -4457,14 +4457,15 @@
         }
         // Клиента из счёта может не быть в списке (данные доски устарели) —
         // тогда добавляем его в select, иначе выбранным он не станет.
+        function addClientOption(id, name) {
+            if (clientSelect.querySelector('option[value="' + id + '"]')) return;
+            var option = document.createElement('option');
+            option.value = String(id);
+            option.textContent = name;
+            clientSelect.appendChild(option);
+        }
         function selectClientOption(id, name) {
-            var option = clientSelect.querySelector('option[value="' + id + '"]');
-            if (!option) {
-                option = document.createElement('option');
-                option.value = String(id);
-                option.textContent = name;
-                clientSelect.appendChild(option);
-            }
+            addClientOption(id, name);
             clientSelect.value = String(id);
         }
         invoiceInput.addEventListener('change', function () {
@@ -4500,6 +4501,25 @@
                     invoiceClientWrap.hidden = true;
                     invoiceNote.textContent = 'Найден клиент: ' + data.client_match.name +
                         (data.client_match.unp ? ' (УНП ' + data.client_match.unp + ')' : '');
+                } else if ((data.client_candidates || []).length) {
+                    // Похожие клиенты: название в счёте и в CRM разошлось на
+                    // букву. Молча привязывать нельзя — показываем их в списке
+                    // и берём единственного, чтобы сделка не уехала к новому
+                    // клиенту; имя видно в поле, заменить можно.
+                    var candidates = data.client_candidates;
+                    candidates.forEach(function (c) { addClientOption(c.id, c.name); });
+                    if (candidates.length === 1) {
+                        selectClientOption(candidates[0].id, candidates[0].name);
+                        invoiceClientWrap.hidden = true;
+                        invoiceNote.textContent = 'Похожий клиент найден: ' + candidates[0].name +
+                            (candidates[0].unp ? ' (УНП ' + candidates[0].unp + ')' : '') +
+                            ' — проверьте, тот ли это клиент';
+                    } else {
+                        invoiceClientWrap.hidden = false;
+                        invoiceClient.value = (data.buyer && data.buyer.name) || '';
+                        invoiceNote.textContent = 'Похожие клиенты в списке — выберите нужного: ' +
+                            candidates.map(function (c) { return c.name; }).join(', ');
+                    }
                 } else {
                     invoiceClientWrap.hidden = false;
                     invoiceClient.value = (data.buyer && data.buyer.name) || '';

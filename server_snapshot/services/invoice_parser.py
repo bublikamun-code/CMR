@@ -140,6 +140,18 @@ def normalize_name(value: Optional[str]) -> str:
     return re.sub(r"\s+", " ", text).strip().upper()
 
 
+def normalize_unp(value: Optional[str]) -> str:
+    """УНП только цифрами: «193 835 633» → «193835633».
+
+    УНП в 1С и в CRM может быть записан по-разному (с пробелами, с
+    маской, с ведущими нулями), поэтому сравнивать УНП имеет смысл только
+    по цифрам.
+    """
+    if not value:
+        return ""
+    return re.sub(r"\D", "", str(value))
+
+
 # --- Блоки «Покупатель» / «Поставщик» -------------------------------------
 
 _UNP_RE = re.compile(r"УНП\s*[:.\-]?\s*(\d{6,15})", re.IGNORECASE)
@@ -147,11 +159,36 @@ _PHONE_RE = re.compile(r"тел\.?\s*:?\s*([+()\d][\d\s\-()]{6,24})", re.IGNOREC
 _EMAIL_RE = re.compile(r"[\w.\-+]+@[\w.\-]+\.[\w]{2,}")
 
 
+def _first_comma_outside_quotes(text: str) -> int:
+    """Индекс первой запятой вне кавычек (-1, если такой нет).
+
+    Название клиента может содержать запятую внутри кавычек
+    («ООО "Разумова, групп"»), и резать по ней нельзя.
+    """
+    in_quotes = False
+    quote_char = ""
+    for index, char in enumerate(text):
+        if char in '"«':
+            if not in_quotes:
+                in_quotes = True
+                quote_char = char
+            elif char == quote_char:
+                in_quotes = False
+                quote_char = ""
+        elif char == "," and not in_quotes:
+            return index
+    return -1
+
+
 def parse_party_block(block: str) -> dict:
     """Разбор строки вида «ООО "Разумова групп", УНП 193835633, Республика
     Беларусь, ..., тел.: +375291112121, р/с ...».
 
     Возвращает dict: name / unp / address / phone / email.
+
+    Имя — до первой запятой вне кавычек: без УНП в счёте иначе в название
+    клиента уезжал весь адрес («ООО Разумова группы, Республика Беларусь,
+    г. Минск»).
     """
     result = {"name": None, "unp": None, "address": None, "phone": None, "email": None}
     if not block:
@@ -166,18 +203,31 @@ def parse_party_block(block: str) -> dict:
         result["phone"] = re.sub(r"\s+", " ", phone_m.group(1)).strip(" ,;")
     if email_m:
         result["email"] = email_m.group(0)
-    head_end = unp_m.start() if unp_m else len(block)
-    head = block[:head_end].strip(" ,;")
-    # Хвост вида «р/с BY... в банке ...» в имя не попадает.
-    head = re.split(r"\s*р/с\b|\s*р\.с\.", head)[0].strip(" ,;")
-    result["name"] = head or None
-    if unp_m and phone_m and phone_m.start() > unp_m.end():
-        address = block[unp_m.end():phone_m.start()]
-    elif unp_m:
-        address = block[unp_m.end():]
+
+    if unp_m:
+        head_raw = block[:unp_m.start()]
+        address_start = unp_m.end()
     else:
-        address = ""
-    address = re.split(r"\s*р/с\b|\s*р\.с\.", address)[0].strip(" ,;")
+        head_raw = block[:phone_m.start()] if phone_m else block
+        address_start = None
+
+    comma = _first_comma_outside_quotes(head_raw)
+    if comma >= 0:
+        result["name"] = head_raw[:comma].strip(" ,;")
+        if address_start is None:
+            address_start = comma + 1
+    else:
+        result["name"] = head_raw.strip(" ,;")
+        if address_start is None:
+            address_start = len(head_raw)
+
+    address = ""
+    if phone_m and phone_m.start() > address_start:
+        address = block[address_start:phone_m.start()]
+    elif not phone_m and address_start < len(block):
+        address = block[address_start:]
+    # Хвостовые банковские реквизиты в адрес не попадают.
+    address = re.split(r"\s*р/с\b|\s*р\.с\.", address)[0].strip(" ,;:")
     result["address"] = address or None
     return result
 
