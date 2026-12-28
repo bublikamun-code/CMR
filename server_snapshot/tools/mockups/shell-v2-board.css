@@ -125,6 +125,14 @@
     background: var(--surface); border: 1px dashed var(--border-strong);
     border-radius: var(--r-lg); color: var(--muted); font-size: var(--font-body);
 }
+/* Та же иконка, что у .empty-state: «ничего не найдено» на доске и в
+   «Финансах» — один компонент, а не два похожих. */
+.kb-no-results::before {
+    content: ''; display: block; width: 28px; height: 28px;
+    background-color: var(--faint);
+    -webkit-mask: var(--empty-ico) no-repeat center / contain;
+    mask: var(--empty-ico) no-repeat center / contain;
+}
 /* Общий [hidden] { display: none !important } добавляет сборщик в site-v2;
    в прототипе его нет, а display:flex этой же строкой перебил бы правило
    браузера — подсказка лезла бы на экран при каждом сбросе. */

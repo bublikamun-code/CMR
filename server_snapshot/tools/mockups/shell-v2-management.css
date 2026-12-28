@@ -35,6 +35,25 @@
    Высоту кнопок не трогаем: на тач-устройствах их держит общий
    @media(pointer:coarse) ниже. */
 [data-mgmt] .mgmt-acts { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s2); }
+/* Таблица пользователей: ширины колонок заданы явно (28.12.2026).
+   До этого колонки брали ширину от содержимого (table-layout:auto), и
+   браузер отдавал текстовым колонкам всё лишнее: на 1920px «Роль»
+   получала 552px, а «Доступ» (112px) и «Действия» (252px) — не хватало:
+   бейдж «Активен» с пометкой «это вы» и три кнопки действий переносились
+   на вторую строку, и высота строк прыгала (62px против 87px). Теперь
+   ширины фиксированы, а таблица при нехватке места едет вбок (min-width) —
+   так же, как таблицы реестра в «Финансах». */
+#mgmt-user-table { table-layout: fixed; min-width: 1080px; }
+.mgmt-col-login { width: 250px; }
+.mgmt-col-name { width: 250px; }
+.mgmt-col-role { width: 220px; }
+.mgmt-col-access { width: 160px; }
+.mgmt-col-actions { width: 300px; }
+/* Три кнопки действий пользователя должны стоять в одну строку: ширины
+   колонки хватает по расчёту выше, перенос ломал бы ритм строк. */
+#mgmt-user-table .mgmt-acts { flex-wrap: nowrap; }
+/* Ячейка «Доступ»: бейдж состояния и пометка «это вы» — в одну строку. */
+#mgmt-user-table td.mgmt-access { white-space: nowrap; }
 /* Опасное действие админки сохраняет красную семантику и не попадает под
    нейтральный общий стиль ниже. */
 [data-mgmt] .btn.mgmt-danger { color: var(--danger); border-color: var(--danger-soft); }
@@ -123,7 +142,7 @@
 .directory-search { min-width: 210px; }
 .col-32 { width: 32%; } .col-30 { width: 30%; } .col-34 { width: 34%; } .col-26 { width: 26%; }
 .col-15 { width: 15%; } .col-16 { width: 16%; } .col-18 { width: 18%; } .col-22 { width: 22%; } .col-14 { width: 14%; }
-.col-actions { width: 104px; } .col-access { width: 112px; } .col-user-actions { width: 252px; }
+.col-actions { width: 104px; } .col-access { width: 112px; }
 .col-wide-actions { width: 268px; } .col-type { width: 132px; } .col-required { width: 128px; }
 .col-field-actions { width: 200px; } .col-workflow-actions { width: 280px; }
 .cal-legend { display: flex; flex-wrap: wrap; gap: 12px; font-size: var(--font-micro); color: var(--muted); margin-top: var(--s4); }

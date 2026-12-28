@@ -144,6 +144,9 @@
     --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 20px; --s6: 24px; --s8: 32px;
 
     --r-xl: 20px; --r-lg: 14px; --r-md: 10px; --r-sm: 8px; --r-pill: 999px;
+    /* Иконка пустого состояния — общая для всех «нет данных» (см. .empty-state
+       и .kb-no-results): маска рисует глиф, цвет задаёт background-color. */
+    --empty-ico: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'><path d='M3 8h18v11H3z'/><path d='M6.2 8L8 4.5h8L17.8 8'/><path d='M9.5 12.5h5'/></svg>");
     --sh-1: 0 1px 2px rgba(27, 42, 36, .05);
     --sh-2: 0 10px 28px -16px rgba(27, 42, 36, .28);
     --ease: cubic-bezier(.23, 1, .32, 1);
@@ -183,8 +186,8 @@ html[data-theme="dark"] {
     --ok: #7fc79b;      --ok-soft: #1d2b22;
     --warn: #e0b169;    --warn-soft: #2c2718;
     --danger: #e58b90;  --danger-soft: #2e2022;
-    --dark-card: #f5f2eb;
-    --dark-card-text: #131a16;
+    --dark-card: #2f3c34;
+    --dark-card-text: #e7ece8;
     --sh-1: 0 1px 2px rgba(0, 0, 0, .3);
     --sh-2: 0 12px 32px -18px rgba(0, 0, 0, .7);
 }
@@ -200,6 +203,14 @@ body {
    разрядности при обновлении доски. Второй шрифт — IBM Plex Mono. */
 .num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
 button { font: inherit; color: inherit; cursor: pointer; border: none; background: none; }
+/* Поля формы по умолчанию берут шрифт браузера (Chrome: 13.33px Arial) —
+   в палитре v2 такого цвета и начертания нет, и рядом с подписями Manrope
+   поле выглядит чужеродно. Раньше font: inherit стоял только у кнопок и у
+   отдельных полей: из-за этого поиск в «Клиентах» рисовался Arial, а такой
+   же в «Поставщиках» — Manrope. Правило одно и общее; частные правила
+   (.fin-search input, .kb-form input, .login-box input и прочие) задают
+   свой кегль и перебивают его своей специфичностью. */
+input, select, textarea { font: inherit; }
 
 /* Смена темы без кроссфейда: .theme-switching вешается на <html> на 2 кадра */
 .theme-switching, .theme-switching *, .theme-switching *::before, .theme-switching *::after {
@@ -404,6 +415,11 @@ html[data-theme="dark"] .chip-icon { background: var(--surface-3); color: var(--
 
 /* ============ СЕТКИ И ТЁМНАЯ КАРТОЧКА-АКЦЕНТ ============ */
 .grid-2 { display: grid; grid-template-columns: 1.35fr 1fr; gap: var(--s4); align-items: start; }
+/* «Пульт дня»: колонки тянутся по высоте друг друга, а карточка-акцент
+   (воронка) добирает остаток. Без этого левая колонка была на 211px короче
+   правой, и в середине экрана зияла пустота. */
+.grid-2.day-grid { align-items: stretch; }
+.grid-2.day-grid .day-side > .card-dark { flex: 1 1 auto; }
 .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--s4); }
 .card-dark { background: var(--dark-card); border-color: var(--dark-card); color: var(--dark-card-text); }
 .card-dark .card-title { color: var(--dark-card-text); }
@@ -553,13 +569,29 @@ td.trunc { text-overflow: ellipsis; }
 .icon-action:hover { background: var(--surface-3); color: var(--text); }
 .icon-action.danger:hover { color: var(--danger); background: var(--danger-soft); }
 
-/* Пустое состояние */
-.empty-state { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 36px 0; text-align: center; }
-.empty-state .ico {
-    width: 44px; height: 44px; border-radius: var(--r-lg); background: var(--surface-2);
-    display: grid; place-items: center; color: var(--faint);
+/* Пустое состояние — один компонент на весь интерфейс (28.12.2026).
+   Раньше их было три несовместимых: .empty-state (был написан, но не
+   использовался ни разу), .fin-note (13 абзацев в «Финансах» как «ничего
+   не найдено») и .kb-empty (микро-табличка в колонке доски). Теперь
+   «нет данных» — это .empty-state, а .fin-note остаётся мелкой
+   пояснительной подписью, .kb-empty — микро-табличкой в колонке (это
+   другое по смыслу, и мелкий кегль тут правильный).
+   Иконка нарисована CSS-маской, поэтому компонент принимает обычный
+   текст: JS может писать в него textContent, не ломая разметку. */
+.empty-state {
+    display: flex; flex-direction: column; align-items: center; gap: var(--s2);
+    padding: var(--s8) var(--s4); text-align: center;
 }
-.empty-state .t { font-weight: 700; }
+.empty-state::before {
+    content: ''; display: block; width: 28px; height: 28px;
+    background-color: var(--faint);
+    -webkit-mask: var(--empty-ico) no-repeat center / contain;
+    mask: var(--empty-ico) no-repeat center / contain;
+}
+/* Пустой текст — иконки быть не должно (так пишут «Долгов нет» и т.п.). */
+.empty-state:empty::before { display: none; }
+.empty-state[hidden] { display: none !important; }
+.empty-state .t { font-weight: 700; color: var(--text); }
 .empty-state .d { font-size: var(--font-ui); color: var(--muted); max-width: 42ch; }
 
 /* ============ ЗАДАЧИ: ПЛОТНАЯ СТРОКА ============ */
@@ -781,6 +813,9 @@ html[data-theme="dark"] #view-fin { --fin-muted: #b1b8b1; color-scheme: dark; }
 @media (pointer: coarse) { #view-fin .fin-search-clear { width: 44px; height: 44px; right: 0; } }
 #view-fin button[aria-pressed="true"]:not([data-fin-tab]) { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
 #view-fin .fin-note { color: var(--fin-muted); font-size: var(--font-ui); margin-top: var(--s3); max-width: 85ch; }
+/* Пустое состояние «Финансов» — тот же компонент .empty-state, но текст
+   приглушённый, как у прочих подписей раздела. */
+#view-fin .empty-state { color: var(--fin-muted); font-size: var(--font-ui); }
 #view-fin .fin-table { min-width: 1140px; }
 #view-fin .fin-table-compact { min-width: 780px; }
 #view-fin #fin-payment-table,

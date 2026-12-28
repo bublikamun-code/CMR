@@ -34,6 +34,26 @@
     var seq = 0;        // номер запроса: ответы приходят не по порядку —
                         // рисует панель только самый свежий (аудит 31.10)
 
+    // Свой крестик сброса: WebKit рисует свой синим, а в палитре v2 такого
+    // цвета нет (см. shell-v2-search.css). Показывается, когда в поле есть текст.
+    var clearBtn = document.createElement('button');
+    clearBtn.type = 'button';
+    clearBtn.className = 'v2-search-clear';
+    clearBtn.setAttribute('aria-label', 'Очистить поиск');
+    clearBtn.textContent = '×';
+    wrap.appendChild(clearBtn);
+
+    function syncClear() {
+        wrap.classList.toggle('has-value', Boolean(input.value));
+    }
+    clearBtn.addEventListener('click', function () {
+        input.value = '';
+        closePanel();
+        syncClear();
+        input.focus();
+    });
+    syncClear();
+
     function connected() {
         return Boolean(window.V2Api && window.V2Api.token());
     }
@@ -224,6 +244,7 @@
     });
 
     input.addEventListener('input', function () {
+        syncClear();
         clearTimeout(timer);
         if (!input.value.trim()) { closePanel(); return; }
         timer = setTimeout(function () { runSearch(input.value); }, 300);

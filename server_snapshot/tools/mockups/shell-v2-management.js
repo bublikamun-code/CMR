@@ -843,7 +843,7 @@ const MGMT_DICT = (() => {
 
     function userAccessCell(record) {
         const off = isUserOff(record);
-        return '<td><span class="pill ' + (off ? 'warn' : 'ok') + '">' + (off ? 'Отключён' : 'Активен') + '</span>' +
+        return '<td class="mgmt-access"><span class="pill ' + (off ? 'warn' : 'ok') + '">' + (off ? 'Отключён' : 'Активен') + '</span>' +
             (isSelfUser(record) ? ' <span class="mgmt-note">это вы</span>' : '') + '</td>';
     }
 
