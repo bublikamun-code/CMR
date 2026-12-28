@@ -107,3 +107,31 @@ def test_patch_card_amount_does_not_touch_invoice_amounts(client, manager, db,
     fresh = db.query(models.Transaction).filter(
         models.Transaction.id == tn.id).first()
     assert round(float(fresh.amount), 2) == 6519.79
+
+
+def test_patch_card_amount_equal_to_issued_closes_card(client, manager, db,
+                                                       make_card, make_transaction):
+    """Сумма сделки = выписанной → остаток 0, сделка «Закрыто».
+
+    Жалоба владельца 28.12.2026: «кристал трейд» (остаток 38,10) и «Рацио
+    Домус» (остаток 0,01) нельзя было закрыть правкой суммы сделки — фронт
+    отвергал значение, равное выписанной сумме. Равенство — это и есть
+    «остаток обнулился»: сделка закрыта.
+    """
+    _, h = manager
+    card = make_card(title="кристал трейд", total_amount=2279.20, status="На списание")
+    make_transaction(card, amount=2241.10, invoice_number="ТН-1")
+    make_transaction(card, amount=38.10)
+
+    r = _patch_card(client, h, card.id, {"total_amount": 2241.10})
+    assert r.status_code == 200, r.text
+    body = r.json()
+
+    assert body["remaining"] == 0.0, "остаток не обнулился"
+    assert body["remaining_kop"] == 0
+    assert body["writeoff_status"] == "written"
+    assert body["status"] == "Закрыто", "сделка должна закрыться"
+
+    # Запись-остаток — мусор, её удаляют (как при полной выписке).
+    db.expire_all()
+    assert len(_ledger(db, card.id)) == 1, "запись-остаток не удалена"
