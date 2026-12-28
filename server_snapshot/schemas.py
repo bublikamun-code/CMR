@@ -322,14 +322,30 @@ class ClientPaymentAllocationResponse(BaseModel):
 class ClientBalanceResponse(BaseModel):
     client_id: int
     balance: float                 # позиция клиента: касса − суммы сделок; плюс — аванс, минус — долг
-    available: float               # чем можно закрыть сделку из баланса: касса − уже привязано
+    available: float               # чем можно закрыть сделку из баланса: касса − зачтено из кассы
+    allocated_from_cash: float = 0.0  # зачтено из КАССЫ (привязки с реальным приходом)
+    debt: float = 0.0              # недоплата по сделкам: Σ (сумма сделки − оплачено)
     payments_total: float          # касса: Σ взносов − Σ возвратов (реальные деньги клиента)
     refunds_total: float = 0.0     # Σ сторно-возвратов
     deals_total: float             # Σ total_amount неудалённых карточек
-    paid_on_cards: float           # Σ paid_amount (сколько счетов закрыто) == Σ активных привязок
+    paid_on_cards: float           # Σ paid_amount (сколько счетов закрыто)
     payments: List[ClientPaymentResponse] = []
     allocations: List[ClientPaymentAllocationResponse] = []
     model_config = ConfigDict(from_attributes=True)
+
+
+# Переплаты и недоплаты по клиентам (модель оплат владельца 28.12.2026).
+# Отдельная сводка, а не колонка в списке клиентов: видно, у кого деньги
+# клиента не зачтены (переплата) и у кого сделки не оплачены (недоплата).
+class ClientBalanceRow(BaseModel):
+    client_id: int
+    name: str
+    cash: float                    # касса клиента: реальные деньги (взносы − возвраты)
+    deals_total: float             # Σ сумм неудалённых сделок
+    paid_on_cards: float           # Σ оплат по сделкам
+    balance: float                 # переплата (+) / недоплата (−): касса − суммы сделок
+    available: float               # свободные деньги: чем можно закрыть сделку из баланса
+    debt: float                    # недоплата по сделкам: Σ (сумма − оплачено)
 
 
 # Волна C (24.10): атомарная оплата карточки — «деньги в кассу + привязка к

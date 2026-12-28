@@ -113,6 +113,108 @@ def list_clients(q: str = Query(None), response: Response = None, db: Session = 
     return cap_list(clients, response)
 
 
+@router.get("/balances", response_model=List[schemas.ClientBalanceRow])
+def client_balances(db: Session = Depends(get_db), current_user: models.User = Depends(get_current_user)):
+    """Переплаты и недоплаты по клиентам (модель оплат владельца 28.12.2026).
+
+    Одна строка на клиента: сколько денег у него в кассе, сколько за
+    сделками, чем он переплатил (касса больше суммы сделок) или не доплатил
+    (сделки не оплачены). Сервер — единственный источник правды: клиент эти
+    числа не считает сам.
+
+    ВАЖНО: маршрут объявлен до «/{client_id}», иначе FastAPI отдал бы
+    «balances» как client_id.
+    """
+    clients = tenant_query(db, models.Client, current_user).order_by(
+        models.Client.name
+    ).all()
+    if not clients:
+        return []
+    cids = [c.id for c in clients]
+
+    # Касса: взносы минус сторно-возвраты (волна C, 24.10).
+    payments_agg = dict(
+        db.query(
+            models.ClientPayment.client_id,
+            func.coalesce(func.sum(
+                case(
+                    (models.ClientPayment.kind == "refund", -models.ClientPayment.amount),
+                    else_=models.ClientPayment.amount,
+                )
+            ), 0),
+        )
+        .filter(
+            models.ClientPayment.client_id.in_(cids),
+            tenant_predicate(models.ClientPayment, current_user),
+        )
+        .group_by(models.ClientPayment.client_id)
+        .all()
+    )
+
+    # Сделки: суммы, оплаты, недоплата (Σ max(0, сумма − оплачено)) и
+    # зачтённое из кассы (Σ min(оплачено, сумма)).
+    cards_agg = {
+        row[0]: (row[1], row[2], row[3], row[4])
+        for row in db.query(
+            models.Card.client_id,
+            func.coalesce(func.sum(func.coalesce(models.Card.total_amount, 0)), 0),
+            func.coalesce(func.sum(func.coalesce(models.Card.paid_amount, 0)), 0),
+            func.coalesce(func.sum(
+                case(
+                    (
+                        func.coalesce(models.Card.total_amount, 0)
+                        > func.coalesce(models.Card.paid_amount, 0),
+                        func.coalesce(models.Card.total_amount, 0)
+                        - func.coalesce(models.Card.paid_amount, 0),
+                    ),
+                    else_=0,
+                )
+            ), 0),
+            func.coalesce(func.sum(
+                case(
+                    (
+                        func.coalesce(models.Card.paid_amount, 0)
+                        < func.coalesce(models.Card.total_amount, 0),
+                        func.coalesce(models.Card.paid_amount, 0),
+                    ),
+                    else_=func.coalesce(models.Card.total_amount, 0),
+                )
+            ), 0),
+        )
+        .filter(
+            models.Card.client_id.in_(cids),
+            models.Card.is_deleted == False,  # noqa: E712
+            tenant_predicate(models.Card, current_user),
+        )
+        .group_by(models.Card.client_id)
+        .all()
+    }
+
+    rows = []
+    for c in clients:
+        cash = round(float(payments_agg.get(c.id, 0)), 2)
+        deals, paid, debt, allocated = cards_agg.get(c.id, (0.0, 0.0, 0.0, 0.0))
+        deals = round(float(deals or 0), 2)
+        paid = round(float(paid or 0), 2)
+        debt = round(float(debt or 0), 2)
+        allocated = round(float(allocated or 0), 2)
+        rows.append(schemas.ClientBalanceRow(
+            client_id=c.id,
+            name=c.name or "",
+            cash=cash,
+            deals_total=deals,
+            paid_on_cards=paid,
+            # Переплата (+) / недоплата (−): деньги клиента против суммы
+            # его сделок. При уменьшении суммы сделки разница уходит сюда —
+            # остаток остаётся на балансе клиента (решение владельца
+            # 28.12.2026).
+            balance=round(cash - deals, 2),
+            available=round(cash - allocated, 2),
+            debt=debt,
+        ))
+    return rows
+
+
 @router.get("/{client_id}", response_model=schemas.ClientResponse)
 def get_client(client_id: int, db: Session = Depends(get_db), current_user: models.User = Depends(get_current_user)):
     query = tenant_query(db, models.Client, current_user).filter(models.Client.id == client_id)
@@ -295,6 +397,27 @@ def _client_balance_payload(db: Session, client_id: int, current_user) -> dict:
     ).all()
     deals_total = round(sum(float(c.total_amount or 0) for c in cards), 2)
     paid_on_cards = round(sum(float(c.paid_amount or 0) for c in cards), 2)
+    # Недоплата: сколько клиент должен по своим сделкам (сумма минус оплата).
+    debt = round(sum(
+        max(0.0, round(float(c.total_amount or 0) - float(c.paid_amount or 0), 2))
+        for c in cards
+    ), 2)
+    # Зачтено из КАССЫ клиента: сколько его денег уже засчитано за сделки.
+    # Считаем по оплате, но не больше суммы сделки: излишек оплаты (бывает
+    # при правке суммы карточки вниз) остаётся свободным остатком клиента —
+    # именно это «остаток остаётся на балансе» (решение владельца
+    # 28.12.2026).
+    #
+    # Перенос истории (source='migration') денег кассы не касается: он
+    # объясняет оплату списанных сделок, но не лежит в кассе. Считать его
+    # вычетом из свободного остатка было нельзя: у клиентов с переносом
+    # истории остаток уезжал в минус (например, «Кристаллтрейд»: касса
+    # 165,28, привязок на 12 025,36 → −11 860,08) и блокировал «закрыть из
+    # баланса» — это и был «шлейф старых операций».
+    allocated_from_cash = round(sum(
+        min(float(c.paid_amount or 0), float(c.total_amount or 0))
+        for c in cards
+    ), 2)
     allocations = tenant_query(db, models.ClientPaymentAllocation, current_user).filter(
         models.ClientPaymentAllocation.client_id == client_id
     ).order_by(models.ClientPaymentAllocation.id.desc()).limit(50).all()
@@ -310,7 +433,9 @@ def _client_balance_payload(db: Session, client_id: int, current_user) -> dict:
         #   привязано к его сделкам. deals_total здесь не участвует намеренно:
         #   неоплаченные сделки аванс не съедают, они его не забирали.
         "balance": round(payments_total - deals_total, 2),
-        "available": round(payments_total - paid_on_cards, 2),
+        "available": round(payments_total - allocated_from_cash, 2),
+        "allocated_from_cash": allocated_from_cash,
+        "debt": debt,
         "payments_total": payments_total,
         "refunds_total": refunds,
         "deals_total": deals_total,
