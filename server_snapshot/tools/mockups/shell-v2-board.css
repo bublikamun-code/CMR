@@ -414,6 +414,13 @@
 .kb-nc-invoice-facts dd { margin: 0; font-size: var(--font-ui); font-weight: 600; }
 .kb-nc-invoice-client { display: flex; flex-direction: column; gap: 4px; font-size: var(--font-ui); }
 .kb-nc-invoice-note { margin: 0; font-size: var(--font-micro); color: var(--muted); }
+/* Счёт в сделку (блок в карточке): та же форма, что и в окне «Новая
+   сделка», но без сетки фактов — здесь важны действие и режим. */
+.kb-inv-import { margin-top: var(--s4); padding-top: var(--s4); border-top: 1px solid var(--border); }
+.kb-inv-import-opts { display: flex; align-items: center; gap: var(--s2); flex-wrap: wrap; margin-top: var(--s3); font-size: var(--font-ui); }
+.kb-inv-import-opts label { color: var(--muted); }
+.kb-inv-import-check { display: inline-flex; align-items: center; gap: 6px; }
+.kb-inv-import-check input { width: 16px; height: 16px; accent-color: var(--accent); }
 @media (max-width: 540px) { .kb-nc-invoice-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .kb-dialog-foot { display: flex; justify-content: flex-end; gap: var(--s2); margin-top: var(--s5); }
 .kb-check-row { display: flex; align-items: center; gap: var(--s2); padding: var(--s1) 0; font-size: var(--font-body); }

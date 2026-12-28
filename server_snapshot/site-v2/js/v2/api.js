@@ -201,12 +201,21 @@
         });
     }
     // Загрузка файла: multipart с авторизацией (Content-Type ставит браузер)
-    async function upload(path, file) {
+    async function upload(path, file, fields) {
         const headers = {};
         const t = token();
         if (t) headers['Authorization'] = 'Bearer ' + t;
         const fd = new FormData();
         fd.append('file', file);
+        // Дополнительные поля multipart — необязательные: прежние вызовы
+        // (файл счёта поставщика, вложения сделки) не меняются. Нужны там,
+        // где с файлом идёт контекст операции: card_id при прикреплении
+        // счёта к сделке.
+        if (fields) {
+            Object.keys(fields).forEach(function (key) {
+                fd.append(key, fields[key]);
+            });
+        }
         return fetch(API_BASE + path, { method: 'POST', headers: headers, credentials: 'include', body: fd });
     }
     // ── Хелперы ────────────────────────────────────────────────────────

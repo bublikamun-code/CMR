@@ -21,6 +21,12 @@
     // listPage — страница табличных видов, viewId — применённый сохранённый вид.
     var state = { search: '', store: 'all', compact: true, queueMode: 'pending', history: [], hideFilled: false, priority: 'all', pay: 'all', listPage: 1, viewId: '' };
 
+    // Что показать в блоке «Счёт в эту сделку» после перечитки доски:
+    // имя файла и подсказки сервера («поставщик создан», «сумма не менялась»).
+    // Панель перерисовывается целиком, поэтому без этого подсказки
+    // пропадали бы сразу после успешного прикрепления.
+    var invoiceNotes = {};
+
     // Состояние доски в адресе (#board?q=…&store=…&mode=…) — ссылкой на
     // отфильтрованный вид можно поделиться. replaceState: без мусора в истории.
     function readBoardParams() {
@@ -239,6 +245,28 @@
         return isOffUser(u)
             ? ' class="user-off-faint" title="Пользователь отключён: в CRM не входит, ответить не сможет; сделки на нём остались"'
             : '';
+    }
+    // Короткое имя клиента для плитки: без организационно-правовой формы и
+    // без кавычек — «Общество с ограниченной ответственностью "Клиент"» →
+    // «Клиент», «ООО «РемонтСити»» → «РемонтСити», «ИП Ковалёв С.М.» →
+    // «Ковалёв С.М.». Полное имя при этом не теряется — его показывает
+    // подсказка на чипе. Если после снятия формы ничего не осталось —
+    // показываем имя как есть.
+    // Граница после формы — не «\b»: в Unicode-режиме он не считает
+    // кириллицу словом, и «ИПИванов» схлопнулось бы до «Иванов».
+    var LEGAL_FORM_RE = /^\s*(?:общество\s+с\s+ограниченной\s+ответственностью|товарищество\s+с\s+ограниченной\s+ответственностью|открытое\s+акционерное\s+общество|закрытое\s+акционерное\s+общество|публичное\s+акционерное\s+общество|акционерное\s+общество|индивидуальный\s+предприниматель|частное\s+торговое\s+предприятие|государственное\s+унитарное\s+предприятие|муниципальное\s+унитарное\s+предприятие|ооо\s+и\s+ко|ооо|оао|зао|пао|нао|ноао|ао|чуп|ип|гуп|муп|уп|фл|нпо|зап|тоо|тп|чп|чтуп|гк|кф|лп)(?![\p{L}\p{N}])/iu;
+    function shortClientName(name) {
+        var text = String(name == null ? '' : name).replace(/\u00a0/g, ' ').trim();
+        if (!text) return '';
+        var rest = text.replace(LEGAL_FORM_RE, '').trim();
+        // Ведущие разделители после формы: «ООО — Ромашка», «ООО. Ромашка».
+        rest = rest.replace(/^[\s\-–—:.,]+/, '').trim();
+        // Кавычки-обёртки снимаем только парой: «"Ромашка"» → Ромашка,
+        // а «АОС "Нева"» остаётся целым.
+        var pairs = { '"': '"', '«': '»', '“': '”', '„': '“', '‘': '’', "'": "'" };
+        var first = rest.charAt(0), last = rest.charAt(rest.length - 1);
+        if (rest.length > 1 && pairs[first] && pairs[first] === last) rest = rest.slice(1, -1).trim();
+        return rest || text;
     }
     // 'cl-22' → 22
     function numericClientIdValue(id) {
@@ -492,12 +520,13 @@
         var cl = checklistSummary(c);
         // Клиент — сразу за магазином (фидбек владельца, 28.12.2026): по
         // плитке было видно, куда везут, но не кому. Имя клиента бывает
-        // длинным («ООО "Разумова групп"»), поэтому текст внутри чипа
-        // обрезается многоточием, а полное имя — в подсказке (title).
+        // длинным («Общество с ограниченной ответственностью "Клиент"»), и
+        // на плитке оно сокращается до названия без ОПФ, а текст внутри
+        // чипа обрезается многоточием; полное имя — в подсказке (title).
         // Пустой клиент (карточка без клиента) чипа не даёт — пустой тайтл
         // «Клиент: » только шумит.
         var chips = '<span class="pill">' + esc(KBData.storeName(c.store)) + '</span>' +
-            (c.client ? '<span class="pill kb-chip-client" title="' + esc('Клиент: ' + c.client) + '"><span class="kb-chip-text">' + esc(c.client) + '</span></span>' : '') +
+            (c.client ? '<span class="pill kb-chip-client" title="' + esc('Клиент: ' + c.client) + '"><span class="kb-chip-text">' + esc(shortClientName(c.client)) + '</span></span>' : '') +
             '<span class="pill kb-chip-user"' + offUserAttrs(c.manager) + '><span class="avatar sm">' + esc(c.manager.initials || '··') + '</span>' + esc(userNameOff(c.manager)) + '</span>';
         chips += counterHTML('ordered', 'Заказано', cl.ordered) + counterHTML('received', 'Получено', cl.received);
         // Статус оплаты — из CRM (payment_status); признак полной оплаты —
@@ -2457,6 +2486,31 @@
             '<input id="kb-add-amount" class="kb-add-amount" inputmode="decimal" placeholder="Сумма, BYN" aria-label="Сумма, BYN — новый пункт закупки">' +
             '<button type="button" class="btn btn-primary btn-sm" id="kb-add-check">Добавить</button></div>' +
             (checks || '<p class="kb-detail-empty">Закупка не требуется.</p>') +
+            // Счёт в ЭТУ сделку (фидбек владельца, 28.12.2026): карточка уже
+            // есть — бывает заведена из письма, — и счёт из 1С прикрепляется
+            // к ней. Файл разбирает сервер: он же кладёт в базу всё, что
+            // распознано (сумма и клиент либо поставщик и пункт закупки).
+            '<div class="kb-inv-import">' +
+            '<div class="kb-nc-invoice-head">' +
+            '<span class="kb-nc-invoice-title">Счёт в эту сделку</span>' +
+            '<label class="btn btn-ghost btn-sm" for="kb-card-inv-input">Загрузить счёт</label>' +
+            '<input id="kb-card-inv-input" type="file" accept=".pdf,.xlsx,.xlsm" hidden>' +
+            '<span class="kb-nc-invoice-file" id="kb-card-inv-status">' + esc((invoiceNotes[c.id] || {}).status || '') + '</span></div>' +
+            '<div class="kb-inv-import-opts">' +
+            '<label for="kb-card-inv-mode">Тип счёта</label>' +
+            '<select id="kb-card-inv-mode">' +
+            '<option value="auto">Определить автоматически</option>' +
+            '<option value="sale">Наш счёт клиенту</option>' +
+            '<option value="purchase">Счёт поставщика</option></select>' +
+            // Галочка нужна, только когда сумма сделки уже задана: пустую
+            // сервер заполнит и без неё, а чужую сумму — молча менять нельзя.
+            '<label class="kb-inv-import-check"><input type="checkbox" id="kb-card-inv-amount"' +
+            (c.amount ? '' : ' checked') + '> Обновить сумму сделки</label>' +
+            '</div>' +
+            '<p class="kb-detail-hint">Наш счёт клиенту: сумма и клиент идут в сделку, файл — во вложения. ' +
+            'Счёт поставщика: поставщик и его сумма — в закупку, файл прикрепляется к пункту.</p>' +
+            '<p class="kb-nc-invoice-note" id="kb-card-inv-note">' + esc((invoiceNotes[c.id] || {}).note || '') + '</p>' +
+            '<p class="kb-form-error" id="kb-card-inv-error" role="alert"></p></div>' +
             '<h3 class="kb-detail-section-title">Вложения сделки <span>' + (c.attachments || []).length + '</span></h3>' +
             '<div id="kb-attachments-list">' +
             ((c.attachments || []).length ? c.attachments.map(function (a) {
@@ -3412,6 +3466,60 @@
                     notify('Пункт закупки добавлен.');
                 })
                 .catch(function (e2) { notify('Не добавлено: ' + (e2.detail || e2.message || 'ошибка')); });
+        });
+        // Счёт в эту сделку: файл уходит на сервер вместе с карточкой — он же
+        // разбирает счёт и прикрепляет его к сделке (сумма, клиент, поставщик,
+        // пункт закупки). Всё, что распознано, остаётся в базе.
+        var cardInvInput = document.getElementById('kb-card-inv-input');
+        if (cardInvInput) cardInvInput.addEventListener('change', function () {
+            var file = cardInvInput.files && cardInvInput.files[0];
+            if (!file) return;
+            if (file.size > 25 * 1024 * 1024) { notify('Файл больше 25 МБ.'); return; }
+            var statusEl = document.getElementById('kb-card-inv-status');
+            var errEl = document.getElementById('kb-card-inv-error');
+            var modeEl = document.getElementById('kb-card-inv-mode');
+            var amountBox = document.getElementById('kb-card-inv-amount');
+            if (statusEl) statusEl.textContent = 'Читаем счёт…';
+            if (errEl) errEl.textContent = '';
+            window.V2Api.upload('/invoice-import/attach', file, {
+                card_id: String(Number(c.id)),
+                mode: (modeEl && modeEl.value) || 'auto',
+                update_amount: (amountBox && amountBox.checked) ? '1' : '0'
+            }).then(function (resp) {
+                if (!resp.ok) {
+                    return resp.json().then(function (j) {
+                        var text = (window.KBApi && window.KBApi.errorText) ? window.KBApi.errorText({ detail: j && j.detail }, '') : '';
+                        throw new Error(text || ('HTTP ' + resp.status));
+                    }, function () { throw new Error('HTTP ' + resp.status); });
+                }
+                return resp.json();
+            }).then(function (data) {
+                // Имя файла и подсказки сервера переживают перечитку доски:
+                // панель перерисовывается целиком (см. invoiceNotes).
+                invoiceNotes[c.id] = {
+                    status: data.file_name || '',
+                    note: (data.warnings || []).join(' · ')
+                };
+                if (statusEl) statusEl.textContent = invoiceNotes[c.id].status;
+                var noteEl = document.getElementById('kb-card-inv-note');
+                if (noteEl) noteEl.textContent = invoiceNotes[c.id].note;
+                var line;
+                if (data.mode === 'purchase') {
+                    line = 'Счёт поставщика прикреплён' +
+                        (data.supplier ? ': ' + data.supplier.name : '') +
+                        (data.checklist_item ? ' · ' + money(Math.round(Number(data.checklist_item.amount || 0) * 100)) + ' BYN' : '');
+                } else {
+                    line = 'Счёт прикреплён к сделке' +
+                        (data.amount_updated ? ' · сумма ' + money(Math.round(Number(data.amount_after || 0) * 100)) + ' BYN' : '');
+                }
+                notify(line);
+                // Данные доски перечитываются: сумма, клиент, закупка и
+                // вложения могли измениться — карточка должна показать новое.
+                return reloadData();
+            }).catch(function (err) {
+                if (statusEl) statusEl.textContent = '';
+                if (errEl) errEl.textContent = 'Счёт не прикреплён: ' + (err.message || 'ошибка');
+            });
         });
         if (!dialog.open) dialog.showModal();
         dialog.querySelector('.kb-detail-content').scrollTop = scrollTop;
