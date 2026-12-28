@@ -16,7 +16,10 @@
 # Add --dry-run before the action to preview without transferring.
 set -euo pipefail
 
-SSH_KEY="${SSH_KEY:-$HOME/.ssh/crm_svetvdome_deploy}"
+# Ключ доступа к бою. Рабочий ключ — restic-deploy; прежний дефолт
+# (crm_svetvdome_deploy) на сервере отсутствует, и деплой без SSH_KEY=... падал
+# с «Permission denied (publickey)». Переопределить можно переменной окружения.
+SSH_KEY="${SSH_KEY:-$HOME/.ssh/restic-deploy}"
 SSH_USER="${SSH_USER:-h212005}"
 SSH_HOST="${SSH_HOST:-87.232.64.12}"
 REMOTE_DIR="${REMOTE_DIR:-/var/www/h212005/data/www/cmr-svetvdome.online}"
