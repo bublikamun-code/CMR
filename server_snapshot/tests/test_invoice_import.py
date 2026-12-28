@@ -135,6 +135,17 @@ def test_normalize_name_drops_legal_form():
     assert normalize_name('ООО "Разумова групп"') == normalize_name("Разумова групп")
 
 
+def test_normalize_name_drops_more_legal_forms():
+    """ОПФ снимаются и у форм, которые 1С пишет в счете поставщика."""
+    assert normalize_name('Частное предприятие "Электромаркетплюс"') == normalize_name(
+        "Электромаркетплюс"
+    )
+    assert normalize_name('ЧП "Электромаркетплюс"') == normalize_name("Электромаркетплюс")
+    assert normalize_name(
+        'Индивидуальный предприниматель "Иванов"'
+    ) == normalize_name("Иванов")
+
+
 def test_parse_party_block():
     """Блок покупателя: имя, УНП, адрес, телефон."""
     block = ('ООО "Разумова групп", УНП 193835633, Республика Беларусь, '
@@ -859,3 +870,129 @@ def test_attach_purchase_factura_recognises_supplier_from_header(client, manager
     # Название сделки счёт поставщика не меняет, сумма сделки — тоже.
     assert card.title == "Сделка из письма"
     assert float(card.total_amount) == 0
+
+
+def _attach_factura(client, headers, card_id, mode="auto", update_amount="0"):
+    """POST /invoice-import/attach с боевым «Счет-фактурой» 1С."""
+    return client.post(
+        "/invoice-import/attach",
+        headers=headers,
+        data={"card_id": str(card_id), "mode": mode, "update_amount": update_amount},
+        files={"file": ("счет-фактура.xlsx", _factura_xlsx_bytes(),
+                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
+    )
+
+
+def test_attach_purchase_factura_reuses_supplier_without_legal_form(client, manager, db):
+    """Поставщик в CRM «Электромаркетплюс», в счёте — «Частное предприятие …».
+
+    Дубля быть не должно: счёт идёт к существующему поставщику, а его УНП
+    (в справочнике пусто) дополняется данными из счёта.
+    """
+    _, headers = manager
+    existing = models.Supplier(
+        name="Электромаркетплюс", unp="", tenant_id=DEFAULT_TEST_TENANT_ID
+    )
+    db.add(existing)
+    db.commit()
+    db.refresh(existing)
+    card = _make_card(db)
+
+    response = _attach_factura(client, headers, card.id)
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert data["supplier_created"] is False
+    assert data["supplier"]["id"] == existing.id
+    # УНП поставщика взят из счёта — дальше счёт найдётся уже по УНП.
+    db.refresh(existing)
+    assert existing.unp == "190928874"
+    # Дубли в справочнике не появилось.
+    assert db.query(models.Supplier).filter(
+        models.Supplier.name.like("%Электромаркетплюс%")
+    ).count() == 1
+    # Сумма и файл — в пункте закупки.
+    assert float(data["checklist_item"]["amount"]) == 1182.95
+    db.refresh(card)
+    item = card.checklists[0]
+    assert item.supplier_id == existing.id
+    assert item.invoice_file_path and os.path.exists(item.invoice_file_path)
+
+
+def test_attach_purchase_prefers_shortest_name_with_same_key(client, manager, db):
+    """«Электромаркетплюс» и «Частное предприятие "Электромаркетплюс"» — один ключ.
+
+    Из одинаковых ключей побеждает базовое (самое короткое) название — иначе
+    счёт ушёл бы к дубликату, заведённому когда-то с ОПФ.
+    """
+    _, headers = manager
+    base = models.Supplier(
+        name="Электромаркетплюс", unp="", tenant_id=DEFAULT_TEST_TENANT_ID
+    )
+    verbose = models.Supplier(
+        name='Частное предприятие "Электромаркетплюс"', unp="",
+        tenant_id=DEFAULT_TEST_TENANT_ID,
+    )
+    db.add(base)
+    db.add(verbose)
+    db.commit()
+    db.refresh(base)
+    card = _make_card(db)
+
+    response = _attach_factura(client, headers, card.id)
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert data["supplier_created"] is False
+    assert data["supplier"]["id"] == base.id
+
+
+def test_attach_purchase_supplier_matches_by_distinctive_word(client, manager, db):
+    """Название поставщика отличается лишним словом — счёт всё равно его находит."""
+    _, headers = manager
+    existing = models.Supplier(
+        name="Электромаркетплюс Груп", unp="", tenant_id=DEFAULT_TEST_TENANT_ID
+    )
+    db.add(existing)
+    db.commit()
+    db.refresh(existing)
+    card = _make_card(db)
+
+    response = _attach_factura(client, headers, card.id)
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert data["supplier_created"] is False
+    assert data["supplier"]["id"] == existing.id
+
+
+def test_attach_purchase_ambiguous_supplier_is_not_bound_silently(client, manager, db):
+    """Два похожих поставщика — молча привязывать счёт к одному из них нельзя."""
+    _, headers = manager
+    for name in ("Электромаркетплюс Груп", "Электромаркетплюс Плюс"):
+        db.add(models.Supplier(name=name, unp="", tenant_id=DEFAULT_TEST_TENANT_ID))
+    db.commit()
+    card = _make_card(db)
+
+    response = _attach_factura(client, headers, card.id)
+    assert response.status_code == 200, response.text
+    data = response.json()
+    # Поставщик заведён заново — зато не привязан наугад.
+    assert data["supplier_created"] is True
+    assert data["supplier"]["name"] == 'Частное предприятие "Электромаркетплюс"'
+    assert float(data["checklist_item"]["amount"]) == 1182.95
+
+
+def test_find_supplier_prefers_unp_over_name(client, manager, db):
+    """УНП важнее названия: разные названия, один УНП — один поставщик."""
+    _, headers = manager
+    existing = models.Supplier(
+        name="Другое название", unp="190928874", tenant_id=DEFAULT_TEST_TENANT_ID
+    )
+    db.add(existing)
+    db.commit()
+    db.refresh(existing)
+    card = _make_card(db)
+
+    response = _attach_factura(client, headers, card.id)
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert data["supplier_created"] is False
+    assert data["supplier"]["id"] == existing.id

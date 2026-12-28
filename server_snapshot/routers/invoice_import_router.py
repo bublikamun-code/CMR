@@ -276,8 +276,37 @@ def _tenant_suppliers(db: Session, current_user) -> list:
     return tenant_query(db, models.Supplier, current_user).all()
 
 
+def _find_supplier_by_token(suppliers, normalized_name):
+    """Поставщик по самому различимому слову названия.
+
+    «Частное предприятие "Электромаркетплюс"» и «Электромаркетплюс» — одна
+    компания, но названия после снятия ОПФ совпали не всегда (например,
+    «Электромаркетплюс Груп» и «Электромаркетплюс»). Молча привязывать счёт
+    к неправильному поставщику нельзя, поэтому кандидат берётся только
+    тогда, когда он ровно один.
+    """
+    token = _distinctive_token(normalized_name)
+    if len(token) < 5:
+        return None
+    matches = []
+    for supplier in suppliers:
+        other = normalize_name(supplier.name)
+        if not other or other == normalized_name:
+            continue
+        if token in other and _distinctive_token(other) in normalized_name:
+            matches.append(supplier)
+    if len(matches) == 1:
+        return matches[0]
+    return None
+
+
 def _find_supplier(db: Session, current_user, unp, name):
-    """Найти поставщика по счёту: сначала УНП (по цифрам), потом название."""
+    """Найти поставщика по счёту: сначала УНП (по цифрам), потом название.
+
+    Название сверяется в три ступени: точное совпадение без ОПФ
+    («Электромаркетплюс»), затем совпадение по самому различимому слову
+    («Электромаркетплюс Груп»). Дальше — новый поставщик.
+    """
     suppliers = _tenant_suppliers(db, current_user)
     if unp:
         for supplier in suppliers:
@@ -290,9 +319,18 @@ def _find_supplier(db: Session, current_user, unp, name):
                     return supplier, "unp"
     if name:
         normalized = normalize_name(name)
-        for supplier in suppliers:
-            if normalize_name(supplier.name) == normalized:
-                return supplier, "name"
+        # Совпадений по ключу может быть несколько: «Электромаркетплюс» и
+        # «Частное предприятие "Электромаркетплюс"» — одно и то же после
+        # снятия ОПФ. Из них берём самое короткое название — базовое.
+        same_key = [
+            supplier for supplier in suppliers
+            if normalize_name(supplier.name) == normalized
+        ]
+        if same_key:
+            return min(same_key, key=lambda s: len(s.name or "")), "name"
+        supplier = _find_supplier_by_token(suppliers, normalized)
+        if supplier is not None:
+            return supplier, "name-part"
     return None, ""
 
 
@@ -435,7 +473,7 @@ def attach_invoice(
     else:
         # Счёт поставщика: продавец из счёта — наш поставщик.
         if parsed.supplier.name:
-            supplier, _matched_by = _find_supplier(
+            supplier, matched_by = _find_supplier(
                 db, current_user, parsed.supplier.unp, parsed.supplier.name
             )
             if supplier is None:
@@ -455,6 +493,20 @@ def attach_invoice(
                 warnings.append(f"Поставщик создан из счёта: {supplier.name}")
             else:
                 warnings.append(f"Найден поставщик: {supplier.name}")
+                # УНП поставщика из счёта: если в CRM его нет — дополняем,
+                # чтобы следующий счёт того же поставщика находился по УНП.
+                if parsed.supplier.unp and matched_by != "unp":
+                    current_unp = (supplier.unp or "").strip()
+                    if not current_unp:
+                        supplier.unp = parsed.supplier.unp
+                        warnings.append(
+                            f"Поставщику добавлен УНП из счёта: {supplier.unp}"
+                        )
+                    elif normalize_unp(current_unp) != normalize_unp(parsed.supplier.unp):
+                        warnings.append(
+                            f"У поставщика в CRM другой УНП ({current_unp}), "
+                            f"в счёте — {parsed.supplier.unp}"
+                        )
 
             # Пункт закупки этого поставщика: создаём или обновляем сумму.
             checklist_item = (
