@@ -3077,6 +3077,10 @@ svg.i-sm { width: 14px; height: 14px; flex: 0 0 auto; }
         }
         if (controlBalancesPending) return;
         controlBalancesPending = true;
+        // money() в фин-скрипте ждёт КОПЕЙКИ (модель доски), а отчёт
+        // /clients/balances отдаёт рубли. Без пересчёта все суммы в таблице
+        // были занижены в 100 раз (3 087,81 выглядели как 30,88).
+        const kop = (value) => Math.round(Number(value || 0) * 100);
         window.V2Api.api('/clients/balances').then(function (rows) {
             controlBalancesPending = false;
             const list = Array.isArray(rows) ? rows : [];
@@ -3094,13 +3098,13 @@ svg.i-sm { width: 14px; height: 14px; flex: 0 0 auto; }
                     : '<span class="pill danger">недоплата</span>';
                 return '<tr>'
                     + '<td>' + esc(r.name || ('Клиент #' + r.client_id)) + '</td>'
-                    + '<td class="num">' + money(r.cash || 0) + '</td>'
-                    + '<td class="num">' + money(r.deals_total || 0) + '</td>'
-                    + '<td class="num">' + money(r.paid_on_cards || 0) + '</td>'
-                    + '<td class="num fin-debt-strong">' + money(bal) + ' ' + badge + '</td>'
-                    + '<td class="num">' + money(r.available || 0) + '</td>'
-                    + '<td class="num">' + (r.shortfall ? money(r.shortfall) : '—') + '</td>'
-                    + '<td class="num">' + money(r.debt || 0) + '</td>'
+                    + '<td class="num">' + money(kop(r.cash)) + '</td>'
+                    + '<td class="num">' + money(kop(r.deals_total)) + '</td>'
+                    + '<td class="num">' + money(kop(r.paid_on_cards)) + '</td>'
+                    + '<td class="num fin-debt-strong">' + money(kop(bal)) + ' ' + badge + '</td>'
+                    + '<td class="num">' + money(kop(r.available)) + '</td>'
+                    + '<td class="num">' + (r.shortfall ? money(kop(r.shortfall)) : '—') + '</td>'
+                    + '<td class="num">' + money(kop(r.debt)) + '</td>'
                     + '</tr>';
             }).join('');
             if (summary) summary.textContent = shown.length ? String(shown.length) : 'нет';
@@ -3116,7 +3120,7 @@ svg.i-sm { width: 14px; height: 14px; flex: 0 0 auto; }
                 const under = shown.filter(function (r) { return (Number(r.balance) || 0) < 0; })
                     .reduce(function (acc, r) { return acc + Math.abs(Number(r.balance)); }, 0);
                 total.textContent = shown.length
-                    ? 'Переплата на ' + money(over) + ' BYN · недоплата на ' + money(under) + ' BYN'
+                    ? 'Переплата на ' + money(kop(over)) + ' BYN · недоплата на ' + money(kop(under)) + ' BYN'
                     : '';
             }
         }).catch(function (e) {
