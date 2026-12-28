@@ -135,6 +135,8 @@ def _card_field_changes(session, card, old: dict, current_user) -> list:
         changes.append(f'Название: «{_short_log(old.get("title"))}» → «{_short_log(card.title)}»')
     if float(card.total_amount or 0) != float(old.get("total_amount") or 0):
         changes.append(f'Сумма: {_fmt_money_log(old.get("total_amount"))} → {_fmt_money_log(card.total_amount)} BYN')
+    if float(card.paid_amount or 0) != float(old.get("paid_amount") or 0):
+        changes.append(f'Оплачено: {_fmt_money_log(old.get("paid_amount"))} → {_fmt_money_log(card.paid_amount)} BYN')
     if (card.payment_status or "") != (old.get("payment_status") or ""):
         changes.append(f'Оплата: {old.get("payment_status") or "—"} → {card.payment_status}')
     if (card.payment_due_date or None) != (old.get("payment_due_date") or None):
@@ -656,6 +658,10 @@ def _update_card_locked(db, card, card_update, current_user):
         # снимке, чтобы лента показала «Оплата: Частично → Оплачен».
         "payment_status": card.payment_status,
         "payment_due_date": card.payment_due_date,
+        # Оплата по сделке — тоже в снимке: при уменьшении суммы сделки
+        # оплата подтягивается к новой сумме (модель оплат владельца
+        # 28.12.2026), и лента должна показать это изменение.
+        "paid_amount": card.paid_amount,
     }
     if card_update.title is not None:
         card.title = card_update.title
@@ -706,6 +712,27 @@ def _update_card_locked(db, card, card_update, current_user):
         if card.status in ("На списание", "Закрыто"):
             from services.writeoffs import writeoff_status_for
             card.status = writeoff_status_for(card, ledger)
+        # Модель оплат владельца (28.12.2026): сумма сделки и оплата
+        # коррелируют, а остаток от уменьшения суммы остаётся на балансе
+        # клиента. Раньше PATCH /cards/{id} менял только сумму: оплата и
+        # привязки оставались прежними, и карточка уезжала в состояние
+        # «оплата больше счёта» — то самое, которое сервер запрещает при
+        # попытке создать его через PATCH /cards/{id}/payment («Оплата
+        # превышает счёт»). Теперь оплата подтягивается к новой сумме, а
+        # лишние привязки аннулируются: деньги не пропадают, они
+        # возвращаются в свободный остаток клиента (см. clients_router:
+        # available). Сумму ВЫШЕ оплаты не трогаем — там недоплата.
+        _old_paid = float(_old.get("paid_amount") or 0)
+        _new_total = round(float(card.total_amount or 0), 2)
+        if _old_paid > _new_total + 0.005:
+            card.paid_amount = max(0.0, _new_total)
+            _sync_card_allocations(
+                db, card,
+                old_paid=_old_paid,
+                new_paid=float(card.paid_amount),
+                source="amount",
+                current_user=current_user,
+            )
         # FIX 2026-09-12 (Фаза 2, дефект 9): writeoff_groups.total_amount —
         # агрегат ОСТАТКОВ входящих в группу сделок (правка суммы меняет
         # и остаток карточки), но пересчитывался он только
