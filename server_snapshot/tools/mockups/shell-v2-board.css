@@ -521,7 +521,7 @@
 .kb-col-sum { flex-basis: 100%; margin-left: 0; }
 .kb-card { flex-shrink: 0; color: var(--text); font-family: inherit; }
 .kb-card-title { display: block; font-size: 14px; }
-.kb-card-meta { font-size: 12px; }
+.kb-card-meta { font-size: var(--font-ui); }
 .kb-compact .kb-card { padding: 8px; }
 /* Компактно: прячем ответственного (самый длинный чип), магазин и клиент
    остаются — по ним сделку узнают. Раньше это правило било по второму

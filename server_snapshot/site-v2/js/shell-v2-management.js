@@ -233,7 +233,7 @@ const MGMT_DICT = (() => {
     const roleLabels = {board: 'Колонка доски', writeoff: 'Очередь списания', archive: 'Архив'};
     const fields = {
         supplier: [['name','Название','text',true],['unp','УНП'],['contact_person','Контактное лицо'],['phone','Телефон','tel'],['email','Email','email'],['address','Адрес'],['note','Примечание','textarea']],
-        user: [['username','Логин','text',true],['password','Пароль (минимум 8 символов; обязателен при создании)','password'],['role','Роль','select',true]],
+        user: [['username','Логин','text',true],['password','Пароль','password'],['role','Роль','select',true]],
         store: [['name','Название','text',true],['address','Адрес'],['phone','Телефон','tel']],
         // is_active (Р5) — переключатель видимости: снятый флаг убирает
         // колонку с доски; для нового статуса включён по умолчанию.
@@ -383,9 +383,19 @@ const MGMT_DICT = (() => {
             }
             else control='<input'+attrs+' type="'+type+'" value="'+esc(record[key])+'"'+(type==='number'?' min="0" max="999" step="1"':' maxlength="300"')+(lockedName && key==='name'?' readonly':'')+'>';
             // Подсказка «почему нельзя» — под полем имени канонического статуса.
-            const hint = lockedName && key==='name'
-                ? '<span class="mgmt-note">Имя изменить нельзя: сделки хранят статус именем, сервер принимает только канонические имена (422), а переименование оставило бы карточки без колонки. Цвет и позиция правятся свободно.</span>'
-                : '';
+            // Подсказка про пароль — под полем пароля (28.12): длинная подпись
+            // «Пароль (минимум 8 символов; обязателен при создании)» переносилась
+            // на две строки и сдвигала само поле на 17px относительно «Логина»
+            // — рядом стоящие поля вставали вразнобой. Условие ушло в подпись
+            // под полем, где оно и место.
+            let hint = '';
+            if (kind === 'user' && key === 'password') {
+                hint = '<span class="mgmt-note">' + (id
+                    ? 'Оставьте пустым, чтобы не менять пароль.'
+                    : 'Не менее 8 символов. Обязательно при создании.') + '</span>';
+            } else if (lockedName && key==='name') {
+                hint = '<span class="mgmt-note">Имя изменить нельзя: сделки хранят статус именем, сервер принимает только канонические имена (422), а переименование оставило бы карточки без колонки. Цвет и позиция правятся свободно.</span>';
+            }
             return '<label for="mgmt-'+key+'"><span>'+label+'</span>'+control+hint+'</label>';
         }).join('')+'</div><p id="mgmt-error" role="alert"></p><div class="mgmt-actions"><button class="btn btn-ghost" type="button" id="mgmt-cancel">Отмена</button><button class="btn btn-ghost" id="mgmt-save" type="submit">Сохранить</button></div></form>';
         $('mgmt-cancel').onclick=()=>dialog.close();

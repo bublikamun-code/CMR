@@ -25,7 +25,7 @@ body:has(#view-board.active) .content { flex: 1; min-height: 0; padding-bottom: 
 .kb-toolbar, .kb-root > .kb-note, .kb-filters-panel { flex-shrink: 0; }
 .kb-board { grid-template-columns: repeat(4, minmax(210px, 1fr)); flex: 1; height: auto; min-height: 0; grid-template-rows: minmax(0, 1fr); }
 .kb-cards { flex: 1; overscroll-behavior: contain; }
-.kb-counter { display: inline-flex; align-items: center; gap: 4px; min-width: 32px; color: var(--text); font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.kb-counter { display: inline-flex; align-items: center; gap: 4px; min-width: 32px; color: var(--text); font-size: var(--font-ui); font-weight: 700; font-variant-numeric: tabular-nums; }
 .kb-drop-placeholder { flex-shrink: 0; border: 2px dashed var(--accent); border-radius: var(--r-md); background: var(--accent-soft); pointer-events: none; }
 .kb-drop-column { border-color: var(--accent); }
 .kb-drag-source { display: none; }
@@ -132,7 +132,7 @@ body:has(#view-board.active) .content { flex: 1; min-height: 0; padding-bottom: 
      тулбаре доски неочевидна, а пункт, до которого надо доскроллить, легко
      не заметить. С переносом все режимы видны сразу. */
   .kb-modes { flex-wrap: wrap; border-radius: var(--r-lg); justify-content: flex-start; }
-  .kb-modes button { padding: var(--s2) var(--s2); font-size: 12px; }
+  .kb-modes button { padding: var(--s2) var(--s2); font-size: var(--font-ui); }
   .kb-tools { margin-left: 0; width: 100%; }
   .kb-search.is-open { flex: 1 1 100%; }
   .kb-search.is-open input { flex: 1; width: auto; min-width: 0; }

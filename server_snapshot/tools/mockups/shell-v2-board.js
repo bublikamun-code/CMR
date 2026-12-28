@@ -541,7 +541,7 @@
         if (remKop !== null && issuedKop > 0 && remKop > 0) chips += '<span class="pill warn">остаток ' + moneyOrDash(remKop) + '</span>';
         return '<div class="kb-card" draggable="true" data-card="' + esc(c.id) + '">' +
             '<button type="button" class="kb-card-open" data-card-open="' + esc(c.id) + '" aria-label="Открыть сделку ' + esc(c.title) + '" aria-haspopup="dialog">' +
-                '<span class="kb-card-title">' + esc(c.title) + '</span>' +
+                '<span class="kb-card-title" title="' + esc(c.title) + '">' + esc(c.title) + '</span>' +
                 '<span class="kb-card-meta num">' + esc(c.id) + ' · ' + esc(c.deadline) + '</span>' +
                 '<span class="kb-card-chips">' + chips + '</span>' +
                 '<span class="kb-card-foot num"><b>' + money(c.amount) + ' BYN</b>' +

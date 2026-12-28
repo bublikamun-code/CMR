@@ -11,7 +11,7 @@
 .topbar { min-height: 68px; }
 .shell-heading { min-width: 0; }
 #shell-title { font-size: var(--font-h1); font-weight: 800; text-wrap: balance; }
-.shell-preview { font-size: 11px; color: var(--text); opacity: .75; min-height: 1.45em; }
+.shell-preview { font-size: var(--font-micro); color: var(--text); opacity: .75; min-height: 1.45em; }
 .shell-skip { position: fixed; left: 80px; top: -100px; z-index: 100; padding: 12px; background: var(--surface); color: var(--text); }
 .shell-skip:focus { top: 8px; }
 .shell-skip:focus-visible { outline: 2px solid var(--muted); outline-offset: 2px; }
@@ -77,7 +77,7 @@
         /* Наследуемый --muted даёт 3.84:1 на surface (светлая тема) — ниже
            нормы 4.5:1 для текста 11px. Иконки остаются --muted (графика,
            норма 3:1), подпись — цветом текста. */
-        color: var(--text); padding: 0; font-size: 11px; line-height: 1.2;
+        color: var(--text); padding: 0; font-size: var(--font-micro); line-height: 1.2;
     }
     .rail-item small { font-size: 10px; }
     .main { width: 100%; }

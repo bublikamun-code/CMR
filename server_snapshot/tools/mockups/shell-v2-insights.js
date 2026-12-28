@@ -285,7 +285,7 @@
         var topEl = document.getElementById('day-top-clients');
         if (topEl) topEl.innerHTML = top.map(function (pair) {
             var client = D.clientById(pair[0]);
-            return '<div class="stat-line"><span class="trunc">' + esc(client ? client.name : pair[0]) + '</span><b class="num">' + money(pair[1]) + '</b></div>';
+            return '<div class="stat-line"><span class="trunc" title="' + esc(client ? client.name : pair[0]) + '">' + esc(client ? client.name : pair[0]) + '</span><b class="num">' + money(pair[1]) + '</b></div>';
         }).join('') || '<p class="fin-note">Активных сделок нет.</p>';
 
         // Дедлайны недели по ответственным
@@ -507,7 +507,7 @@
             return '<tr tabindex="0" data-cl-id="' + esc(c.id) + '">' +
                 '<td><div class="who"><span class="avatar sm neutral">' + esc(initialsOf(c.name)) + '</span><b>' + esc(c.name) + '</b></div></td>' +
                 '<td class="unp">' + esc(c.unp || '—') + '</td>' +
-                '<td class="trunc">' + esc(formatContacts(c.contact_person) || '—') + '</td>' +
+                '<td class="trunc" title="' + esc(formatContacts(c.contact_person) || '') + '">' + esc(formatContacts(c.contact_person) || '—') + '</td>' +
                 '<td class="trunc" title="' + esc(c.address || '') + '">' + esc(c.address || '—') + '</td>' +
                 '<td><div class="row row-tight">' +
                 // A1: кнопки вернулись в порядок табуляции (tabindex="-1" убирали
