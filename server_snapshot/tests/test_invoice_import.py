@@ -20,6 +20,7 @@
 CRM_INVOICE_ITEMS выключен (решение владельца).
 """
 import io
+import os
 from datetime import date
 
 import pytest
@@ -473,3 +474,250 @@ def test_items_flag_controls_description(monkeypatch):
     assert "Позиции" not in invoice_router._build_description(payload)
     monkeypatch.setattr(invoice_router, "ITEMS_IN_DESCRIPTION_ENABLED", True)
     assert "Позиции (1)" in invoice_router._build_description(payload)
+
+
+# --- прикрепление счёта к существующей сделке --------------------------------
+#
+# Сценарий владельца: карточка уже есть (например, заведена из письма) —
+# счёт из 1С прикрепляется к ней, и всё распознанное попадает в базу:
+# сумма и клиент (наш счёт клиенту) либо поставщик и пункт закупки с файлом
+# (счёт поставщика).
+
+PURCHASE_ROWS = [
+    ["Счет на оплату № 2001 от 28.07.2026"],
+    ['Поставщик: ООО "Люстра Опт", УНП 191001122, г. Минск, тел.: +3752970011222'],
+    ['Покупатель: ООО "Свет в доме", УНП 692141848, г. Минск, тел.: +375292222476'],
+    [],
+    ["№", "Товары (работы, услуги)", "Количество", "Ед. изм.", "Цена",
+     "Стоимость", "Ставка НДС", "Сумма НДС", "Всего с НДС"],
+    [1, "Профиль алюминиевый", 100, "м", 12.00, 1200.00, "20%", 200.00, 1440.00],
+    [],
+    ["Итого с НДС: 1 440,00"],
+]
+
+
+def _attach(client, headers, card_id, rows=None, mode="auto", update_amount="0",
+            file_name="счет.xlsx"):
+    """POST /invoice-import/attach — файл + карточка."""
+    return client.post(
+        "/invoice-import/attach",
+        headers=headers,
+        data={"card_id": str(card_id), "mode": mode, "update_amount": update_amount},
+        files={"file": (file_name, _xlsx_bytes(rows),
+                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
+    )
+
+
+def _make_card(db, client_id=None, amount=0.0, title="Сделка из письма"):
+    card = models.Card(
+        title=title,
+        status="Новый запрос",
+        total_amount=amount,
+        client_id=client_id,
+        tenant_id=DEFAULT_TEST_TENANT_ID,
+    )
+    db.add(card)
+    db.commit()
+    db.refresh(card)
+    return card
+
+
+def test_attach_sale_fills_client_amount_and_file(client, manager, db):
+    """Наш счёт клиенту: клиент и сумма уходят в сделку, файл — во вложения."""
+    _, headers = manager
+    card = _make_card(db)
+
+    response = _attach(client, headers, card.id)
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert data["mode"] == "sale"
+    assert data["client_created"] is True
+    assert data["client"]["name"] == 'ООО "Разумова групп"'
+    assert data["amount_updated"] is True
+    assert data["amount_before"] == 0
+    assert data["amount_after"] == 12697.60
+
+    db.refresh(card)
+    assert card.client_id == data["client"]["id"]
+    assert float(card.total_amount) == 12697.60
+    assert card.attachments  # файл счёта — во вложениях сделки
+    attachment = card.attachments[0]
+    assert attachment.file_name == "счет.xlsx"
+    assert attachment.file_path and os.path.exists(attachment.file_path)
+
+
+def test_attach_sale_keeps_existing_client(client, manager, db):
+    """У сделки уже есть клиент — счёт его не переписывает."""
+    _, headers = manager
+    existing = models.Client(
+        name='ООО "Другой клиент"', unp="111111111", tenant_id=DEFAULT_TEST_TENANT_ID
+    )
+    db.add(existing)
+    db.commit()
+    db.refresh(existing)
+    card = _make_card(db, client_id=existing.id)
+
+    response = _attach(client, headers, card.id)
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert data["client"]["id"] == existing.id
+    assert data["client_created"] is False
+    assert any("уже есть клиент" in w for w in data["warnings"])
+    db.refresh(card)
+    assert card.client_id == existing.id
+
+
+def test_attach_sale_keeps_amount_without_flag(client, manager, db):
+    """Сумма сделки не совпадает со счётом — без галочки не меняем."""
+    _, headers = manager
+    card = _make_card(db, amount=5000.0)
+
+    response = _attach(client, headers, card.id)
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert data["amount_updated"] is False
+    assert data["amount_after"] == 5000.0
+    db.refresh(card)
+    assert float(card.total_amount) == 5000.0
+
+
+def test_attach_sale_updates_amount_with_flag(client, manager, db):
+    """С галочкой сумма сделки становится суммой счёта."""
+    _, headers = manager
+    card = _make_card(db, amount=5000.0)
+
+    response = _attach(client, headers, card.id, update_amount="1")
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert data["amount_updated"] is True
+    assert data["amount_before"] == 5000.0
+    assert data["amount_after"] == 12697.60
+    db.refresh(card)
+    assert float(card.total_amount) == 12697.60
+
+
+def test_attach_purchase_creates_supplier_and_checklist_item(client, manager, db):
+    """Счёт поставщика: поставщик — в справочник, сумма и файл — в закупку."""
+    _, headers = manager
+    card = _make_card(db)
+
+    response = _attach(client, headers, card.id, rows=PURCHASE_ROWS)
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert data["mode"] == "purchase"
+    assert data["supplier_created"] is True
+    assert data["supplier"]["name"] == 'ООО "Люстра Опт"'
+    assert data["checklist_item"] is not None
+    assert float(data["checklist_item"]["amount"]) == 1440.00
+
+    db.refresh(card)
+    # Сумма сделки не трогается: закупочная сумма — это не сумма сделки.
+    assert float(card.total_amount) == 0
+    assert len(card.checklists) == 1
+    item = card.checklists[0]
+    assert item.supplier_id == data["supplier"]["id"]
+    assert float(item.amount) == 1440.00
+    assert item.invoice_file_name == "счет.xlsx"
+    assert item.invoice_file_path and os.path.exists(item.invoice_file_path)
+
+
+def test_attach_purchase_reuses_existing_supplier(client, manager, db):
+    """Поставщик уже есть в справочнике — второй не создаётся."""
+    _, headers = manager
+    existing = models.Supplier(
+        name='ООО "Люстра Опт"', unp="191001122", tenant_id=DEFAULT_TEST_TENANT_ID
+    )
+    db.add(existing)
+    db.commit()
+    db.refresh(existing)
+    card = _make_card(db)
+
+    response = _attach(client, headers, card.id, rows=PURCHASE_ROWS)
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert data["supplier_created"] is False
+    assert data["supplier"]["id"] == existing.id
+    assert db.query(models.Supplier).filter(
+        models.Supplier.unp == "191001122"
+    ).count() == 1
+
+
+def test_attach_mode_can_be_forced(client, manager, db):
+    """Режим задаётся руками — автоопределение можно переопределить."""
+    _, headers = manager
+    card = _make_card(db)
+
+    response = _attach(client, headers, card.id, rows=PURCHASE_ROWS, mode="sale")
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert data["mode"] == "sale"
+    assert data["supplier"] is None
+
+
+def test_attach_unknown_card_is_404(client, manager):
+    """Сделки нет — прикреплять некуда."""
+    _, headers = manager
+    response = _attach(client, headers, 999999)
+    assert response.status_code == 404
+
+
+def test_attach_requires_auth(client):
+    """Без токена прикрепление недоступно."""
+    response = client.post(
+        "/invoice-import/attach",
+        data={"card_id": "1"},
+        files={"file": ("счет.xlsx", _xlsx_bytes())},
+    )
+    assert response.status_code == 401
+
+
+def test_attach_rejects_unsupported_extension(client, manager, db):
+    """Текстовый файл — не счёт."""
+    _, headers = manager
+    card = _make_card(db)
+    response = client.post(
+        "/invoice-import/attach",
+        headers=headers,
+        data={"card_id": str(card.id)},
+        files={"file": ("счет.txt", "просто текст".encode("utf-8"), "text/plain")},
+    )
+    assert response.status_code == 400
+
+
+def test_is_our_company_recognizes_us():
+    """Мы узнаёмся по УНП и по названию (с ОПФ и без)."""
+    from services.invoice_parser import ParsedParty
+
+    assert invoice_router._is_our_company(
+        ParsedParty(name='ООО "Свет в доме"', unp="692141848")
+    )
+    assert invoice_router._is_our_company(ParsedParty(name="Свет в доме"))
+    assert invoice_router._is_our_company(
+        ParsedParty(name="Общество с ограниченной ответственностью Свет в доме")
+    )
+    assert not invoice_router._is_our_company(
+        ParsedParty(name='ООО "Разумова групп"', unp="193835633")
+    )
+
+
+def test_attach_purchase_without_supplier_keeps_file_as_attachment(client, manager, db):
+    """Поставщик не распознан — файл не пропадает, а лежит во вложениях."""
+    _, headers = manager
+    card = _make_card(db)
+    rows = [
+        ["Счет на оплату № 2002 от 28.07.2026"],
+        ["Покупатель: ООО \"Свет в доме\", УНП 692141848"],
+        [],
+        ["Итого с НДС: 1 440,00"],
+    ]
+
+    response = _attach(client, headers, card.id, rows=rows)
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert data["mode"] == "purchase"
+    assert data["supplier"] is None
+    assert any("Поставщик не распознан" in w for w in data["warnings"])
+    db.refresh(card)
+    assert len(card.checklists) == 0
+    assert len(card.attachments) == 1
+    assert card.attachments[0].file_name == "счет.xlsx"

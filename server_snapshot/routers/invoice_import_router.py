@@ -10,6 +10,12 @@
   POST /invoice-import/confirm — подтверждение: клиент (по УНП/названию/
                                  телефону) и карточка создаются.
 
+Третий шаг — счёт в УЖЕ СУЩЕСТВУЮЩУЮ сделку:
+  POST /invoice-import/attach — файл прикрепляется к сделке, а всё, что из
+                                 него распознано, попадает в базу: сумма и
+                                 клиент (наш счёт клиенту) либо поставщик и
+                                 пункт закупки с файлом (счёт поставщика).
+
 Разбор файла — в services/invoice_parser.py (PDF через pypdf, Excel через
 openpyxl). Суммы и даты там же; здесь только оркестрация.
 """
@@ -17,8 +23,9 @@ openpyxl). Суммы и даты там же; здесь только орке�
 import contextlib
 import logging
 import os
+import uuid
 
-from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from sqlalchemy.orm import Session
 
 import models
@@ -35,6 +42,14 @@ from services.invoice_parser import (
 )
 from tenant_policy import assign_tenant, tenant_query
 from versioning import save_version
+
+# Правила записи файлов — те же, что у загрузок в карточке (card_details_router):
+# одна копия правил, иначе они рано или поздно разойдутся.
+from routers.card_details_router import (
+    UPLOAD_DIR,
+    _require_inside_uploads,
+    _require_written_inside_uploads,
+)
 
 router = APIRouter(
     prefix="/invoice-import",
@@ -206,6 +221,374 @@ def _build_description(payload: schemas.InvoiceImportConfirm) -> str:
                 row += f" — {_money(item.amount)} BYN"
             lines.append(row)
     return "\n".join(lines)
+
+
+# --- Прикрепление счёта к существующей сделке ------------------------------
+#
+# Чей это счёт — определяем по тому, кто в нём покупатель:
+#   • покупатель — наша компания → счёт ПОСТАВЩИКА (мы закупаем): продавец
+#     из счёта становится поставщиком, его сумма — пунктом закупки, файл
+#     прикрепляется к этому пункту;
+#   • покупатель — клиент → наш счёт клиенту (счёт из 1С): сумма идёт в
+#     сумму сделки, клиент — в сделку, файл — во вложения сделки.
+#
+# Кто мы — задаётся окружением: у другого арендатора свои реквизиты.
+COMPANY_UNP = os.environ.get("CRM_COMPANY_UNP", "692141848").strip()
+COMPANY_NAMES = [
+    name.strip()
+    for name in os.environ.get(
+        "CRM_COMPANY_NAMES",
+        "Свет в доме,ООО Свет в доме,Общество с ограниченной ответственностью Свет в доме",
+    ).split(",")
+    if name.strip()
+]
+
+
+def _company_keys() -> set:
+    """Нормализованные имена нашей компании: без ОПФ и кавычек.
+
+    «Свет в доме», «ООО Свет в доме» и «Общество с ограниченной
+    ответственностью Свет в доме» — после нормализации одно и то же.
+    """
+    return {normalize_name(name) for name in COMPANY_NAMES if normalize_name(name)}
+
+
+def _is_our_company(party) -> bool:
+    """Наша ли это компания в блоке «Покупатель»."""
+    if not party:
+        return False
+    if party.unp and COMPANY_UNP:
+        if normalize_unp(party.unp) == normalize_unp(COMPANY_UNP):
+            return True
+    if party.name:
+        if normalize_name(party.name) in _company_keys():
+            return True
+    return False
+
+
+def _flag(value) -> bool:
+    """Значение формы: «1», «true», «on» — истина."""
+    return str(value or "").strip().lower() in ("1", "true", "on", "yes", "да")
+
+
+def _tenant_suppliers(db: Session, current_user) -> list:
+    """Поставщики тенанта — одним запросом (как клиенты)."""
+    return tenant_query(db, models.Supplier, current_user).all()
+
+
+def _find_supplier(db: Session, current_user, unp, name):
+    """Найти поставщика по счёту: сначала УНП (по цифрам), потом название."""
+    suppliers = _tenant_suppliers(db, current_user)
+    if unp:
+        for supplier in suppliers:
+            if (supplier.unp or "") == unp:
+                return supplier, "unp"
+        digits = normalize_unp(unp)
+        if digits:
+            for supplier in suppliers:
+                if normalize_unp(supplier.unp) == digits:
+                    return supplier, "unp"
+    if name:
+        normalized = normalize_name(name)
+        for supplier in suppliers:
+            if normalize_name(supplier.name) == normalized:
+                return supplier, "name"
+    return None, ""
+
+
+def _save_upload(data: bytes, original_name: str, prefix: str) -> str:
+    """Записать файл в каталог загрузок и вернуть путь.
+
+    Имя — с uuid: два одинаковых счёта не должны затёрть друг друга.
+    Путь проверяется на выход за пределы каталога загрузок — те же правила,
+    что и в card_details_router.
+    """
+    safe_name = f"{prefix}_{uuid.uuid4().hex[:8]}_{os.path.basename(original_name)}"
+    file_path = os.path.join(UPLOAD_DIR, safe_name)
+    _require_inside_uploads(file_path)
+    with open(file_path, "wb") as buffer:
+        buffer.write(data)
+    _require_written_inside_uploads(file_path)
+    return file_path
+
+
+@router.post("/attach", response_model=schemas.InvoiceImportAttachResult)
+@limiter.limit("20/minute")
+def attach_invoice(
+    request: Request,
+    file: UploadFile = File(...),
+    card_id: int = Form(...),
+    mode: str = Form("auto"),
+    update_amount: str = Form("0"),
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
+):
+    """Прикрепить счёт к существующей сделке и привести всё в базу.
+
+    Что делает, по режиму:
+      sale     — наш счёт клиенту: клиент (из блока «Покупатель») и сумма
+                 счёта идут в сделку, файл — во вложения сделки;
+      purchase — счёт поставщика: продавец из счёта становится поставщиком
+                 (найденным или новым), его сумма — пунктом закупки, файл
+                 прикрепляется к этому пункту.
+
+    Режим «auto» выбирает по тому, кто в счёте покупатель: если мы — счёт
+    поставщика, иначе наш счёт клиенту. Режим можно задать руками.
+    """
+    data = _read_upload(file)
+    original_name = os.path.basename(file.filename or "schet.pdf")
+    try:
+        parsed = parse_invoice_file(file.filename or "", data)
+    except InvoiceParseError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    card = tenant_query(db, models.Card, current_user).filter(
+        models.Card.id == card_id
+    ).first()
+    if not card:
+        raise HTTPException(status_code=404, detail="Сделка не найдена")
+
+    warnings = list(parsed.warnings)
+    requested_mode = (mode or "auto").strip().lower()
+    if requested_mode not in ("sale", "purchase"):
+        requested_mode = "purchase" if _is_our_company(parsed.buyer) else "sale"
+
+    client = None
+    client_created = False
+    supplier = None
+    supplier_created = False
+    checklist_item = None
+    amount_before = float(card.total_amount or 0)
+    amount_updated = False
+    file_path = None
+    old_item_file = None
+
+    if requested_mode == "sale":
+        # Клиент сделки. Уже привязанный клиент не переписывается —
+        # счёт не должен молча менять чужие данные.
+        if card.client_id:
+            client = tenant_query(db, models.Client, current_user).filter(
+                models.Client.id == card.client_id
+            ).first()
+            if client:
+                warnings.append(f"У сделки уже есть клиент: {client.name} — не меняем")
+        elif parsed.buyer.name:
+            client, _matched_by = _find_client(
+                db, current_user, parsed.buyer.unp, parsed.buyer.name, parsed.buyer.phone
+            )
+            if client is None:
+                client = assign_tenant(
+                    models.Client(
+                        name=parsed.buyer.name,
+                        phone=parsed.buyer.phone,
+                        email=parsed.buyer.email,
+                        unp=parsed.buyer.unp,
+                        address=parsed.buyer.address,
+                    ),
+                    current_user,
+                )
+                db.add(client)
+                db.flush()
+                client_created = True
+                warnings.append(f"Клиент создан из счёта: {client.name}")
+            else:
+                warnings.append(f"Найден клиент: {client.name}")
+            card.client_id = client.id
+        else:
+            warnings.append("Покупатель не распознан — клиент сделки не тронут")
+
+        # Сумма сделки. Пустую сумму заполняем всегда, существующую — только
+        # по явному требованию (галочка в интерфейсе).
+        if parsed.total is not None:
+            if _flag(update_amount) or amount_before == 0:
+                card.total_amount = float(parsed.total)
+                card.payment_status = derive_payment_status(
+                    card.total_amount, card.paid_amount, card.payment_due_date
+                )
+                amount_updated = True
+            else:
+                warnings.append(
+                    "Сумма сделки не совпадает со счётом — не меняем "
+                    "(поставьте галочку «обновить сумму»)"
+                )
+
+        file_path = _save_upload(data, original_name, f"invcard{card.id}")
+        db.add(
+            models.CardAttachment(
+                file_name=original_name, file_path=file_path, card_id=card.id
+            )
+        )
+    else:
+        # Счёт поставщика: продавец из счёта — наш поставщик.
+        if parsed.supplier.name:
+            supplier, _matched_by = _find_supplier(
+                db, current_user, parsed.supplier.unp, parsed.supplier.name
+            )
+            if supplier is None:
+                supplier = assign_tenant(
+                    models.Supplier(
+                        name=parsed.supplier.name,
+                        phone=parsed.supplier.phone,
+                        email=parsed.supplier.email,
+                        unp=parsed.supplier.unp,
+                        address=parsed.supplier.address,
+                    ),
+                    current_user,
+                )
+                db.add(supplier)
+                db.flush()
+                supplier_created = True
+                warnings.append(f"Поставщик создан из счёта: {supplier.name}")
+            else:
+                warnings.append(f"Найден поставщик: {supplier.name}")
+
+            # Пункт закупки этого поставщика: создаём или обновляем сумму.
+            checklist_item = (
+                db.query(models.CardChecklist)
+                .filter(
+                    models.CardChecklist.card_id == card.id,
+                    models.CardChecklist.supplier_id == supplier.id,
+                )
+                .order_by(models.CardChecklist.id)
+                .first()
+            )
+            if checklist_item is None:
+                checklist_item = models.CardChecklist(
+                    card_id=card.id,
+                    company_name=supplier.name,
+                    supplier_id=supplier.id,
+                    amount=float(parsed.total or 0),
+                )
+                db.add(checklist_item)
+                db.flush()
+                warnings.append("Добавлен пункт закупки")
+            elif parsed.total is not None:
+                checklist_item.amount = float(parsed.total)
+                warnings.append("Сумма пункта закупки обновлена")
+
+            file_path = _save_upload(
+                data, original_name, f"invchk{checklist_item.id}"
+            )
+            # Прежний счёт этого пункта — запоминаем ДО перезаписи ссылки:
+            # старый файл убираем только после успешного коммита (как в
+            # card_details_router: иначе сбой БД оставил бы пункт без счёта).
+            old_item_file = checklist_item.invoice_file_path
+            checklist_item.invoice_file_name = original_name
+            checklist_item.invoice_file_path = file_path
+        else:
+            warnings.append("Поставщик не распознан — закупка не тронута")
+            # Файл не должен пропасть: кладём его во вложения сделки.
+            file_path = _save_upload(data, original_name, f"invcard{card.id}")
+            db.add(
+                models.CardAttachment(
+                    file_name=original_name, file_path=file_path, card_id=card.id
+                )
+            )
+
+    log = models.ActivityLog(
+        user_id=current_user.id,
+        card_id=card.id,
+        action="Импорт счёта в сделку",
+        details=(
+            f"Счёт {original_name}"
+            + (f" № {parsed.number}" if parsed.number else "")
+            + (f" на {_money(parsed.total)} BYN" if parsed.total is not None else "")
+            + (f" — поставщик {supplier.name}" if supplier else "")
+        ),
+        tenant_id=current_user.tenant_id,
+    )
+    db.add(log)
+    try:
+        # Единственный коммит запроса: сделка, клиент, поставщик, пункт
+        # закупки, вложение и журнал — одним куском.
+        db.commit()
+    except Exception:
+        db.rollback()
+        if file_path:
+            with contextlib.suppress(OSError):
+                os.remove(file_path)
+        raise
+    db.refresh(card)
+    if client is not None:
+        db.refresh(client)
+    if supplier is not None:
+        db.refresh(supplier)
+    if checklist_item is not None:
+        db.refresh(checklist_item)
+    # Прежний счёт пункта закупки убираем ПОСЛЕ коммита: ссылка в БД уже
+    # указывает на новый файл, и невозможность удалить старый — это
+    # осиротевший мусор, а не потерянные данные.
+    if old_item_file and old_item_file != file_path and os.path.exists(old_item_file):
+        with contextlib.suppress(OSError):
+            os.remove(old_item_file)
+
+    # Денежные поля карточки — по тем же правилам, что и на доске: после
+    # смены суммы «выписано» и «осталось выписать» считаются заново по
+    # реестру. Реестр читаем ПОСЛЕ коммита (правка суммы могла его
+    # изменить — как в PATCH /cards/{id}).
+    _money_ledger = tenant_query(db, models.Transaction, current_user).filter(
+        models.Transaction.card_id == card.id,
+        models.Transaction.is_document == False,  # noqa: E712
+    ).all()
+    set_card_money(card, _money_ledger)
+
+    if amount_updated or (client is not None and client_created):
+        save_version(
+            db,
+            "cards",
+            card.id,
+            {
+                "title": card.title,
+                "status": card.status,
+                "total_amount": float(card.total_amount or 0),
+                "description": card.description,
+                "priority": card.priority,
+            },
+            user_id=current_user.id,
+            change_type="update",
+            tenant_id=current_user.tenant_id,
+        )
+
+    if client_created:
+        save_version(
+            db,
+            "clients",
+            client.id,
+            {
+                "name": client.name,
+                "phone": client.phone,
+                "email": client.email,
+                "unp": client.unp,
+            },
+            user_id=current_user.id,
+            change_type="create",
+            tenant_id=current_user.tenant_id,
+        )
+        db.refresh(client)
+        with contextlib.suppress(Exception):
+            from routers.webhooks_router import notify_webhooks_async
+            notify_webhooks_async(current_user.tenant_id, "client.created",
+                                  {"id": client.id, "name": client.name})
+    if supplier_created:
+        with contextlib.suppress(Exception):
+            from routers.webhooks_router import notify_webhooks_async
+            notify_webhooks_async(current_user.tenant_id, "supplier.created",
+                                  {"id": supplier.id, "name": supplier.name})
+
+    return schemas.InvoiceImportAttachResult(
+        mode=requested_mode,
+        card=card,
+        client=client,
+        client_created=client_created,
+        supplier=supplier,
+        supplier_created=supplier_created,
+        checklist_item=checklist_item,
+        amount_before=amount_before,
+        amount_after=float(card.total_amount or 0),
+        amount_updated=amount_updated,
+        file_name=original_name,
+        warnings=warnings,
+    )
 
 
 @router.post("/preview", response_model=schemas.InvoiceImportPreview)

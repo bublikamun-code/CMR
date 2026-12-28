@@ -1352,3 +1352,25 @@ class InvoiceImportResult(BaseModel):
     client: ClientResponse
     client_created: bool
     description: str = ""
+
+
+class InvoiceImportAttachResult(BaseModel):
+    """Итог прикрепления счёта к существующей сделке.
+
+    mode — что оказалось в счёте: «sale» (наш счёт клиенту: покупатель —
+    клиент сделки) или «purchase» (счёт поставщика: продавец — наш
+    поставщик, он попадает в закупку).
+    """
+
+    mode: str = "sale"
+    card: CardResponse
+    client: Optional[ClientResponse] = None
+    client_created: bool = False
+    supplier: Optional[SupplierResponse] = None
+    supplier_created: bool = False
+    checklist_item: Optional[ChecklistResponse] = None
+    amount_before: float = 0
+    amount_after: float = 0
+    amount_updated: bool = False
+    file_name: str = ""
+    warnings: List[str] = Field(default_factory=list)
