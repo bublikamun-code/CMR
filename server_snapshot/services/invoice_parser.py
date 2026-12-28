@@ -1,0 +1,781 @@
+"""Разбор счёта (выгрузка из 1С) из PDF или Excel → нормализованные данные.
+
+Зачем: менеджер загружает файл счёта, а CRM сама заводит клиента (если его
+ещё нет) и карточку с суммой. Разбор делается ДВАЖДЫ:
+
+  1. предпросмотр — файл разобран, но в БД ничего не пишется;
+  2. подтверждение — сервер разбирает файл заново (серверная истина) и
+     применяет правки, которые пользователь внёс в форму.
+
+Поддерживаемые форматы:
+  PDF  — pypdf, текст в режиме layout (сохраняет колонки таблицы);
+  XLSX — openpyxl, поиск подписей («Покупатель», «Итого с НДС», …).
+
+Деньги и даты разбираются одинаково для обоих форматов. Модуль ничего не
+знает про БД — только чистые функции и dataclass'ы.
+"""
+
+from __future__ import annotations
+
+import io
+import re
+from dataclasses import dataclass, field
+from datetime import date, datetime
+from typing import Optional
+
+# --- Деньги ---------------------------------------------------------------
+
+_CURRENCY_NOISE = re.compile(r"(?:руб(?:\.|лей|ля)?|бел(?:орус)?\.?\s*руб(?:\.|ля)?|byn|с\.?р\.?|р\.)", re.IGNORECASE)
+
+
+def parse_money(raw) -> Optional[float]:
+    """Строка с суммой → float. None, если это не число.
+
+    Форматы 1С: «12 697,60» (пробел-тысячи + запятая), «12,697.60»,
+    «12697.6», «1 234,56 BYN», «12 697,60 руб.».
+
+    Правила:
+      * обе запятые/точки есть — разделителем дробной части считается ТА,
+        которая стоит правее (12,697.60 → 12697.60; 12.697,60 → 12697.60);
+      * только запятая — запятая дробная (1 234,56 → 1234.56);
+      * только точка и вид «1.234.567» — точки разделители тысяч;
+      * мусорные слова (руб., BYN) отбрасываются.
+    """
+    if raw is None:
+        return None
+    if isinstance(raw, bool):
+        return None
+    if isinstance(raw, (int, float)):
+        return round(float(raw), 2)
+    text = str(raw).replace("\u00a0", " ").replace("\u202f", " ").strip()
+    if not text:
+        return None
+    text = _CURRENCY_NOISE.sub(" ", text)
+    text = text.replace(" ", "").replace("'", "")
+    text = re.sub(r"[^\d,.\-]", "", text)
+    if not text or not re.search(r"\d", text):
+        return None
+    has_comma, has_dot = "," in text, "." in text
+    if has_comma and has_dot:
+        decimal_sep = "," if text.rfind(",") > text.rfind(".") else "."
+        thousands_sep = "." if decimal_sep == "," else ","
+        text = text.replace(thousands_sep, "").replace(decimal_sep, ".")
+    elif has_comma:
+        text = text.replace(",", ".")
+    elif has_dot and re.fullmatch(r"\d{1,3}(?:\.\d{3})+", text):
+        # Вид «1.234.567» — точки разделители тысяч, дробной части нет.
+        text = text.replace(".", "")
+    try:
+        value = float(text)
+    except ValueError:
+        return None
+    return round(value, 2)
+
+
+# --- Даты -----------------------------------------------------------------
+
+_MONTHS_RU = {
+    "января": 1, "февраля": 2, "марта": 3, "апреля": 4, "мая": 5, "июня": 6,
+    "июля": 7, "августа": 8, "сентября": 9, "октября": 10, "ноября": 11,
+    "декабря": 12,
+    "январь": 1, "февраль": 2, "март": 3, "апрель": 4, "июнь": 6,
+    "июль": 7, "август": 8, "сентябрь": 9, "октябрь": 10, "ноябрь": 11,
+    "декабрь": 12,
+}
+
+
+def parse_date(raw) -> Optional[date]:
+    """Строка с датой → date. Понимает «28.07.2026», «28 июля 2026 г.»,
+    «2026-07-28» и datetime из Excel."""
+    if raw is None:
+        return None
+    if isinstance(raw, datetime):
+        return raw.date()
+    if isinstance(raw, date):
+        return raw
+    text = str(raw).replace("\u00a0", " ").strip()
+    if not text:
+        return None
+    iso = re.search(r"(\d{4})-(\d{2})-(\d{2})", text)
+    if iso:
+        try:
+            return date(int(iso.group(1)), int(iso.group(2)), int(iso.group(3)))
+        except ValueError:
+            return None
+    dotted = re.search(r"(\d{1,2})\.(\d{1,2})\.(\d{4})", text)
+    if dotted:
+        try:
+            return date(int(dotted.group(3)), int(dotted.group(2)), int(dotted.group(1)))
+        except ValueError:
+            return None
+    month_m = re.search(r"(\d{1,2})\s+([А-Яа-яЁё]+)\s+(\d{4})", text)
+    if month_m:
+        month = _MONTHS_RU.get(month_m.group(2).lower())
+        if month:
+            try:
+                return date(int(month_m.group(3)), month, int(month_m.group(1)))
+            except ValueError:
+                return None
+    return None
+
+
+# --- Названия и сравнение --------------------------------------------------
+
+_LEGAL_FORMS = re.compile(
+    r"\b(ООО|ОАО|ЗАО|ПАО|ООО\s*и\s*Ко|ЧУП|УП|ИП|ГУП|МУП|ФЛ|ЗАО\s*«|"
+    r"общество\s+с\s+ограниченной\s+ответственностью)\b",
+    re.IGNORECASE,
+)
+
+
+def normalize_name(value: Optional[str]) -> str:
+    """Ключ для сопоставления клиентов: без кавычек, без ОПФ, без хвостовых
+    знаков. «ООО "Разумова групп"» → «РАЗУМОВА ГРУПП»."""
+    if not value:
+        return ""
+    text = str(value).replace("\u00a0", " ")
+    text = text.replace('"', " ").replace("«", " ").replace("»", " ").replace("'", " ")
+    text = _LEGAL_FORMS.sub(" ", text)
+    text = re.sub(r"[^0-9A-Za-zА-Яа-яЁё]+", " ", text)
+    return re.sub(r"\s+", " ", text).strip().upper()
+
+
+# --- Блоки «Покупатель» / «Поставщик» -------------------------------------
+
+_UNP_RE = re.compile(r"УНП\s*[:.\-]?\s*(\d{6,15})", re.IGNORECASE)
+_PHONE_RE = re.compile(r"тел\.?\s*:?\s*([+()\d][\d\s\-()]{6,24})", re.IGNORECASE)
+_EMAIL_RE = re.compile(r"[\w.\-+]+@[\w.\-]+\.[\w]{2,}")
+
+
+def parse_party_block(block: str) -> dict:
+    """Разбор строки вида «ООО "Разумова групп", УНП 193835633, Республика
+    Беларусь, ..., тел.: +375291112121, р/с ...».
+
+    Возвращает dict: name / unp / address / phone / email.
+    """
+    result = {"name": None, "unp": None, "address": None, "phone": None, "email": None}
+    if not block:
+        return result
+    block = block.replace("\u00a0", " ")
+    unp_m = _UNP_RE.search(block)
+    phone_m = _PHONE_RE.search(block)
+    email_m = _EMAIL_RE.search(block)
+    if unp_m:
+        result["unp"] = unp_m.group(1)
+    if phone_m:
+        result["phone"] = re.sub(r"\s+", " ", phone_m.group(1)).strip(" ,;")
+    if email_m:
+        result["email"] = email_m.group(0)
+    head_end = unp_m.start() if unp_m else len(block)
+    head = block[:head_end].strip(" ,;")
+    # Хвост вида «р/с BY... в банке ...» в имя не попадает.
+    head = re.split(r"\s*р/с\b|\s*р\.с\.", head)[0].strip(" ,;")
+    result["name"] = head or None
+    if unp_m and phone_m and phone_m.start() > unp_m.end():
+        address = block[unp_m.end():phone_m.start()]
+    elif unp_m:
+        address = block[unp_m.end():]
+    else:
+        address = ""
+    address = re.split(r"\s*р/с\b|\s*р\.с\.", address)[0].strip(" ,;")
+    result["address"] = address or None
+    return result
+
+
+# --- Позиции счёта ---------------------------------------------------------
+
+_MONEY_TOKEN_RE = re.compile(r"^[-+]?\d[\d\u00a0 ,.]*\d$|^[-+]?\d$")
+_PERCENT_TOKEN_RE = re.compile(r"^[-+]?\d+(?:[.,]\d+)?\s*%$")
+
+
+def _merge_numeric_tokens(tokens: list) -> list:
+    """Склеивает «2» + «350,21» → «2 350,21».
+
+    Текст PDF разбит по пробелам, поэтому «2 350,21» приходит двумя
+    токенами. Склеиваем только если первый токен — голые цифры, а второй
+    начинается с цифры и содержит запятую или точку (т.е. дробное число).
+
+    Токен — тройка (текст, начало, конец).
+    """
+    merged: list = []
+    for token in tokens:
+        if merged:
+            prev = merged[-1]
+            if (prev[0].isdigit()
+                    and token[0][:1].isdigit()
+                    and ("," in token[0] or "." in token[0])
+                    and not token[0].endswith("%")):
+                merged[-1] = (prev[0] + " " + token[0], prev[1], token[2])
+                continue
+        merged.append(token)
+    return merged
+
+
+def _parse_item_line(line: str):
+    """Строка позиции счёта → dict или None.
+
+    Разбор с конца: у 1С строка позиции заканчивается «цена, стоимость,
+    ставка НДС, сумма НДС, всего с НДС». Перед ценой идут количество и
+    единица измерения, а до них — наименование (может быть на нескольких
+    строках выше — их собирает вызывающий код).
+
+    Токен — тройка (текст, начало, конец).
+    """
+    raw_tokens = [(m.group(), m.start(), m.end()) for m in re.finditer(r"\S+", line)]
+    if not raw_tokens:
+        return None
+    tokens = _merge_numeric_tokens(raw_tokens)
+
+    percent_index = None
+    for index, (text, _s, _e) in enumerate(tokens):
+        if _PERCENT_TOKEN_RE.match(text.replace(" ", "")):
+            percent_index = index
+            break
+    if percent_index is None or percent_index + 2 >= len(tokens):
+        return None
+    vat_token = tokens[percent_index + 1]
+    total_token = tokens[percent_index + 2]
+    if not _MONEY_TOKEN_RE.match(vat_token[0]) or not _MONEY_TOKEN_RE.match(total_token[0]):
+        return None
+
+    money_before = [
+        index for index in range(percent_index)
+        if _MONEY_TOKEN_RE.match(tokens[index][0])
+    ]
+    if len(money_before) < 2:
+        return None
+    cost_index = money_before[-1]
+    price_index = money_before[-2]
+    if cost_index <= price_index:
+        return None
+
+    # Количество и единица измерения — прямо перед ценой.
+    qty = None
+    unit = None
+    qty_start = tokens[price_index][1]
+    if price_index >= 1 and _MONEY_TOKEN_RE.match(tokens[price_index - 1][0]):
+        qty_token = tokens[price_index - 1]
+        qty = parse_money(qty_token[0])
+        qty_start = qty_token[1]
+    elif price_index >= 2 and _MONEY_TOKEN_RE.match(tokens[price_index - 2][0]):
+        qty_token = tokens[price_index - 2]
+        unit_token = tokens[price_index - 1]
+        qty = parse_money(qty_token[0])
+        unit = unit_token[0]
+        qty_start = qty_token[1]
+
+    # Наименование — от конца номера позиции до начала количества.
+    name_start = 0
+    if tokens[0][0].isdigit():
+        name_start = tokens[0][2]
+    name_part = line[name_start:qty_start].strip(" ,;|")
+
+    return {
+        "name": name_part,
+        "qty": qty,
+        "unit": unit,
+        "price": parse_money(tokens[price_index][0]),
+        "amount": parse_money(tokens[cost_index][0]),
+        "vat_rate": parse_money(tokens[percent_index][0].rstrip("%").strip()),
+        "vat": parse_money(vat_token[0]),
+        "total": parse_money(total_token[0]),
+    }
+
+
+# Слова шапки таблицы: по ним отсеиваются перенесённые подписи колонок
+# («Коли-» / «чество», «Ставка» / «НДС»), которые иначе попали бы в
+# наименование первой позиции.
+_HEADER_WORDS = {
+    "товары", "товар", "работы", "услуги", "количество", "коли", "честв",
+    "чество", "ед", "изм", "цена", "стоимость", "ставка", "ндс", "сумма",
+    "всего", "итого", "покупатель", "поставщик", "счет", "счёт",
+}
+
+
+def _is_header_continuation(line: str) -> bool:
+    """Перенесённая подпись колонки, а не наименование позиции."""
+    stripped = line.strip()
+    if not stripped or any(char.isdigit() for char in stripped):
+        return False
+    words = [word.strip(" ,;:.()\"'").lower() for word in stripped.split()]
+    words = [word for word in words if word]
+    if not words or len(words) > 4:
+        return False
+    return all(word in _HEADER_WORDS for word in words)
+
+
+def parse_item_lines(lines: list) -> list:
+    """Позиции из строк таблицы.
+
+    Наименование может занимать несколько строк: строки, которые не
+    разобрались как позиция, копятся и приклеиваются к следующей позиции.
+    """
+    items: list = []
+    pending: list = []
+    for line in lines:
+        stripped = line.strip()
+        if not stripped:
+            continue
+        low = stripped.lower()
+        if low.startswith(("итого", "всего к оплате", "сумма ндс", "подписывая")):
+            break
+        if _is_header_continuation(stripped):
+            continue
+        # Шапка таблицы («№ Товары … Цена …») — не позиция.
+        low_cells = stripped.lower()
+        if ("товар" in low_cells or "наименован" in low_cells) and "цена" in low_cells:
+            continue
+        parsed = _parse_item_line(stripped)
+        if parsed is None:
+            pending.append(stripped)
+            continue
+        name = " ".join(pending + [parsed["name"]]).strip()
+        parsed["name"] = re.sub(r"\s+", " ", name)
+        pending = []
+        if not parsed["name"]:
+            continue
+        items.append(parsed)
+    return items
+
+
+# --- Итоги счёта -----------------------------------------------------------
+
+_TOTAL_PATTERNS = (
+    r"Итого\s+с\s+НДС\s*:?\s*([\d\u00a0 ,.]+)",
+    r"Итого\s*:?\s*([\d\u00a0 ,.]+)",
+    r"Всего\s+к\s+оплате\s+сумма\s+с\s+НДС\s*:?\s*([\d\u00a0 ,.]+)",
+    r"Всего\s+к\s+оплате\s*:?\s*([\d\u00a0 ,.]+)",
+)
+_VAT_PATTERN = r"Сумма\s+НДС\s*:?\s*([\d\u00a0 ,.]+)"
+_TITLE_PATTERN = re.compile(
+    r"(?:Счет|Счёт|СЧЕТ)\s*(?:на\s+оплату)?\s*№\s*([^\s,;]+)\s*(?:от\s+(.+))?",
+    re.IGNORECASE,
+)
+
+
+def _find_total(text: str) -> Optional[float]:
+    for pattern in _TOTAL_PATTERNS:
+        match = re.search(pattern, text, re.IGNORECASE)
+        if match:
+            value = parse_money(match.group(1))
+            if value is not None:
+                return value
+    return None
+
+
+def _find_vat(text: str) -> Optional[float]:
+    match = re.search(_VAT_PATTERN, text, re.IGNORECASE)
+    if match:
+        return parse_money(match.group(1))
+    return None
+
+
+# --- Результат разбора -----------------------------------------------------
+
+
+@dataclass
+class ParsedParty:
+    name: Optional[str] = None
+    unp: Optional[str] = None
+    address: Optional[str] = None
+    phone: Optional[str] = None
+    email: Optional[str] = None
+
+
+@dataclass
+class ParsedItem:
+    name: str
+    qty: Optional[float] = None
+    unit: Optional[str] = None
+    price: Optional[float] = None
+    amount: Optional[float] = None
+
+
+@dataclass
+class ParsedInvoice:
+    file_name: str = ""
+    source_format: str = ""
+    number: Optional[str] = None
+    date: Optional[date] = None
+    supplier: ParsedParty = field(default_factory=ParsedParty)
+    buyer: ParsedParty = field(default_factory=ParsedParty)
+    total: Optional[float] = None
+    vat_total: Optional[float] = None
+    currency: str = "BYN"
+    items: list = field(default_factory=list)
+    warnings: list = field(default_factory=list)
+
+    def add_warning(self, text: str) -> None:
+        if text and text not in self.warnings:
+            self.warnings.append(text)
+
+
+class InvoiceParseError(Exception):
+    """Файл не похож на счёт (или не читается)."""
+
+
+# --- PDF -------------------------------------------------------------------
+
+_PDF_BLOCK_END_MARKERS = (
+    "поставщик:",
+    "счет на оплату является",
+    "счёт на оплату является",
+    "товары (работы",
+    "товары(работы",
+    "итого",
+    "сумма ндс",
+    "всего к оплате",
+    "подписывая",
+)
+
+
+def _pdf_text_blocks(text: str, label: str) -> str:
+    """Текст блока «Покупатель: …» / «Поставщик: …»."""
+    low = text.lower()
+    start = low.find(label.lower())
+    if start < 0:
+        return ""
+    start += len(label)
+    tail = text[start:]
+    end = len(tail)
+    for marker in _PDF_BLOCK_END_MARKERS:
+        position = tail.lower().find(marker)
+        if position >= 0:
+            end = min(end, position)
+    return tail[:end].strip()
+
+
+def parse_pdf(data: bytes, file_name: str = "") -> ParsedInvoice:
+    """Разбор счёта из PDF."""
+    try:
+        from pypdf import PdfReader
+    except ImportError as exc:  # pragma: no cover — зависимость в requirements
+        raise InvoiceParseError("PDF-разбор недоступен: не установлен pypdf") from exc
+
+    try:
+        reader = PdfReader(io.BytesIO(data))
+    except Exception as exc:
+        raise InvoiceParseError(f"Не удалось прочитать PDF: {exc}") from exc
+
+    page_texts: list = []
+    for page in reader.pages:
+        text = ""
+        try:
+            text = page.extract_text(extraction_mode="layout") or ""
+        except Exception:
+            text = ""
+        if not text.strip():
+            try:
+                text = page.extract_text() or ""
+            except Exception:
+                text = ""
+        page_texts.append(text)
+
+    full_text = "\n".join(page_texts)
+    if not full_text.strip():
+        raise InvoiceParseError("PDF без текстового слоя — нужен скан или другой файл")
+
+    invoice = ParsedInvoice(file_name=file_name, source_format="pdf")
+
+    title_match = _TITLE_PATTERN.search(full_text)
+    if title_match:
+        invoice.number = title_match.group(1).strip(" .,:;")
+        invoice.date = parse_date(title_match.group(2))
+    if not invoice.number:
+        stem = re.sub(r"\.[Pp][Dd][Ff]$", "", file_name or "")
+        digits = re.search(r"(\d{2,})", stem)
+        if digits:
+            invoice.number = digits.group(1)
+            invoice.add_warning("Номер счёта взят из имени файла")
+
+    supplier_block = _pdf_text_blocks(full_text, "Поставщик:")
+    buyer_block = _pdf_text_blocks(full_text, "Покупатель:")
+    if not buyer_block:
+        buyer_block = _pdf_text_blocks(full_text, "Заказчик:")
+    supplier = parse_party_block(supplier_block)
+    buyer = parse_party_block(buyer_block)
+    invoice.supplier = ParsedParty(**supplier)
+    invoice.buyer = ParsedParty(**buyer)
+
+    invoice.total = _find_total(full_text)
+    invoice.vat_total = _find_vat(full_text)
+
+    # Позиции: строки таблицы. Шапка таблицы начинается с «Товары»,
+    # итоги — с «Итого».
+    table_lines: list = []
+    started = False
+    for page_text in page_texts:
+        for line in page_text.splitlines():
+            low = line.strip().lower()
+            if not started:
+                if "товары" in low and ("цена" in low or "количеств" in low or "ед. изм" in low):
+                    started = True
+                continue
+            table_lines.append(line)
+    invoice.items = parse_item_lines(table_lines)
+
+    if invoice.total is None and invoice.items:
+        invoice.total = round(sum(item["total"] or 0 for item in invoice.items), 2)
+        invoice.add_warning("Итог счёта посчитан по позициям")
+    if invoice.vat_total is None and invoice.items:
+        invoice.vat_total = round(sum(item.get("vat") or 0 for item in invoice.items), 2)
+
+    if not invoice.buyer.name:
+        invoice.add_warning("Покупатель не распознан — заполните вручную")
+    if invoice.total is None:
+        invoice.add_warning("Сумма счёта не распознана — заполните вручную")
+    return invoice
+
+
+# --- XLSX ------------------------------------------------------------------
+
+_XLSX_NUMBER_LABELS = ("номер счета", "номер счёта", "№ счета", "№ счёта", "счет №", "счёт №", "счет на оплату", "счёт на оплату")
+_XLSX_DATE_LABELS = ("дата счета", "дата счёта", "дата", "от ")
+_XLSX_TOTAL_LABELS = ("итого с ндс", "итого", "всего к оплате", "всего с ндс")
+_XLSX_VAT_LABELS = ("сумма ндс", "ндс")
+
+_ITEM_HEADER_KEYS = {
+    "name": ("товары", "товар ", "наименование", "номенклатура", "описание"),
+    "qty": ("количество", "кол-во", "кол.о", "количество,"),
+    "unit": ("ед. изм", "ед изм", "единица", "ед."),
+    "price": ("цена",),
+    "cost": ("стоимость",),
+    "rate": ("ставка",),
+    "vat": ("сумма ндс", "ндс"),
+    "total": ("всего", "итого"),
+}
+
+
+def _cell_text(value) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, datetime):
+        return value.strftime("%d.%m.%Y")
+    if isinstance(value, date):
+        return value.strftime("%d.%m.%Y")
+    if isinstance(value, float) and value.is_integer():
+        return str(int(value))
+    return str(value).strip()
+
+
+def _xlsx_rows(data: bytes) -> list:
+    try:
+        from openpyxl import load_workbook
+    except ImportError as exc:  # pragma: no cover — зависимость в requirements
+        raise InvoiceParseError("Excel-разбор недоступен: не установлен openpyxl") from exc
+    try:
+        workbook = load_workbook(io.BytesIO(data), data_only=True, read_only=True)
+    except Exception as exc:
+        raise InvoiceParseError(f"Не удалось прочитать Excel: {exc}") from exc
+    rows: list = []
+    try:
+        for sheet in workbook.worksheets:
+            for row in sheet.iter_rows(values_only=True):
+                rows.append([_cell_text(cell) for cell in row])
+    finally:
+        try:
+            workbook.close()
+        except Exception:
+            pass
+    return rows
+
+
+def _xlsx_value_after(rows: list, row_index: int, col_index: int, rest: str) -> str:
+    """Значение подписи: хвост ячейки, иначе соседняя ячейка, иначе
+    следующая непустая строка."""
+    if rest:
+        return rest.strip(" ,;:")
+    row = rows[row_index] if row_index < len(rows) else []
+    for col in range(col_index + 1, len(row)):
+        if row[col].strip():
+            return row[col].strip()
+    for next_index in range(row_index + 1, min(row_index + 3, len(rows))):
+        for cell in rows[next_index]:
+            if cell.strip():
+                return cell.strip()
+    return ""
+
+
+def _xlsx_match_label(cell: str, labels) -> tuple:
+    """Совпадение подписи в начале ячейки → (метка, хвост ячейки).
+
+    Двоеточие режем только если его нет в самой подписи: иначе у ячейки
+    «Покупатель: ООО "Ромашка", тел.: +375…» хвост отрезался бы по
+    «тел.:» и в имя клиента попал бы телефон.
+    """
+    low = cell.strip().lower()
+    if not low:
+        return None, ""
+    for label in labels:
+        if low.startswith(label):
+            rest = cell.strip()[len(label):]
+            if not label.endswith(":") and ":" in rest:
+                rest = rest.split(":", 1)[1]
+            return label, rest
+    return None, ""
+
+
+def _xlsx_items_header(rows: list):
+    """Шапка таблицы позиций → (индекс строки, {поле: колонка})."""
+    for index, row in enumerate(rows):
+        low_cells = [cell.lower() for cell in row]
+        if not any("товар" in cell or "наименован" in cell or "номенклатур" in cell for cell in low_cells):
+            continue
+        if not any("цена" in cell for cell in low_cells):
+            continue
+        columns: dict = {}
+        for col, cell in enumerate(low_cells):
+            for key, keys in _ITEM_HEADER_KEYS.items():
+                if key in columns:
+                    continue
+                if any(marker in cell for marker in keys):
+                    columns[key] = col
+                    break
+        return index, columns
+    return None, {}
+
+
+def _xlsx_table_end(rows: list, header_index: int) -> int:
+    """Индекс строки, где таблица позиций заканчивается («Итого …»)."""
+    for index in range(header_index + 1, len(rows)):
+        joined = " ".join(cell.lower() for cell in rows[index]).strip()
+        if joined.startswith(("итого", "всего к оплате", "сумма ндс")):
+            return index
+    return len(rows)
+
+
+def _xlsx_items(rows: list, header_index: int, columns: dict) -> list:
+    """Позиции из Excel: строки под шапкой до строки итогов."""
+    items: list = []
+    name_col = columns.get("name")
+    if name_col is None:
+        return items
+    for row in rows[header_index + 1:_xlsx_table_end(rows, header_index)]:
+        if not any(cell.strip() for cell in row):
+            continue
+        if name_col >= len(row):
+            continue
+        name = row[name_col].strip()
+        if not name:
+            continue
+        qty = parse_money(row[columns["qty"]]) if "qty" in columns and columns["qty"] < len(row) else None
+        unit = row[columns["unit"]].strip() if "unit" in columns and columns["unit"] < len(row) else None
+        price = parse_money(row[columns["price"]]) if "price" in columns and columns["price"] < len(row) else None
+        amount = parse_money(row[columns["cost"]]) if "cost" in columns and columns["cost"] < len(row) else None
+        total = parse_money(row[columns["total"]]) if "total" in columns and columns["total"] < len(row) else None
+        if total is None and amount is None and price is None:
+            continue
+        items.append({
+            "name": re.sub(r"\s+", " ", name),
+            "qty": qty,
+            "unit": unit or None,
+            "price": price,
+            "amount": amount if amount is not None else total,
+            "total": total if total is not None else amount,
+        })
+    return items
+
+
+def parse_xlsx(data: bytes, file_name: str = "") -> ParsedInvoice:
+    """Разбор счёта из Excel (выгрузка 1С)."""
+    rows = _xlsx_rows(data)
+    if not rows:
+        raise InvoiceParseError("Excel-файл пуст")
+
+    invoice = ParsedInvoice(file_name=file_name, source_format="xlsx")
+    buyer_text = ""
+    supplier_text = ""
+    number_text = ""
+    date_text = ""
+    total_text = ""
+    vat_text = ""
+
+    # Таблица позиций: подписи внутри неё («Всего с НДС» в шапке) не должны
+    # перехватывать итог счёта — их пропускаем.
+    header_index, columns = _xlsx_items_header(rows)
+    table_end = _xlsx_table_end(rows, header_index) if header_index is not None else -1
+
+    for row_index, row in enumerate(rows):
+        if header_index is not None and header_index <= row_index < table_end:
+            continue
+        for col, cell in enumerate(row):
+            if not cell.strip():
+                continue
+            if not buyer_text:
+                matched, rest = _xlsx_match_label(cell, ("покупатель:", "покупатель", "заказчик:", "заказчик"))
+                if matched:
+                    buyer_text = _xlsx_value_after(rows, row_index, col, rest)
+            if not supplier_text:
+                matched, rest = _xlsx_match_label(cell, ("поставщик:", "поставщик"))
+                if matched:
+                    supplier_text = _xlsx_value_after(rows, row_index, col, rest)
+            if not number_text:
+                matched, rest = _xlsx_match_label(cell, _XLSX_NUMBER_LABELS)
+                if matched:
+                    number_text = _xlsx_value_after(rows, row_index, col, rest)
+            if not date_text:
+                matched, rest = _xlsx_match_label(cell, ("дата счета", "дата счёта", "дата"))
+                if matched:
+                    date_text = _xlsx_value_after(rows, row_index, col, rest)
+            if not total_text:
+                matched, rest = _xlsx_match_label(cell, _XLSX_TOTAL_LABELS)
+                if matched:
+                    total_text = _xlsx_value_after(rows, row_index, col, rest)
+            if not vat_text:
+                matched, rest = _xlsx_match_label(cell, ("сумма ндс",))
+                if matched:
+                    vat_text = _xlsx_value_after(rows, row_index, col, rest)
+
+    buyer = parse_party_block(buyer_text)
+    supplier = parse_party_block(supplier_text)
+    invoice.buyer = ParsedParty(**buyer)
+    invoice.supplier = ParsedParty(**supplier)
+
+    if number_text:
+        number_match = re.search(r"№?\s*([0-9A-Za-zА-Яа-я\-/]+)", number_text)
+        if number_match:
+            invoice.number = number_match.group(1).strip(" .,:;")
+    if date_text:
+        invoice.date = parse_date(date_text)
+    if invoice.date is None:
+        # Дата часто стоит в заголовке: «Счет на оплату № 1002 от 28.07.2026».
+        joined = " ".join(" ".join(row) for row in rows[:5])
+        date_match = re.search(r"от\s+([^,;]{4,40})", joined, re.IGNORECASE)
+        if date_match:
+            invoice.date = parse_date(date_match.group(1))
+    if total_text:
+        invoice.total = parse_money(total_text)
+    if vat_text:
+        invoice.vat_total = parse_money(vat_text)
+
+    invoice.items = _xlsx_items(rows, header_index, columns) if header_index is not None else []
+    if invoice.total is None and invoice.items:
+        invoice.total = round(sum(item.get("total") or 0 for item in invoice.items), 2)
+        invoice.add_warning("Итог счёта посчитан по позициям")
+
+    if not invoice.buyer.name:
+        invoice.add_warning("Покупатель не распознан — заполните вручную")
+    if invoice.total is None:
+        invoice.add_warning("Сумма счёта не распознана — заполните вручную")
+    return invoice
+
+
+# --- Точка входа -----------------------------------------------------------
+
+SUPPORTED_EXTENSIONS = {".pdf", ".xlsx", ".xlsm"}
+
+
+def parse_invoice_file(file_name: str, data: bytes) -> ParsedInvoice:
+    """Разбор счёта по расширению файла."""
+    name = (file_name or "").lower()
+    if name.endswith(".pdf"):
+        return parse_pdf(data, file_name)
+    if name.endswith((".xlsx", ".xlsm")):
+        return parse_xlsx(data, file_name)
+    if name.endswith(".xls"):
+        raise InvoiceParseError(
+            "Формат .xls (старый Excel) не поддерживается — выгрузите счёт из 1С в .xlsx или .pdf"
+        )
+    raise InvoiceParseError(
+        "Поддерживаются только .pdf и .xlsx (выгрузка счёта из 1С)"
+    )

@@ -1204,7 +1204,10 @@ class InvoiceImportPreview(BaseModel):
     file_name: str = ""
     source_format: str = ""
     number: Optional[str] = None
-    date: Optional[date] = None
+    # Имя поля — invoice_date, а не date: в теле класса аннотация
+    # `date: Optional[date]` вычисляется ПОСЛЕ присваивания `date = None`,
+    # и тип схемы превращается в NoneType (Pydantic: «Input should be None»).
+    invoice_date: Optional[date] = None
     supplier: InvoiceImportParty = Field(default_factory=InvoiceImportParty)
     buyer: InvoiceImportParty = Field(default_factory=InvoiceImportParty)
     total: Optional[float] = None
@@ -1214,6 +1217,10 @@ class InvoiceImportPreview(BaseModel):
     warnings: List[str] = Field(default_factory=list)
     client_match: Optional[InvoiceImportClientMatch] = None
     default_title: str = ""
+    # Сохранение позиций счёта в описание карточки — выключенная по умолчанию
+    # возможность (решение владельца: товары из счёта в CRM не нужны).
+    # Включается переменной окружения CRM_INVOICE_ITEMS=1.
+    items_enabled: bool = False
 
 
 class InvoiceImportConfirm(BaseModel):
@@ -1221,9 +1228,11 @@ class InvoiceImportConfirm(BaseModel):
 
     file_name: str = ""
     number: Optional[str] = None
-    date: Optional[date] = None
+    invoice_date: Optional[date] = None
     client_id: Optional[int] = None
-    client_name: str
+    # Имя клиента обязательно, только если клиент не выбран из списка:
+    # тогда CRM создаст его сама (по УНП или названию).
+    client_name: Optional[str] = None
     client_unp: Optional[str] = None
     client_address: Optional[str] = None
     client_phone: Optional[str] = None
@@ -1236,16 +1245,26 @@ class InvoiceImportConfirm(BaseModel):
     payment_due_date: Optional[date] = None
     items: List[InvoiceImportItem] = Field(default_factory=list)
     description: Optional[str] = None
+    # Поля окна «Новая сделка»: при импорте счёта они переносятся в карточку.
+    priority: Optional[int] = 0
+    store_location: Optional[str] = None
+    due_date: Optional[date] = None
 
     @field_validator("client_name")
     @classmethod
     def validate_client_name(cls, v):
-        name = (v or "").strip()
-        if not name:
-            raise ValueError("Укажите клиента")
+        if v is None:
+            return None
+        name = v.strip()
         if len(name) > 200:
             raise ValueError("Название клиента не может превышать 200 символов")
-        return name
+        return name or None
+
+    @model_validator(mode="after")
+    def validate_client_present(self):
+        if self.client_id is None and not (self.client_name or "").strip():
+            raise ValueError("Укажите клиента")
+        return self
 
     @field_validator("total", mode="before")
     @classmethod

@@ -4406,6 +4406,25 @@
             '<label for="kb-nc-priority"><span>Приоритет</span><select id="kb-nc-priority" name="priority">' +
             NC_PRIORITY.map(function (p) { return '<option value="' + p[0] + '">' + p[1] + '</option>'; }).join('') +
             '</select></label></div>' +
+            // Импорт счёта из 1С: файл разбирает сервер, форма заполняется
+            // найденными данными. Позиции счёта в карточку по умолчанию не
+            // пишутся — возможность выключена на сервере (CRM_INVOICE_ITEMS).
+            '<div class="kb-nc-invoice">' +
+            '<div class="kb-nc-invoice-head">' +
+            '<span class="kb-nc-invoice-title">Счёт из 1С</span>' +
+            '<label class="btn btn-ghost btn-sm" for="kb-nc-invoice-input">Загрузить счёт</label>' +
+            '<input id="kb-nc-invoice-input" type="file" accept=".pdf,.xlsx,.xlsm" hidden>' +
+            '<span class="kb-nc-invoice-file" id="kb-nc-invoice-status"></span></div>' +
+            '<div class="kb-nc-invoice-body" id="kb-nc-invoice-info" hidden>' +
+            '<dl class="kb-nc-invoice-facts">' +
+            '<div><dt>Номер</dt><dd id="kb-nc-inv-number">—</dd></div>' +
+            '<div><dt>Дата</dt><dd id="kb-nc-inv-date">—</dd></div>' +
+            '<div><dt>Сумма</dt><dd class="num" id="kb-nc-inv-total">—</dd></div>' +
+            '<div><dt>Позиций</dt><dd class="num" id="kb-nc-inv-items">—</dd></div></dl>' +
+            '<label class="kb-nc-invoice-client" id="kb-nc-inv-client-wrap" for="kb-nc-inv-client" hidden>' +
+            '<span>Клиент — будет создан</span>' +
+            '<input id="kb-nc-inv-client" type="text" autocomplete="off"></label>' +
+            '<p class="kb-nc-invoice-note" id="kb-nc-invoice-note"></p></div></div>' +
             '<p id="kb-nc-error" class="kb-form-error" role="alert"></p>' +
             '<div class="mgmt-actions"><button class="btn btn-ghost" type="button" data-nc-cancel>Отмена</button>' +
             '<button class="btn btn-primary" type="submit" id="kb-nc-submit">Создать</button></div></form>';
@@ -4417,12 +4436,117 @@
             dlg.querySelectorAll('[aria-invalid="true"]').forEach(function (el) { el.removeAttribute('aria-invalid'); });
             if (input) { input.setAttribute('aria-invalid', 'true'); input.focus(); }
         }
+        // --- Счёт из 1С --------------------------------------------------
+        // Разбор файла делает сервер (POST /invoice-import/preview): в браузере
+        // парсить PDF/XLSX нечем. Форма заполняется найденными данными,
+        // клиент и карточка заводятся одним запросом при создании сделки.
+        var invoice = null;
+        var invoiceInput = dlg.querySelector('#kb-nc-invoice-input');
+        var invoiceInfo = dlg.querySelector('#kb-nc-invoice-info');
+        var invoiceStatus = dlg.querySelector('#kb-nc-invoice-status');
+        var invoiceNote = dlg.querySelector('#kb-nc-invoice-note');
+        var invoiceClientWrap = dlg.querySelector('#kb-nc-inv-client-wrap');
+        var invoiceClient = dlg.querySelector('#kb-nc-inv-client');
+        var clientSelect = dlg.querySelector('#kb-nc-client');
+        var titleInput = dlg.querySelector('#kb-nc-title');
+        var amountInput = dlg.querySelector('#kb-nc-amount');
+
+        function invoiceError(message) {
+            errorEl.textContent = message;
+            dlg.querySelectorAll('[aria-invalid="true"]').forEach(function (el) { el.removeAttribute('aria-invalid'); });
+        }
+        // Клиента из счёта может не быть в списке (данные доски устарели) —
+        // тогда добавляем его в select, иначе выбранным он не станет.
+        function selectClientOption(id, name) {
+            var option = clientSelect.querySelector('option[value="' + id + '"]');
+            if (!option) {
+                option = document.createElement('option');
+                option.value = String(id);
+                option.textContent = name;
+                clientSelect.appendChild(option);
+            }
+            clientSelect.value = String(id);
+        }
+        invoiceInput.addEventListener('change', function () {
+            var file = invoiceInput.files && invoiceInput.files[0];
+            if (!file) return;
+            invoice = null;
+            invoiceInfo.hidden = true;
+            invoiceStatus.textContent = 'Читаем счёт…';
+            submitBtn.disabled = true;
+            window.V2Api.upload('/invoice-import/preview', file).then(function (resp) {
+                if (!resp.ok) {
+                    return resp.json().then(function (j) {
+                        var text = (window.KBApi && window.KBApi.errorText) ? window.KBApi.errorText({ detail: j && j.detail }, '') : '';
+                        throw new Error(text || ('HTTP ' + resp.status));
+                    }, function () { throw new Error('HTTP ' + resp.status); });
+                }
+                return resp.json();
+            }).then(function (data) {
+                invoice = data;
+                submitBtn.disabled = false;
+                invoiceStatus.textContent = file.name;
+                invoiceInfo.hidden = false;
+                var total = (data.total === null || data.total === undefined) ? null : data.total;
+                var items = data.items || [];
+                dlg.querySelector('#kb-nc-inv-number').textContent = data.number || '—';
+                dlg.querySelector('#kb-nc-inv-date').textContent = data.invoice_date || '—';
+                dlg.querySelector('#kb-nc-inv-total').textContent = total === null ? '—' : money(Math.round(total * 100)) + ' BYN';
+                dlg.querySelector('#kb-nc-inv-items').textContent = items.length ? String(items.length) : '—';
+                if (data.default_title) titleInput.value = data.default_title;
+                if (total !== null) amountInput.value = money(Math.round(total * 100));
+                if (data.client_match) {
+                    selectClientOption(data.client_match.id, data.client_match.name);
+                    invoiceClientWrap.hidden = true;
+                    invoiceNote.textContent = 'Найден клиент: ' + data.client_match.name +
+                        (data.client_match.unp ? ' (УНП ' + data.client_match.unp + ')' : '');
+                } else {
+                    invoiceClientWrap.hidden = false;
+                    invoiceClient.value = (data.buyer && data.buyer.name) || '';
+                    invoiceNote.textContent = 'Клиент будет создан автоматически' +
+                        (data.items_enabled ? '; позиции счёта попадут в описание карточки' : '; позиции в карточку не сохраняются');
+                }
+                errorEl.textContent = '';
+            }).catch(function (err) {
+                invoice = null;
+                submitBtn.disabled = false;
+                invoiceInfo.hidden = true;
+                invoiceStatus.textContent = '';
+                invoiceError('Счёт не прочитан: ' + (err.message || 'ошибка'));
+            });
+        });
         dlg.querySelector('[data-nc-cancel]').addEventListener('click', function () { dlg.close(); });
+        // Счёт из 1С: клиент (если его ещё нет) и карточка заводятся одним
+        // запросом — /invoice-import/confirm умеет и то, и другое.
+        function createCardFromInvoice(cardPayload) {
+            var buyer = (invoice && invoice.buyer) || {};
+            return window.V2Api.api('/invoice-import/confirm', {
+                method: 'POST',
+                body: {
+                    file_name: invoice.file_name || '',
+                    number: invoice.number || null,
+                    invoice_date: invoice.invoice_date || null,
+                    client_id: cardPayload.client_id || null,
+                    client_name: cardPayload.client_id ? null : (invoiceClient.value || '').trim(),
+                    client_unp: buyer.unp || null,
+                    client_address: buyer.address || null,
+                    client_phone: buyer.phone || null,
+                    client_email: buyer.email || null,
+                    supplier_name: (invoice.supplier && invoice.supplier.name) || null,
+                    total: cardPayload.total_amount,
+                    vat_total: (invoice.vat_total === null || invoice.vat_total === undefined) ? null : invoice.vat_total,
+                    title: cardPayload.title,
+                    status: cardPayload.status,
+                    items: invoice.items || [],
+                    priority: cardPayload.priority,
+                    store_location: cardPayload.store_location,
+                    due_date: cardPayload.due_date
+                }
+            });
+        }
         dlg.querySelector('#kb-nc-form').addEventListener('submit', function (e) {
             e.preventDefault();
             errorEl.textContent = '';
-            var titleInput = dlg.querySelector('#kb-nc-title');
-            var amountInput = dlg.querySelector('#kb-nc-amount');
             var title = titleInput.value.trim();
             if (!title) { fieldError(titleInput, 'Название обязательно.'); return; }
             var amountKop = 0;
@@ -4434,23 +4558,31 @@
                     return;
                 }
             }
-            submitBtn.disabled = true;
-            apiMutate('card-create', {
+            var cardPayload = {
                 title: title,
                 status: 'Новый запрос',
                 total_amount: amountKop / 100,
                 priority: Number(dlg.querySelector('#kb-nc-priority').value) || 0,
-                client_id: numericClientIdValue(dlg.querySelector('#kb-nc-client').value),
+                client_id: numericClientIdValue(clientSelect.value),
                 store_location: dlg.querySelector('#kb-nc-store').value || null,
                 due_date: dlg.querySelector('#kb-nc-due').value || null
-            }).then(function (created) {
+            };
+            if (invoice && !cardPayload.client_id && !(invoiceClient.value || '').trim()) {
+                fieldError(invoiceClient, 'Укажите клиента — он создастся вместе со сделкой.');
+                return;
+            }
+            submitBtn.disabled = true;
+            var request = invoice ? createCardFromInvoice(cardPayload) : apiMutate('card-create', cardPayload);
+            request.then(function (created) {
                 submitBtn.disabled = false;
                 // null — in-flight guard: такой сабмит уже уходит, ждём его.
                 if (!created) return;
                 if (created.error) { fieldError(null, 'Не создано: ' + created.error); return; }
                 dlg.close();
                 reloadData().then(function () {
-                    notify('Сделка создана');
+                    notify(invoice && created.client_created
+                        ? 'Счёт проведён: сделка и клиент «' + created.client.name + '» созданы'
+                        : 'Сделка создана');
                 }).catch(function (err) {
                     refresh();
                     notify('Сделка создана, но доска не обновилась: ' + (err.detail || err.message || 'ошибка'), true);

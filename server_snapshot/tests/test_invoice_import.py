@@ -1,0 +1,389 @@
+"""Импорт счёта из 1С: разбор файла и контракт API.
+
+Что закрыто:
+
+* разбор денег и дат в форматах 1С («12 697,60», «28 июля 2026 г.»,
+  «28.07.2026») — это основа, из которой собираются все остальные числа;
+* разбор блока «Покупатель: ООО "Разумова групп", УНП 193835633, …»:
+  имя, УНП, адрес, телефон;
+* разбор таблицы позиций PDF (строки в режиме layout: наименование может
+  занимать несколько строк, «2 350,21» приходит двумя токенами) — сумма
+  позиций должна сойтись с итогом счёта;
+* разбор выгрузки 1С в Excel: подписи в ячейках, шапка таблицы позиций и
+  строка «Итого с НДС» (подпись «Всего с НДС» из ШАПКИ таблицы не должна
+  перехватывать итог счёта);
+* API: предпросмотр ничего не пишет в БД; подтверждение заводит клиента
+  (если его нет) и карточку с суммой; повторный импорт того же счёта не
+  плодит клиентов; чужой tenant и нулевая сумма отвергаются.
+
+Позиции (товары) счёта в описание карточки по умолчанию НЕ пишутся — флаг
+CRM_INVOICE_ITEMS выключен (решение владельца).
+"""
+import io
+from datetime import date
+
+import pytest
+
+import models
+import routers.invoice_import_router as invoice_router
+from conftest import DEFAULT_TEST_TENANT_ID
+from services.invoice_parser import (
+    normalize_name,
+    parse_date,
+    parse_invoice_file,
+    parse_item_lines,
+    parse_money,
+    parse_party_block,
+)
+
+
+# --- образцы ----------------------------------------------------------------
+
+# Три строки позиции в том виде, в каком их отдаёт PDF (режим layout):
+# наименование на нескольких строках, «2 350,21» разделено пробелом.
+LAYOUT_LINES = [
+    "  №         Товары (работы, услуги)            Коли-      Ед. изм.         Цена             Стоимость             Ставка          Сумма НДС                 Всего с НДС",
+    "                                               чество                                                               НДС",
+    "       ВВГ-Пнг(А)-LS 3х1,5 (К)",
+    "       кабель,арт.000007661, страна",
+    "       ввоза Россия, страна",
+    "  1    происх.Россия                               1,15  км                   2 350,21               2 702,74       20%                      540,55                    3 243,29",
+    "       Кабель ВВГпнг 2х1,5, страна",
+    "       ввоза Россия, страна происх.",
+    "  2    Россия                                       400  м                        1,22                 488,00       20%                       97,60                      585,60",
+    "Итого с НДС:   12 697,60",
+]
+
+
+def _xlsx_bytes(rows=None):
+    """Выгрузка счёта из 1С в Excel (как её делает 1С)."""
+    from openpyxl import Workbook
+    if rows is None:
+        rows = [
+            ["Счет на оплату № 1002 от 28.07.2026"],
+            ['Поставщик: ООО "Свет в доме", УНП 692141848, г. Минск, тел.: +375292222476'],
+            ['Покупатель: ООО "Разумова групп", УНП 193835633, Республика Беларусь, г. Минск, тел.: +375291112121'],
+            [],
+            ["№", "Товары (работы, услуги)", "Количество", "Ед. изм.", "Цена",
+             "Стоимость", "Ставка НДС", "Сумма НДС", "Всего с НДС"],
+            [1, "Кабель ВВГпнг 2х1,5", 400, "м", 1.22, 488.00, "20%", 97.60, 585.60],
+            [2, "Труба ПВХ гибкая гофрированная", 600, "м", 0.81, 486.00, "20%", 97.20, 583.20],
+            [],
+            ["Итого с НДС: 12 697,60"],
+        ]
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.title = "Счет"
+    for row in rows:
+        sheet.append(row)
+    buffer = io.BytesIO()
+    workbook.save(buffer)
+    return buffer.getvalue()
+
+
+# --- разбор чисел и дат ----------------------------------------------------
+
+@pytest.mark.parametrize("raw,expected", [
+    ("12 697,60", 12697.60),
+    ("12 697,60 руб.", 12697.60),
+    ("1 234,56 BYN", 1234.56),
+    ("12697.6", 12697.60),
+    ("12,697.60", 12697.60),
+    ("1.234.567", 1234567.00),
+    ("", None),
+    (None, None),
+    ("б/н", None),
+])
+def test_parse_money_formats(raw, expected):
+    """Деньги 1С: пробел-тысячи + запятая, иногда точка, иногда валюта."""
+    assert parse_money(raw) == expected
+
+
+@pytest.mark.parametrize("raw,expected", [
+    ("28.07.2026", date(2026, 7, 28)),
+    ("28 июля 2026 г.", date(2026, 7, 28)),
+    ("28.07.2026 г.", date(2026, 7, 28)),
+    ("2026-07-28", date(2026, 7, 28)),
+    ("01.01.2020", date(2020, 1, 1)),
+    ("вчера", None),
+])
+def test_parse_date_formats(raw, expected):
+    """Даты 1С в трёх форматах."""
+    assert parse_date(raw) == expected
+
+
+def test_normalize_name_drops_legal_form():
+    """«ООО "Разумова групп"» и «Разумова групп» — один клиент."""
+    assert normalize_name('ООО "Разумова групп"') == normalize_name("Разумова групп")
+
+
+def test_parse_party_block():
+    """Блок покупателя: имя, УНП, адрес, телефон."""
+    block = ('ООО "Разумова групп", УНП 193835633, Республика Беларусь, '
+             'Центральный район, г. Минск, ул. Тимирязева, дом 67, '
+             'тел.: +375291112121, р/с BY86MTBK30120001093300135875')
+    party = parse_party_block(block)
+    assert party["name"] == 'ООО "Разумова групп"'
+    assert party["unp"] == "193835633"
+    assert party["phone"] == "+375291112121"
+    assert "ул. Тимирязева" in party["address"]
+    assert "р/с" not in party["address"]
+
+
+# --- разбор позиций ---------------------------------------------------------
+
+def test_parse_item_lines_matches_invoice_total():
+    """Сумма позиций PDF сходится с итогом счёта."""
+    items = parse_item_lines(LAYOUT_LINES)
+    assert len(items) == 2
+    first = items[0]
+    assert first["qty"] == 1.15
+    assert first["unit"] == "км"
+    assert first["price"] == 2350.21
+    assert first["amount"] == 2702.74
+    assert first["vat_rate"] == 20.0
+    assert first["vat"] == 540.55
+    assert first["total"] == 3243.29
+    # Наименование склеено из трёх строк и без номера позиции.
+    assert first["name"].startswith("ВВГ-Пнг(А)-LS 3х1,5 (К)")
+    assert "происх.Россия" in first["name"]
+    assert not first["name"].startswith("1 ")
+    # Перенесённая подпись колонки («чество», «НДС») в наименование не попала.
+    assert "чество НДС" not in first["name"]
+    assert round(sum(item["total"] for item in items), 2) == 3828.89
+
+
+# --- разбор Excel ------------------------------------------------------------
+
+def test_parse_xlsx_invoice():
+    """Выгрузка 1С в Excel: покупатель, номер, дата, итог, позиции."""
+    invoice = parse_invoice_file("счет.xlsx", _xlsx_bytes())
+    assert invoice.source_format == "xlsx"
+    assert invoice.number == "1002"
+    assert invoice.date == date(2026, 7, 28)
+    assert invoice.buyer.name == 'ООО "Разумова групп"'
+    assert invoice.buyer.unp == "193835633"
+    assert invoice.buyer.phone == "+375291112121"
+    assert invoice.total == 12697.60
+    assert len(invoice.items) == 2
+    assert invoice.items[0]["name"] == "Кабель ВВГпнг 2х1,5"
+    assert invoice.items[0]["qty"] == 400.0
+    assert invoice.items[0]["unit"] == "м"
+    assert invoice.items[0]["total"] == 585.60
+
+
+def test_parse_xlsx_total_not_taken_from_table_header():
+    """«Всего с НДС» в шапке таблицы — не итог счёта (итог 12 697,60)."""
+    invoice = parse_invoice_file("счет.xlsx", _xlsx_bytes())
+    assert invoice.total == 12697.60
+
+
+def test_parse_invoice_file_rejects_old_xls():
+    """Старый .xls не читается — внятное сообщение вместо 500."""
+    from services.invoice_parser import InvoiceParseError
+    with pytest.raises(InvoiceParseError):
+        parse_invoice_file("счет.xls", b"\xd0\xcf\x11\xe0")
+
+
+# --- API: предпросмотр --------------------------------------------------------
+
+def test_preview_returns_parsed_invoice(client, manager):
+    """Предпросмотр отдаёт разобранные поля и ничего не пишет в БД."""
+    _, headers = manager
+    response = client.post(
+        "/invoice-import/preview",
+        headers=headers,
+        files={"file": ("счет.xlsx", _xlsx_bytes(),
+                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
+    )
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert data["number"] == "1002"
+    assert data["total"] == 12697.60
+    assert data["buyer"]["unp"] == "193835633"
+    assert data["client_match"] is None
+    assert len(data["items"]) == 2
+    assert data["default_title"] == "Счёт № 1002 от 28.07.2026"
+
+
+def test_preview_requires_auth(client):
+    """Без токена предпросмотр недоступен."""
+    response = client.post(
+        "/invoice-import/preview",
+        files={"file": ("счет.xlsx", _xlsx_bytes())},
+    )
+    assert response.status_code == 401
+
+
+def test_preview_rejects_unsupported_extension(client, manager):
+    """Текстовый файл — не счёт."""
+    _, headers = manager
+    response = client.post(
+        "/invoice-import/preview",
+        headers=headers,
+        files={"file": ("счет.txt", "просто текст".encode("utf-8"), "text/plain")},
+    )
+    assert response.status_code == 400
+    assert "pdf" in response.json()["detail"].lower()
+
+
+def test_preview_rejects_fake_pdf(client, manager):
+    """Переименованный .pdf без сигнатуры PDF не принимается."""
+    _, headers = manager
+    response = client.post(
+        "/invoice-import/preview",
+        headers=headers,
+        files={"file": ("счет.pdf", b"%PDF-1.4 broken", "application/pdf")},
+    )
+    assert response.status_code in (400, 422)
+
+
+def test_preview_finds_existing_client_by_unp(client, manager, db):
+    """Существующий клиент опознаётся по УНП — создавать второго не надо."""
+    _, headers = manager
+    db.add(models.Client(
+        name='ООО "Разумова групп"',
+        unp="193835633",
+        phone="+375291112121",
+        tenant_id=DEFAULT_TEST_TENANT_ID,
+    ))
+    db.commit()
+
+    response = client.post(
+        "/invoice-import/preview",
+        headers=headers,
+        files={"file": ("счет.xlsx", _xlsx_bytes())},
+    )
+    assert response.status_code == 200, response.text
+    match = response.json()["client_match"]
+    assert match is not None
+    assert match["matched_by"] == "unp"
+
+
+# --- API: подтверждение ------------------------------------------------------
+
+def _confirm(client, headers, **overrides):
+    payload = {
+        "file_name": "счет.xlsx",
+        "number": "1002",
+        "invoice_date": "2026-07-28",
+        "client_name": 'ООО "Разумова групп"',
+        "client_unp": "193835633",
+        "client_address": "Республика Беларусь, г. Минск",
+        "client_phone": "+375291112121",
+        "supplier_name": 'ООО "Свет в доме"',
+        "total": 12697.60,
+        "vat_total": 2116.27,
+        "status": "Новый запрос",
+        "items": [{"name": "Кабель ВВГпнг 2х1,5", "qty": 400, "unit": "м", "amount": 585.60}],
+    }
+    payload.update(overrides)
+    return client.post("/invoice-import/confirm", headers=headers, json=payload)
+
+
+def test_confirm_creates_client_and_card(client, manager, db):
+    """Подтверждение: клиент (если новый) + карточка с суммой и привязкой."""
+    _, headers = manager
+    response = _confirm(client, headers)
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert data["client_created"] is True
+    assert data["client"]["name"] == 'ООО "Разумова групп"'
+    assert data["client"]["unp"] == "193835633"
+
+    card = db.query(models.Card).filter(models.Card.id == data["card"]["id"]).first()
+    assert card is not None
+    assert card.client_id == data["client"]["id"]
+    assert float(card.total_amount) == 12697.60
+    assert card.status == "Новый запрос"
+    assert card.title == "Счёт № 1002 от 28.07.2026"
+    # Позиции по умолчанию в описание не попадают (функция выключена).
+    assert "Позиции" not in (card.description or "")
+
+
+def test_confirm_reuses_existing_client(client, manager, db):
+    """Тот же УНП — клиент не создаётся заново, карточка привязывается к нему."""
+    _, headers = manager
+    existing = models.Client(name='ООО "Разумова групп"', unp="193835633", tenant_id=101)
+    db.add(existing)
+    db.commit()
+    db.refresh(existing)
+
+    response = _confirm(client, headers)
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert data["client_created"] is False
+    assert data["client"]["id"] == existing.id
+    assert db.query(models.Client).filter(models.Client.unp == "193835633").count() == 1
+
+
+def test_confirm_keeps_existing_client_data(client, manager, db):
+    """Импорт счёта не переписывает адрес и телефон существующего клиента."""
+    _, headers = manager
+    existing = models.Client(
+        name='ООО "Разумова групп"',
+        unp="193835633",
+        phone="+375290000000",
+        address="Другой адрес",
+        tenant_id=DEFAULT_TEST_TENANT_ID,
+    )
+    db.add(existing)
+    db.commit()
+    db.refresh(existing)
+
+    _confirm(client, headers)
+    db.refresh(existing)
+    assert existing.phone == "+375290000000"
+    assert existing.address == "Другой адрес"
+
+
+def test_confirm_rejects_zero_total(client, manager):
+    """Сумма счёта обязана быть больше нуля."""
+    _, headers = manager
+    response = _confirm(client, headers, total=0)
+    assert response.status_code == 422
+
+
+def test_confirm_rejects_unknown_client_id(client, manager, db):
+    """Чужой (несуществующий) клиент — 404, а не чужая карточка."""
+    _, headers = manager
+    response = _confirm(client, headers, client_id=999999)
+    assert response.status_code == 404
+
+
+def test_confirm_rejects_foreign_tenant_client(client, manager, db, two_tenant_users):
+    """Клиент другого tenant нельзя привязать к своей карточке."""
+    _, headers = manager
+    foreign_client = models.Client(
+        name='ООО "Чужой"',
+        unp="999999999",
+        tenant_id=two_tenant_users["second_tenant_id"],
+    )
+    db.add(foreign_client)
+    db.commit()
+    db.refresh(foreign_client)
+    response = _confirm(client, headers, client_id=foreign_client.id)
+    assert response.status_code == 404
+
+
+def test_confirm_requires_auth(client):
+    """Без токена подтверждение недоступно."""
+    response = client.post("/invoice-import/confirm", json={
+        "client_name": "ООО Ромашка",
+        "total": 100.0,
+    })
+    assert response.status_code == 401
+
+
+def test_items_flag_controls_description(monkeypatch):
+    """Флаг CRM_INVOICE_ITEMS включает позиции в описание карточки."""
+    from schemas import InvoiceImportConfirm
+    payload = InvoiceImportConfirm(
+        client_name="ООО Ромашка",
+        total=100.0,
+        items=[{"name": "Кабель", "qty": 1, "unit": "м", "amount": 100.0}],
+    )
+    monkeypatch.setattr(invoice_router, "ITEMS_IN_DESCRIPTION_ENABLED", False)
+    assert "Позиции" not in invoice_router._build_description(payload)
+    monkeypatch.setattr(invoice_router, "ITEMS_IN_DESCRIPTION_ENABLED", True)
+    assert "Позиции (1)" in invoice_router._build_description(payload)

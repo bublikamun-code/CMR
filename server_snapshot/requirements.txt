@@ -14,3 +14,6 @@ pydantic==2.8.0
 # Выгрузка входящих накладных в Excel. На бою пакет стоял, но в манифест не
 # попал: чистая установка по requirements.txt роняла бы /nakladnye/excel в 500.
 openpyxl==3.1.5
+# Разбор счёта из 1С (PDF) для импорта карточки: services/invoice_parser.py.
+# Пакет нужен и на бою — без него /invoice-import/preview отдаёт 422.
+pypdf==6.1.1

@@ -47,6 +47,7 @@ from routers import (
     dictionaries_router,
     email_parser_router,
     events_router,
+    invoice_import_router,
     kanban_router,
     nakladnye_router,
     notifications_router,
@@ -293,6 +294,7 @@ app.include_router(custom_objects_router.router)
 app.include_router(workflows_router.router)
 app.include_router(webhooks_router.router)
 app.include_router(nakladnye_router.router)
+app.include_router(invoice_import_router.router)
 
 # Старый фронт (legacy) удалён 26.11.2026 по решению владельца: на "/" и
 # "/admin" теперь всегда отдаётся v2, отдельного режима CRM_FRONTEND больше

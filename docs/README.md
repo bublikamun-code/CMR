@@ -6,6 +6,7 @@
 |--------|------|
 | Что сейчас работает, а что нет | [`STATUS.md`](STATUS.md) |
 | Что было сделано 08.08.2026 | [`RESULT-2026-08-08.md`](RESULT-2026-08-08.md) |
+| Как загрузить счёт из 1С и завести сделку | [`INVOICE-IMPORT.md`](INVOICE-IMPORT.md) |
 | Как запустить локально | [`deployment/QUICK_START.txt`](deployment/QUICK_START.txt) |
 | Как развернуть на сервере | [`deployment/DEPLOYMENT.md`](deployment/DEPLOYMENT.md) |
 
