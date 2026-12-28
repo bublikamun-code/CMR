@@ -359,6 +359,33 @@ def test_delete_checklist_item_unknown_id_is_404(client, manager):
     assert response.json()["detail"] == "Пункт чек-листа не найден"
 
 
+def test_delete_checklist_item_writes_card_journal_entry(
+        client, manager, db, make_card, make_checklist):
+    """Удаление пункта закупки попадает в журнал сделки.
+
+    Пункты закупки теперь заводятся из счёта поставщика (импорт 1С), и без
+    записи в журнале не видно, кто и какой пункт убрал.
+    """
+    _, headers = manager
+    card = make_card()
+    item = make_checklist(card=card, company_name="Электромаркетплюс", amount=1182.95)
+
+    response = client.delete(f"/checklists/{item.id}", headers=headers)
+
+    assert response.status_code == 200, response.text
+    db.expire_all()
+    log = (
+        db.query(models.ActivityLog)
+        .filter(models.ActivityLog.card_id == card.id)
+        .order_by(models.ActivityLog.id.desc())
+        .first()
+    )
+    assert log is not None
+    assert log.action == "Пункт закупки удалён"
+    assert "Электромаркетплюс" in (log.details or "")
+    assert "1 182,95" in (log.details or "")
+
+
 @pytest.mark.integrity
 @pytest.mark.access
 def test_delete_checklist_item_of_foreign_tenant_is_404(

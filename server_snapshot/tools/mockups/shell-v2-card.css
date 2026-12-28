@@ -143,6 +143,7 @@
 #kb-dialog .kb-check-item { margin-top: 8px; padding: 8px 12px; }
 #kb-dialog .kb-check-row { padding-top: 4px; }
 #kb-dialog .kb-check-row label { min-height: 32px; }
+#kb-dialog .kb-check-del { min-height: 32px; padding: 6px 12px; }
 #kb-dialog .kb-detail-empty { padding: 16px; }
 #kb-dialog .kb-dialog-foot { flex-shrink: 0; padding-top: var(--s3); gap: 8px; }
 #kb-dialog .kb-dialog-foot .kb-detail-hint { font-size: 11px; }

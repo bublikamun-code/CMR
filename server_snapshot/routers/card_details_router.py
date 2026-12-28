@@ -247,6 +247,13 @@ def update_checklist_item(checklist_id: int, item_update: schemas.ChecklistUpdat
 
 @router.delete("/checklists/{checklist_id}")
 def delete_checklist_item(checklist_id: int, db: Session = Depends(get_db), current_user: models.User = Depends(get_current_user)):
+    """Удалить пункт закупки вместе с файлом счёта.
+
+    Порядок такой: сначала удаляется запись (с записью в журнал сделки),
+    потом стирается файл. Обратный порядок опасен: сбой коммита оставил бы
+    ссылку на уже стёртый файл — ровно та ошибка, что была с заменой счёта
+    при повторной загрузке (аудит 27.12).
+    """
     item = get_tenant_child(
         db,
         models.CardChecklist,
@@ -259,10 +266,30 @@ def delete_checklist_item(checklist_id: int, db: Session = Depends(get_db), curr
     )
     if not item:
         raise HTTPException(status_code=404, detail="Пункт чек-листа не найден")
-    if item.invoice_file_path and os.path.exists(item.invoice_file_path):
-        os.remove(item.invoice_file_path)
+    file_path = item.invoice_file_path
+    file_name = item.invoice_file_name
+    supplier_name = item.company_name or "Поставщик не указан"
+    db.add(models.ActivityLog(
+        user_id=current_user.id,
+        card_id=item.card_id,
+        action="Пункт закупки удалён",
+        details=(
+            f"{supplier_name}, {_fmt_money_log(item.amount)} BYN"
+            + (f" · файл «{file_name}»" if file_name else "")
+        ),
+        tenant_id=current_user.tenant_id,
+    ))
     db.delete(item)
     db.commit()
+    if file_path and os.path.exists(file_path):
+        try:
+            os.remove(file_path)
+        except OSError:
+            logger.warning(
+                "Файл счёта удалённого пункта не убран, остался сиротой "
+                "code=checklist_file_failed checklist_id=%s path=%s",
+                checklist_id, file_path, exc_info=True,
+            )
     return {"detail": "Пункт успешно удален"}
 # FIX 2026-09-06 (аудит С3): загрузки — тяжёлые операции (стриминг до 25 МБ)
 # и вектор записи мусора в uploads; лимит на оба upload-эндпоинта.

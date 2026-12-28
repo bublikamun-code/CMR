@@ -2409,6 +2409,7 @@
             // скринридером. Имя включает номер пункта, иначе в длинном
             // чек-листе все поля звучат одинаково.
             var itemNo = i + 1;
+            var itemLabel = item.supplierName || item.label || 'Позиция';
             return '<div class="kb-check-item" data-procurement-item="' + esc(item.id) + '">' +
                 '<div class="kb-check-line">' +
                 '<input class="kb-sup-combo" data-cl-id="' + rawId + '" value="' + esc(item.supplierName || item.label || '') + '" placeholder="Поставщик (выберите или впишите)" aria-label="Поставщик — пункт ' + itemNo + '" autocomplete="off">' +
@@ -2416,7 +2417,12 @@
                 invFileHtml +
                 '</div>' +
                 '<input class="kb-cl-note" data-cl-id="' + rawId + '" value="' + esc(item.note || '') + '" placeholder="Примечание к закупке…" aria-label="Примечание к закупке — пункт ' + itemNo + '" maxlength="500">' +
-                '<div class="kb-check-row"><label><input type="checkbox" data-check="' + i + '" data-flag="ordered" ' + (item.ordered ? 'checked' : '') + (item.received ? ' disabled' : '') + '> Заказано</label><label><input type="checkbox" data-check="' + i + '" data-flag="received" ' + (item.received ? 'checked' : '') + (!item.ordered || c.stage === 'done' ? ' disabled' : '') + '> Получено</label></div></div>';
+                '<div class="kb-check-row"><label><input type="checkbox" data-check="' + i + '" data-flag="ordered" ' + (item.ordered ? 'checked' : '') + (item.received ? ' disabled' : '') + '> Заказано</label><label><input type="checkbox" data-check="' + i + '" data-flag="received" ' + (item.received ? 'checked' : '') + (!item.ordered || c.stage === 'done' ? ' disabled' : '') + '> Получено</label>' +
+                // Удаление пункта закупки (жалоба владельца, 28.12): пункт,
+                // добавленный из счёта поставщика, было нечем убрать — кнопки
+                // не было вовсе, а серверная ручка DELETE /checklists/{id} есть.
+                '<button type="button" class="kb-check-del" data-check-del="' + rawId + '" data-check-del-name="' + esc(itemLabel) + '" title="Удалить пункт закупки" aria-label="Удалить пункт закупки ' + itemNo + ': ' + esc(itemLabel) + '">✕</button>' +
+                '</div></div>';
         }).join('');
         var docs = c.docs.map(function(d, i) {
             // Дата накладной может храниться в ДД.ММ.ГГГГ (прототип) или ISO
@@ -2670,6 +2676,32 @@
             }
             notify('Файл счёта прикреплён.');
         }).catch(function (e2) { notify('Файл не прикреплён: ' + (e2.detail || e2.message || 'ошибка')); });
+    }
+    // Удаление пункта закупки: DELETE /checklists/{id} с подтверждением.
+    // Пункт убираем с экрана сразу (как вложение), при ошибке возвращаем.
+    // Файл счёта удаляет сервер вместе с пунктом — отдельно о нём не думаем.
+    function deleteProcurementItem(id, name) {
+        if (!id || !activeCard || !window.V2Api || !window.V2Api.token()) return;
+        KBConfirm.ask({
+            title: 'Удалить пункт закупки?',
+            message: '«' + (name || 'поставщик') + '»'
+        }).then(function (ok) {
+            if (!ok) return;
+            var snapshot = (activeCard.checklist || []).slice();
+            activeCard.checklist = activeCard.checklist.filter(function (item) {
+                return String(item.id).replace(/[^0-9]/g, '') !== String(id);
+            });
+            openCard(activeCard);
+            syncCard(activeCard);
+            window.V2Api.api('/checklists/' + id, { method: 'DELETE' }).then(function () {
+                notify('Пункт закупки удалён.');
+            }).catch(function (err) {
+                activeCard.checklist = snapshot;
+                openCard(activeCard);
+                syncCard(activeCard);
+                notify('Не удалено: ' + (err.detail || err.message || 'ошибка'));
+            });
+        });
     }
     // Привязка обработчиков удаления и загрузки вложений
     function bindAttachmentActions() {
@@ -3412,6 +3444,12 @@
                         notify('Файл откреплён.');
                     })
                     .catch(function (e2) { notify('Не откреплено: ' + (e2.detail || e2.message || 'ошибка')); });
+            });
+        });
+        // Удалить пункт закупки (кнопка «✕» в строке пункта)
+        dialog.querySelectorAll('.kb-check-del').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+                deleteProcurementItem(btn.dataset.checkDel, btn.dataset.checkDelName);
             });
         });
         // Файл счёта поставщика: скачивание и прикрепление
