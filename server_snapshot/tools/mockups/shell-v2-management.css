@@ -75,7 +75,7 @@
 /* Набор чекбоксов событий в форме вебхука: 13 пунктов столбцом слишком высоко. */
 .mgmt-checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: var(--s1) var(--s3); }
 .mgmt-check { display: flex; align-items: center; gap: var(--s2); min-height: 30px; font-size: var(--font-ui); font-weight: 500; color: var(--text); }
-.mgmt-check input { width: 18px; height: 18px; flex: 0 0 18px; accent-color: var(--accent); }
+.mgmt-check input { width: 24px; height: 24px; flex: 0 0 24px; accent-color: var(--accent); }
 /* Группа чекбоксов ведёт себя как подписанное поле формы: та же колонка и
    шапка-подпись, что у .mgmt-fields label (для textarea правило есть, для
    произвольного блока — нет). */
@@ -177,7 +177,7 @@
 .group-hd-tight { padding-top: 0; }
 .cl-cash-controls { gap: var(--s2); align-items: center; }
 /* Сумма наличных — поле ввода: рамка — носитель формы (≥3:1) → --border-input. */
-.cl-cash-amount { width: 130px; font: inherit; font-size: var(--font-micro); padding: var(--s1) var(--s2); border: 1px solid var(--border-input); border-radius: var(--r-sm); background: var(--surface); color: var(--text); }
+.cl-cash-amount { width: 130px; height: 32px; font: inherit; font-size: var(--font-micro); padding: 0 var(--s2); border: 1px solid var(--border-input); border-radius: var(--r-sm); background: var(--surface); color: var(--text); }
 .drawer-overline { font-size: var(--font-micro); }
 .drawer-title-row { margin-top: var(--s2); }
 .drawer-client-title { font-size: 17px; letter-spacing: -.3px; }
@@ -191,7 +191,7 @@
 .task-form-title { grid-column: 1 / -1; }
 .cal .cal-day-empty { background: transparent; }
 .payment-row { gap: var(--s2); margin: 0 0 var(--s3); }
-.payment-amount { width: 150px; }
+.payment-amount { width: 150px; height: 32px; }
 
 /* ============================================================
    Панель уведомлений (пункт 10): действие «Прочитать все»

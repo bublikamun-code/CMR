@@ -208,7 +208,9 @@
    мягкая тень остаётся нашей, скругления прежние. */
 .kb-card { transition: border-color 140ms var(--ease), box-shadow 140ms var(--ease), transform 140ms var(--ease); }
 .kb-card:hover { border-color: var(--border-strong); box-shadow: var(--sh-2); transform: translateY(-1px); }
-.kb-card-title { font-weight: 700; line-height:1.35; overflow-wrap: anywhere; padding-right: 26px; }
+/* Заголовок карточки уступает место крестику удаления в углу: отступ справа
+   на 4px больше самого крестика (32px + 6px от правого края). */
+.kb-card-title { font-weight: 700; line-height:1.35; overflow-wrap: anywhere; padding-right: 30px; }
 .kb-card-meta { display: flex; flex-wrap: wrap; gap: 4px var(--s2); margin-top: var(--s1); color: var(--muted); }
 .kb-card-meta .num { white-space: nowrap; }
 .kb-card-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: var(--s1); }
@@ -226,9 +228,10 @@
 }
 .kb-card-foot b { font-size: var(--font-h2); }
 /* Кнопка удаления на плитке (фидбек 20.09): не заходить в карточку.
-   Видна на ховере и фокусе; на тач-экранах — всегда. Хит-зона 28px (WCAG 2.5.8). */
+   Видна на ховере и фокусе; на тач-экранах — всегда. Хит-зона 32px (WCAG 2.5.8),
+   как у кнопок-иконок. */
 .kb-card-del {
-    position: absolute; top: 6px; right: 6px; width: 28px; height: 28px; padding: 0;
+    position: absolute; top: 6px; right: 6px; width: 32px; height: 32px; padding: 0;
     display: grid; place-items: center; cursor: pointer;
     background: var(--surface); color: var(--muted);
     border: 1px solid var(--border); border-radius: var(--r-pill);
@@ -310,7 +313,7 @@
    .kb-q-row (controls.css), иначе «Выбрать все» выпадает из колонки галочек. */
 .kb-q-toolbar { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); padding: var(--s2) 16px; }
 .kb-q-check { display: inline-flex; align-items: center; gap: var(--s2); font-size: var(--font-ui); color: var(--muted); cursor: pointer; }
-.kb-q-check input, .kb-q-pick { width: 16px; height: 16px; accent-color: var(--accent); cursor: pointer; }
+.kb-q-check input, .kb-q-pick { width: 24px; height: 24px; accent-color: var(--accent); cursor: pointer; }
 /* Строка очереди открывает карточку целиком; галочка внутри строки — нет. */
 .kb-q-row[data-card] { cursor: pointer; }
 .kb-q-row[data-card]:hover { background: var(--surface-2); }
@@ -365,6 +368,9 @@
 .kb-list-open {
     font: inherit; font-weight: 700; color: var(--text); background: none;
     border: none; padding: 0; cursor: pointer; text-align: left;
+    /* Кнопка-сделка в таблице — тоже интерактив: тач-таргет 24×24 (канон
+       владельца). Была 17px (строка текста без отступов). */
+    min-height: 24px; line-height: 24px;
 }
 .kb-list-open:hover { color: var(--accent); }
 .kb-list .is-overdue { color: var(--danger); font-weight: 600; }
@@ -428,11 +434,11 @@
 .kb-inv-import-opts { display: flex; align-items: center; gap: var(--s2); flex-wrap: wrap; margin-top: var(--s3); font-size: var(--font-ui); }
 .kb-inv-import-opts label { color: var(--muted); }
 .kb-inv-import-check { display: inline-flex; align-items: center; gap: 6px; }
-.kb-inv-import-check input { width: 16px; height: 16px; accent-color: var(--accent); }
+.kb-inv-import-check input { width: 24px; height: 24px; accent-color: var(--accent); }
 @media (max-width: 540px) { .kb-nc-invoice-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .kb-dialog-foot { display: flex; justify-content: flex-end; gap: var(--s2); margin-top: var(--s5); }
 .kb-check-row { display: flex; align-items: center; gap: var(--s2); padding: var(--s1) 0; font-size: var(--font-body); }
-.kb-check-row input { width: 16px; height: 16px; accent-color: var(--accent); }
+.kb-check-row input { width: 24px; height: 24px; accent-color: var(--accent); }
 .kb-kv { display: grid; grid-template-columns: auto 1fr; gap: 4px var(--s3); font-size: var(--font-ui); margin-top: var(--s2); }
 .kb-kv dt { color: var(--muted); }
 .kb-kv dd { margin: 0; overflow-wrap: anywhere; }

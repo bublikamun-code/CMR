@@ -383,9 +383,12 @@ html[data-theme="dark"] .chip-icon { background: var(--surface-3); color: var(--
 .pill .dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 
 /* Кнопки: primary-пилюля только для CTA, остальное — контур */
+/* Кнопка вне ряда (диалоги, дровер) — шкала полей формы: 38px. Было 34px,
+   а в дровере кнопки подвала были 38px — два размера у одного смысла.
+   В рядах кнопки мельче: .btn-sm (32px). */
 .btn {
     display: inline-flex; align-items: center; gap: var(--s2);
-    height: 34px; padding: 0 16px; border-radius: var(--r-pill);
+    height: 38px; padding: 0 16px; border-radius: var(--r-pill);
     font-size: var(--font-ui); font-weight: 700; white-space: nowrap;
 }
 .btn-primary { background: var(--accent); color: var(--accent-ink); }
@@ -475,7 +478,10 @@ html[data-theme="dark"] .chip-icon { background: var(--surface-3); color: var(--
 .step.done .bar { background: var(--ok); }
 .steps-label { display: flex; justify-content: space-between; font-size: var(--font-micro); color: var(--muted); margin-top: var(--s2); }
 .tabs-line { display: flex; gap: var(--s4); border-bottom: 1px solid var(--border); }
-.tab { padding: 8px 0; font-size: var(--font-ui); font-weight: 700; color: var(--muted); border-bottom: 2px solid transparent; }
+/* Вкладки — та же шкала 32px, что и кнопки в ряду (28.12.2026: было 35px —
+   padding 8px плюс строка 17px; канон «одна высота в ряду»). Нижняя рамка
+   активной вкладки остаётся: она помещается в ту же высоту. */
+.tab { height: 32px; padding: 0; display: inline-flex; align-items: center; font-size: var(--font-ui); font-weight: 700; color: var(--muted); border-bottom: 2px solid transparent; }
 .tab.active { color: var(--text); border-bottom-color: var(--accent); }
 .field { display: flex; flex-direction: column; gap: 4px; }
 .field label { font-size: var(--font-micro); color: var(--muted); font-weight: 600; }
@@ -643,13 +649,20 @@ td.trunc { text-overflow: ellipsis; }
 .cal .day.today { outline: 2px solid var(--muted); outline-offset: -2px; background: var(--surface); }
 .cal .day .n { font-size: var(--font-micro); font-weight: 700; color: var(--muted); }
 .cal .ev {
-    font-size: 10px; font-weight: 600; border-radius: 6px; padding: 2px 5px; margin-top: 3px;
+    font-size: 10px; font-weight: 600; border-radius: 6px; padding: 0 5px; margin-top: 3px;
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .ev.a { background: var(--accent-soft); color: var(--accent); }
 .ev.b { background: var(--ok-soft); color: var(--ok); }
 .ev.c { background: var(--warn-soft); color: var(--warn); }
 .cal .more { font-size: 9.5px; color: var(--muted); margin-top: var(--s1); }
+/* Номер дня, чип события и «+N ещё» — настоящие кнопки, а значит тач-таргет
+   24×24 (канон владельца). Были 16px и 19px — ниже порога. Номер дня вырос
+   до 24px, и чтобы числа в сетке не разъезжались, подпись дня (span, не
+   интерактивная) получила ту же высоту строки. */
+.cal .day .n, .cal .day button.n { min-height: 24px; line-height: 24px; }
+.cal .ev { min-height: 24px; line-height: 24px; }
+.cal .more { min-height: 24px; line-height: 24px; }
 /* Чип события, номер дня и «+N ещё» — настоящие кнопки: переход к объекту и
    список событий дня должны доставаться с клавиатуры. Глобальный сброс
    `button { border: none; background: none }` уже есть, поэтому здесь только
@@ -778,9 +791,13 @@ html[data-theme="dark"] #view-fin { --fin-muted: #b1b8b1; color-scheme: dark; }
 #view-fin tr[data-card] { cursor: pointer; }
 #view-fin tr[data-card]:hover { background: var(--surface-2); }
 #view-fin input[type="search"] {
-    width: 100%; min-width: 0; padding: 10px 12px; font: inherit; color: var(--text);
+    width: 100%; min-width: 0; height: 38px; padding: 0 12px; font: inherit; color: var(--text);
     background: var(--surface-2); border: 1px solid var(--border-input); border-radius: var(--r-md);
 }
+/* Поиск в журнале — поле формы, а не элемент ряда: 38px (шкала полей).
+   Было 41px (padding 10px + строка 19px + рамка) — мимо шкалы. Пилюли
+   поиска в тулбарах (38px не в счёт — они 32px) заданы выше отдельным
+   правилом .fin-search input, поэтому задеваются только поля формы. */
 #view-fin input::placeholder { color: var(--fin-muted); opacity: 1; }
 #view-fin input[type="checkbox"] { width: 24px; height: 24px; flex: 0 0 24px; accent-color: var(--accent); cursor: pointer; }
 #view-fin .fin-check { display: flex; align-items: center; gap: 8px; min-height: 44px; cursor: pointer; }
@@ -788,7 +805,14 @@ html[data-theme="dark"] #view-fin { --fin-muted: #b1b8b1; color-scheme: dark; }
    32px. Локально тут была своя (40px), и внутри одного ряда оказывались
    кнопки 32px (поиск, фильтры, экспорт) и селект месяца 40px — тот самый
    разнобой, на который указал владелец. */
-#view-fin .fin-tabs .btn, #view-fin .fin-filters .btn { min-height: 32px; white-space: normal; text-align: left; }
+/* Ряд фильтров «Финансов» — общая шкала 32px. */
+#view-fin .fin-filters .btn { min-height: 32px; white-space: normal; text-align: left; }
+/* Вкладки «Финансов» — тоже 32px (28.12.2026: правило задавало только
+   min-height, а у .btn своя height — min-height ниже не опускает, поэтому
+   ряд вкладок оставался 34px против 32px у фильтров). Текст в одну строку:
+   подписи короткие, а перенос второй строки при height: 32px обрезал бы
+   подпись. */
+#view-fin .fin-tabs .btn { height: 32px; white-space: nowrap; text-align: left; }
 /* Системные селекты в ряду фильтров (месяц, сортировка) — канонический
    kb-select в геометрии чипов: та же высота и капсула, иначе голый нативный
    контрол ломает ряд. Вне .fin-filters поверхность остаётся прямоугольной. */

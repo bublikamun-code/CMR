@@ -56,7 +56,7 @@
 #kb-dialog .kb-check-item { border: 1px solid var(--border-strong); border-radius: var(--r-md); }
 #kb-dialog .kb-check-row { flex-wrap: wrap; gap: var(--s4); padding: var(--s2) 0 0; }
 #kb-dialog .kb-check-row label { display: inline-flex; align-items: center; gap: var(--s2); cursor: pointer; }
-#kb-dialog .kb-check-row input { width: 18px; height: 18px; accent-color: var(--muted); }
+#kb-dialog .kb-check-row input { width: 24px; height: 24px; accent-color: var(--muted); }
 #kb-dialog .kb-check-row label:has(input:disabled) { opacity: .65; cursor: default; }
 #kb-dialog .kb-detail-empty { background: var(--surface-2); border: 1px dashed var(--border-strong); border-radius: var(--r-md); }
 #kb-dialog .kb-detail-empty p { margin-top: var(--s2); }
@@ -76,19 +76,22 @@
 #kb-dialog .kb-dialog-foot { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; margin: 0; border-top: 1px solid var(--border); }
 #kb-dialog .kb-dialog-foot .kb-detail-hint { margin: 0; }
 #kb-dialog .kb-dialog-foot > div { display: flex; flex-wrap: wrap; gap: var(--s2); margin-left: auto; }
-#kb-dialog .btn { min-height: 44px; white-space: normal; justify-content: center; }
+/* Кнопки дровера — шкала полей формы (38px), как в подвале ниже: в панели
+   было пять размеров (32/36/38/40/44), из-за чего ряд «поле + кнопка»
+   выглядел разнобой (38 против 44). */
+#kb-dialog .btn { min-height: 38px; white-space: normal; justify-content: center; }
 /* openIssue replaces the card markup; its form uses the same drawer shell. */
 #kb-dialog > h2 { margin: var(--s3) 0 var(--s5); }
 #kb-dialog > p { padding: var(--s4); background: var(--surface-2); border-radius: var(--r-md); font-size: var(--font-h2); font-weight: 700; }
 #kb-dialog .kb-form { margin-top: var(--s6); gap: var(--s4); }
-#kb-dialog .kb-form input { min-height: 44px; }
+#kb-dialog .kb-form input { min-height: 38px; }
 #kb-dialog .kb-form-hint { font-size: var(--font-ui); color: var(--text); }
 #kb-dialog .kb-form-error:empty { display: none; }
 /* Чекбокс «Из баланса клиента» в диалоге оплаты: раньше класс наследовался
    от формы логина и не стилизовался вовсе — голый чекбокс браузера в
    половине грида формы. Форма двухколоночная — строка на всю ширину. */
 #kb-dialog .kb-pay-balance { grid-column: 1 / -1; display: flex; align-items: center; gap: var(--s2); min-height: 36px; cursor: pointer; font-size: var(--font-ui); color: var(--text); }
-#kb-dialog .kb-pay-balance input { width: 18px; height: 18px; flex: 0 0 18px; margin: 0; accent-color: var(--accent); cursor: pointer; }
+#kb-dialog .kb-pay-balance input { width: 24px; height: 24px; flex: 0 0 24px; margin: 0; accent-color: var(--accent); cursor: pointer; }
 @keyframes kb-detail-enter { from { transform: translateX(24px); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
 @media (max-width: 540px) {
     #kb-dialog.kb-dialog { border-radius: 0; border-left: 0; }
@@ -134,14 +137,17 @@
 #kb-dialog.kb-dialog :is(input, select, textarea):not([type="checkbox"], [type="radio"]):focus-visible { outline: 2px solid var(--focus-ring, var(--accent)); outline-offset: -1px; }
 #kb-dialog.kb-dialog :is(input, select, textarea)[aria-invalid="true"] { border-color: var(--danger); }
 #kb-dialog .kb-originals { display: flex; align-items: center; gap: var(--s2); min-height: 36px; font-size: var(--font-ui); }
-#kb-dialog .kb-originals input { width: 18px; height: 18px; accent-color: var(--muted); }
+#kb-dialog .kb-originals input { width: 24px; height: 24px; accent-color: var(--muted); }
 #kb-dialog .kb-detail-tabs { flex-shrink: 0; gap: 16px; }
-#kb-dialog .kb-detail-tabs button { padding: 8px 0; min-height: 40px; }
+/* Вкладки дровера — та же шкала 38px, что поля и кнопки панели (было
+   40px). Текст центрируется по вертикали: при height 32/38 подпись со
+   сдвигом отступов встала бы сверху. */
+#kb-dialog .kb-detail-tabs button { padding: 0; min-height: 38px; display: inline-flex; align-items: center; }
 #kb-dialog .kb-detail-content { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 12px 4px; }
 #kb-dialog .kb-detail-section-title { margin-bottom: var(--s3); font-size: 14px; }
 #kb-dialog .kb-overview-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: var(--s3); }
 #kb-dialog .kb-overview-head .kb-detail-section-title { margin: 0; }
-#kb-dialog #kb-hide-filled { min-height: 36px; padding: 6px 9px; border: 1px solid var(--border-strong); border-radius: var(--r-sm); font-size: var(--font-ui); }
+#kb-dialog #kb-hide-filled { min-height: 38px; padding: 6px 9px; border: 1px solid var(--border-strong); border-radius: var(--r-sm); font-size: var(--font-ui); }
 #kb-dialog #kb-hide-filled:hover { background: var(--surface-2); }
 #kb-dialog .kb-deal-fields { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s3) var(--s3); }
 #kb-dialog .kb-edit-field:has(#kb-deal-note) { grid-column: 1 / -1; }
@@ -186,7 +192,7 @@
 }
 .kb-comment-box .btn { align-self: flex-start; }
 .kb-comment-actions { display: inline-flex; gap: var(--s2); margin-top: var(--s2); }
-.kb-comment-act { min-height: 28px; padding: 0 8px; font-size: var(--font-ui); }
+.kb-comment-act { min-height: 32px; padding: 0 8px; font-size: var(--font-ui); }
 .kb-comment-edit { display: flex; flex-direction: column; gap: var(--s2); margin-top: var(--s2); }
 #kb-dialog .kb-comment-edit-input {
     width: 100%; min-width: 0; padding: var(--s2) var(--s2); resize: vertical;
