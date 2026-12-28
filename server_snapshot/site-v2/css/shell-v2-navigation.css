@@ -1,6 +1,8 @@
 /* Local shell navigation only; business controls retain their own styles. */
 .rail { z-index: 40; }
-.rail-item { text-decoration: none; padding: 0; transition: none; }
+/* 28.12.2026: `transition: none` у пункта рельса было лишним — переход
+   фона и цвета на hover задаёт база (140ms, по канону движения). */
+.rail-item { text-decoration: none; padding: 0; }
 .rail .rail-item.active { background: var(--accent-soft); color: var(--accent); }
 .rail-item:focus-visible { outline: 2px solid var(--muted); outline-offset: 2px; }
 .rail-item:focus-visible .flyout { opacity: 1; transform: translateY(-50%); }
@@ -101,8 +103,11 @@
        на 100dvh, имеет flex-shrink: 0 (controls.css), поэтому любой его рост
        всегда становится сдвигом содержимого.
        Лечим не запретом переноса, а тем, что содержимое перестаёт требовать
-       второй строки: роль на телефоне не нужна, длинный ник усекается. */
-    .topbar { flex-wrap: nowrap; }
+       второй строки: роль на телефоне не нужна, длинный ник усекается.
+       Правило `.topbar { flex-wrap: nowrap }` здесь стояло, но перебивалось
+       правилом поиска (shell-v2-search.css): на телефоне поиск уезжает на
+       свою строку, и перенос самой шапки не мешает — мешало бы переноситься
+       панели справа, а это запрещено ниже. */
     .shell-heading { flex: 1 1 auto; min-width: 0; }
     /* Заголовок тоже не должен переноситься на две строки — иначе панель
        вырастет, только уже от другой причины. */

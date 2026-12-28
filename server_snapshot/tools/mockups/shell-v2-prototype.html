@@ -548,7 +548,9 @@ td.trunc { text-overflow: ellipsis; }
     .topbar { flex-wrap: wrap; }
 }
 @media (max-width: 720px) {
-    .rail { display: none; }
+    /* Рельс на телефоне не прячется: он переезжает вниз и становится
+       нижней навигацией (shell-v2-navigation.css). Здесь он был спрятан —
+       правило перебивалось и висело мёртвым. */
     .content, .topbar, .viewbar { padding-left: var(--s4); padding-right: var(--s4); }
     .kpi-item { flex: 1 1 100%; border-left: none !important; padding: 0 !important; }
     /* мобильные поправки: заголовок не рвётся, палитра-подсказка уходит, действия переносятся */
@@ -740,8 +742,10 @@ td.trunc { text-overflow: ellipsis; }
     .grid-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 720px) {
-    .topbar { flex-wrap: wrap; position: static; }
-    .topbar-right { flex-wrap: wrap; }
+    /* Шапка переносит поиск на свою строку (shell-v2-search.css), а панель
+       справа переноситься не должна (shell-v2-navigation.css) — здесь
+       переопределения flex-wrap были лишними копиями. */
+    .topbar { position: static; }
     .grid-2, .grid-3 { grid-template-columns: minmax(0, 1fr); }
     .card-head .right { margin-left: 0; }
     .trow .grow { overflow-wrap: anywhere; }
@@ -758,9 +762,15 @@ td.trunc { text-overflow: ellipsis; }
 #view-fin { --fin-muted: #596159; min-width: 0; }
 html[data-theme="dark"] #view-fin { --fin-muted: #b1b8b1; color-scheme: dark; }
 #view-fin [hidden] { display: none !important; }
+/* v2-css: override — у самой строки фильтров зазор шире (--s4, правило
+   ниже): в общем правиле --s2, а ряд с поиском и кнопками требует
+   воздуха. Намеренное переопределение, помечено, чтобы проверка
+   tools/v2_css_conflicts.py не считала его дефектом. */
 #view-fin .fin-tabs, #view-fin .fin-filters, #view-fin .fin-toolbar {
     display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2);
 }
+/* Свой ряд фильтров — с воздухом: --s4, а не общий --s2 (28.12.2026:
+   раньше gap задавался дважды подряд, второе значение перебивало первое). */
 #view-fin .fin-toolbar { margin: var(--s4) 0; gap: var(--s4); }
 #view-fin .fin-field { display: flex; flex-direction: column; align-items: stretch; gap: var(--s2); flex: 1 1 280px; max-width: 540px; min-width: 0; }
 #view-fin label { font-size: var(--font-ui); }

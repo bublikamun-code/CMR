@@ -22,7 +22,11 @@ select.kb-select-native { display: none !important; }
     text-align: start; white-space: normal; cursor: pointer; box-shadow: none;
     touch-action: manipulation;
 }
-/* 28.12.2026: триггер селекта — 32px, как остальные контролы ряда. */
+/* 28.12.2026: триггер селекта — 32px, как остальные контролы ряда.
+   v2-css: override — у триггера магазина поля шире (--s3 вместо --s2):
+   название магазина длинное, общего отступа не хватает. Это единственное
+   намеренное переопределение в файле; помечено, чтобы проверка
+   tools/v2_css_conflicts.py считала его не дефектом. */
 #kb-store.kb-select-trigger { min-height: 32px; padding: 0 var(--s3); }
 .kb-select-value { min-width: 0; overflow-wrap: anywhere; }
 .kb-select-arrow {
@@ -380,7 +384,7 @@ select.fprint-select:hover:not(:focus-visible),
 }
 /* Пункт закупки — граница структурная: на --border (1.55:1) соседние пункты
    сливались, поэтому --border-strong. */
-.kb-check-item { display: flex; flex-direction: column; gap: 8px; padding: var(--s3) 0; border-bottom: 1px solid var(--border-strong); }
+.kb-check-item { display: flex; flex-direction: column; border-bottom: 1px solid var(--border-strong); }
 .kb-check-item:last-child { border-bottom: 0; }
 .kb-cl-note { margin-top: 8px; }
 .kb-inv-dl {

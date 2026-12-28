@@ -23,7 +23,7 @@ body:has(#view-board.active) .viewbar { flex-shrink: 0; }
 body:has(#view-board.active) .content { flex: 1; min-height: 0; padding-bottom: 12px; }
 #view-board.active, .kb-root { flex: 1; min-height: 0; }
 .kb-toolbar, .kb-root > .kb-note, .kb-filters-panel { flex-shrink: 0; }
-.kb-board { grid-template-columns: repeat(4, minmax(210px, 1fr)); flex: 1; height: auto; min-height: 0; grid-template-rows: minmax(0, 1fr); }
+.kb-board { flex: 1; height: auto; min-height: 0; grid-template-rows: minmax(0, 1fr); }
 .kb-cards { flex: 1; overscroll-behavior: contain; }
 .kb-counter { display: inline-flex; align-items: center; gap: 4px; min-width: 32px; color: var(--text); font-size: var(--font-ui); font-weight: 700; font-variant-numeric: tabular-nums; }
 .kb-drop-placeholder { flex-shrink: 0; border: 2px dashed var(--accent); border-radius: var(--r-md); background: var(--accent-soft); pointer-events: none; }
@@ -152,6 +152,8 @@ body:has(#view-board.active) .content { flex: 1; min-height: 0; padding-bottom: 
 }
 @media (prefers-reduced-motion: reduce) { .kb-search input { transition: none; } }
 
-/* Оплата как в рабочей версии: сначала статус, деньги следуют за ним */
+/* Оплата как в рабочей версии: сначала статус, деньги следуют за ним.
+   Вид нажатой кнопки-режима задан в shell-v2-select.css («Единый вид
+   кнопок-режимов оплаты»): акцентная заливка без кольца. Здесь было
+   второе правило с кольцом — оно перебивалось и висело мёртвым. */
 .kb-pay-modes { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
-.kb-pay-modes .btn[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--accent); }

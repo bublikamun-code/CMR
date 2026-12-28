@@ -1,8 +1,15 @@
-/* Deal drawer only. Load after shell-v2-board.css; shared shell also fits openIssue. */
+/* Deal drawer only. Load after shell-v2-board.css; shared shell also fits openIssue.
+
+   28.12.2026: этот блок — первое поколение дровера, «Компактный дровер»
+   ниже (стр. ~107) — второе. Второе перебивало первое по каскаду, и
+   первое поколение оставалось в файле мёртвым грузом: свойства, которые
+   перебиты, отсюда убраны, остальные (раскладка, рамки, цвета) — рабочие.
+   Список снятых свойств — в docs/STATUS.md, проверка — снимок
+   вычисленных стилей (tools/v2_css_snapshot.py): разница до/после пуста. */
 #kb-dialog.kb-dialog {
     position: fixed; inset: 0 0 0 auto; margin: 0;
-    width: min(720px, 100%); max-width: 100%; height: 100dvh; max-height: 100dvh;
-    padding: var(--s6); border: 0; border-left: 1px solid var(--border);
+    max-width: 100%; height: 100dvh; max-height: 100dvh;
+    border: 0; border-left: 1px solid var(--border);
     border-radius: var(--r-xl) 0 0 var(--r-xl); background: var(--surface);
     color: var(--text); box-shadow: var(--sh-2); overflow: auto; overscroll-behavior: contain;
     font-family: 'Manrope', sans-serif; font-size: var(--font-body); line-height: 1.55;
@@ -17,27 +24,27 @@
 @keyframes kb-backdrop-in { from { opacity: 0; } }
 #kb-dialog :is(button, input, [tabindex]):focus-visible { outline: 2px solid var(--muted); outline-offset: 3px; }
 #kb-dialog [hidden] { display: none !important; }
-#kb-dialog .kb-detail { display: flex; flex-direction: column; min-height: 100%; }
-#kb-dialog .kb-detail-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--s4); padding-bottom: var(--s6); }
+#kb-dialog .kb-detail { display: flex; flex-direction: column; }
+#kb-dialog .kb-detail-head { display: flex; align-items: flex-start; justify-content: space-between; }
 #kb-dialog .kb-detail-head > div { min-width: 0; }
-#kb-dialog h2 { padding: 0; margin: 0; font-size: var(--font-h1); font-weight: 800; line-height: 1.4; letter-spacing: -.4px; overflow-wrap: anywhere; }
-#kb-dialog .kb-detail-meta { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s3); margin-bottom: var(--s3); font-size: var(--font-ui); font-weight: 700; }
+#kb-dialog h2 { padding: 0; margin: 0; font-weight: 800; letter-spacing: -.4px; overflow-wrap: anywhere; }
+#kb-dialog .kb-detail-meta { display: flex; align-items: center; flex-wrap: wrap; font-size: var(--font-ui); font-weight: 700; }
 #kb-dialog .kb-detail-badge { background: var(--accent-soft); color: var(--accent); padding: var(--s1) var(--s3); border-radius: var(--r-pill); }
 #kb-dialog .kb-detail-close { flex: 0 0 44px; width: 44px; height: 44px; display: grid; place-items: center; border: 1px solid var(--border); border-radius: var(--r-pill); background: var(--surface-2); }
 #kb-dialog .kb-detail-close:hover { background: var(--accent-soft); color: var(--accent); }
-#kb-dialog .kb-detail-summary { padding: var(--s5); border-radius: var(--r-lg); background: var(--surface-2); border: 1px solid var(--border); }
-#kb-dialog .kb-detail-money { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s4); margin: 0; }
+#kb-dialog .kb-detail-summary { border-radius: var(--r-lg); background: var(--surface-2); border: 1px solid var(--border); }
+#kb-dialog .kb-detail-money { display: grid; margin: 0; }
 #kb-dialog .kb-detail-money dt { font-size: var(--font-ui); }
 #kb-dialog .kb-detail-money dd { margin: 4px 0 0; font-size: var(--font-h1); font-weight: 800; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 #kb-dialog .kb-detail-money small { font-size: var(--font-ui); font-weight: 600; }
-#kb-dialog .kb-detail-total { grid-column: 1 / -1; padding-bottom: var(--s3); border-bottom: 1px solid var(--border-strong); }
-#kb-dialog .kb-detail-total dd { color: var(--accent); font-size: 34px; line-height: 1.2; letter-spacing: -1px; }
-#kb-dialog .kb-detail-tabs { display: flex; border-bottom: 1px solid var(--border); gap: var(--s4); }
-#kb-dialog .kb-detail-tabs button { padding: 12px 2px; min-height: 44px; border-bottom: 3px solid transparent; font-weight: 700; }
+#kb-dialog .kb-detail-total { padding-bottom: var(--s3); border-bottom: 1px solid var(--border-strong); }
+#kb-dialog .kb-detail-total dd { color: var(--accent); }
+#kb-dialog .kb-detail-tabs { display: flex; border-bottom: 1px solid var(--border); }
+#kb-dialog .kb-detail-tabs button { border-bottom: 3px solid transparent; font-weight: 700; }
 #kb-dialog .kb-detail-tabs button:hover { color: var(--accent); }
 #kb-dialog .kb-detail-tabs [aria-selected="true"] { color: var(--accent); border-color: var(--accent); }
-#kb-dialog .kb-detail-content { flex: 1; padding: var(--s6) 0; overflow-wrap: anywhere; }
-#kb-dialog .kb-detail-section-title { margin: 0 0 var(--s4); font-size: var(--font-h2); font-weight: 800; }
+#kb-dialog .kb-detail-content { flex: 1; overflow-wrap: anywhere; }
+#kb-dialog .kb-detail-section-title { margin: 0 0 var(--s4); font-weight: 800; }
 #kb-dialog .kb-detail-section-title > span { color: var(--accent); margin-left: var(--s2); }
 #kb-dialog .kb-detail-note { margin-top: var(--s6); padding: var(--s4); border-radius: var(--r-md); background: var(--surface-2); border-left: 3px solid var(--border-strong); }
 #kb-dialog .kb-detail-note h3 { font-size: var(--font-ui); margin: 0 0 var(--s2); }
@@ -46,12 +53,12 @@
 
 /* Пункт закупки в дровере: граница структурная — на --border (1.55:1)
    соседние пункты не читались как отдельные записи. */
-#kb-dialog .kb-check-item { margin-top: var(--s3); padding: var(--s4); border: 1px solid var(--border-strong); border-radius: var(--r-md); }
+#kb-dialog .kb-check-item { border: 1px solid var(--border-strong); border-radius: var(--r-md); }
 #kb-dialog .kb-check-row { flex-wrap: wrap; gap: var(--s4); padding: var(--s2) 0 0; }
-#kb-dialog .kb-check-row label { display: inline-flex; align-items: center; gap: var(--s2); min-height: 44px; cursor: pointer; }
+#kb-dialog .kb-check-row label { display: inline-flex; align-items: center; gap: var(--s2); cursor: pointer; }
 #kb-dialog .kb-check-row input { width: 18px; height: 18px; accent-color: var(--muted); }
 #kb-dialog .kb-check-row label:has(input:disabled) { opacity: .65; cursor: default; }
-#kb-dialog .kb-detail-empty { padding: var(--s6); background: var(--surface-2); border: 1px dashed var(--border-strong); border-radius: var(--r-md); }
+#kb-dialog .kb-detail-empty { background: var(--surface-2); border: 1px dashed var(--border-strong); border-radius: var(--r-md); }
 #kb-dialog .kb-detail-empty p { margin-top: var(--s2); }
 #kb-dialog .kb-detail-docs { list-style: none; margin: 0; padding: 0; }
 #kb-dialog .kb-detail-doc { display: flex; justify-content: space-between; gap: var(--s4); padding: var(--s4) 0; border-bottom: 1px solid var(--border); }
@@ -66,7 +73,7 @@
 #kb-dialog .kb-detail-history li { display: flex; gap: var(--s3); padding: 0 0 var(--s5); }
 #kb-dialog .kb-detail-event-dot { flex: 0 0 8px; height: 8px; border-radius: 50%; background: var(--accent); margin-top: 6px; }
 #kb-dialog .kb-detail-history p { font-size: var(--font-ui); margin-top: 4px; }
-#kb-dialog .kb-dialog-foot { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--s3); margin: 0; padding-top: var(--s4); border-top: 1px solid var(--border); }
+#kb-dialog .kb-dialog-foot { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; margin: 0; border-top: 1px solid var(--border); }
 #kb-dialog .kb-dialog-foot .kb-detail-hint { margin: 0; }
 #kb-dialog .kb-dialog-foot > div { display: flex; flex-wrap: wrap; gap: var(--s2); margin-left: auto; }
 #kb-dialog .btn { min-height: 44px; white-space: normal; justify-content: center; }
@@ -84,13 +91,11 @@
 #kb-dialog .kb-pay-balance input { width: 18px; height: 18px; flex: 0 0 18px; margin: 0; accent-color: var(--accent); cursor: pointer; }
 @keyframes kb-detail-enter { from { transform: translateX(24px); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
 @media (max-width: 540px) {
-    #kb-dialog.kb-dialog { padding: var(--s4); padding-bottom: max(var(--s4), env(safe-area-inset-bottom)); border-radius: 0; border-left: 0; }
+    #kb-dialog.kb-dialog { border-radius: 0; border-left: 0; }
     #kb-dialog .kb-detail-head { gap: var(--s2); padding-bottom: var(--s4); }
     #kb-dialog h2 { font-size: 18px; }
     #kb-dialog .kb-detail-summary { padding: var(--s4); }
-    #kb-dialog .kb-detail-money dd { font-size: 18px; }
-    #kb-dialog .kb-detail-total dd { font-size: 30px; }
-    #kb-dialog .kb-detail-tabs { gap: 0; justify-content: space-between; }
+    #kb-dialog .kb-detail-tabs { justify-content: space-between; }
     #kb-dialog .kb-detail-tabs button { font-size: var(--font-ui); }
     #kb-dialog .kb-detail-doc { flex-wrap: wrap; }
     #kb-dialog .kb-dialog-foot > div { width: 100%; }
