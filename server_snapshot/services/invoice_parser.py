@@ -584,6 +584,22 @@ _XLSX_DATE_LABELS = ("дата счета", "дата счёта", "дата", "
 _XLSX_TOTAL_LABELS = ("итого с ндс", "итого", "всего к оплате", "всего с ндс")
 _XLSX_VAT_LABELS = ("сумма ндс", "ндс")
 
+# Заголовок документа: «Счет-фактура № 00ЦБ-35446 от 28 декабря 2026 г.».
+# Номер в счёте-фактуре буквенный («00ЦБ-35446»), поэтому в класс входят и
+# буквы, и цифры.
+_XLSX_TITLE_PATTERN = re.compile(
+    r"№\s*([0-9A-Za-zА-Яа-я][0-9A-Za-zА-Яа-я\-/]*)\s+от\s+([^,;\n]{4,40})"
+)
+
+# Признаки названия организации в шапке «Счет-фактуры»: форма собственности
+# или слово «общество/предприятие/компания». Одиночные «АО» и «УП» сюда не
+# входят: ими полно адресов и названий банков.
+_COMPANY_NAME_MARKERS = (
+    "ооо", "оао", "зао", "пао", "нпо", "одо", "чуп", "гуп", "муп", "фл",
+    "общество", "предприятие", "компания", "фирма", "трейдинг", "комбинат",
+    "завод", "агрофирма", "производство",
+)
+
 _ITEM_HEADER_KEYS = {
     "name": ("товары", "товар ", "наименование", "номенклатура", "описание"),
     "qty": ("количество", "кол-во", "кол.о", "количество,"),
@@ -663,6 +679,84 @@ def _xlsx_match_label(cell: str, labels) -> tuple:
                 rest = rest.split(":", 1)[1]
             return label, rest
     return None, ""
+
+
+def _xlsx_party_label_ok(cell: str, row_index: int, header_index) -> bool:
+    """Похоже ли «Покупатель:»/«Поставщик:» на подпись стороны, а не на
+    подпись под подписью.
+
+    В «Счет-фактуре» внизу есть блок подписей: «Поставщик» и «Покупатель»
+    без значения. Такая подпись стоит НИЖЕ таблицы позиций — и если её
+    принять за подпись стороны, продавцом становится слово «Покупатель»
+    (было: в базу попадал поставщик «Покупатель» с суммой из количества
+    товаров). Настоящая подпись стороны — либо с двоеточием, либо стоит
+    в шапке документа, выше таблицы.
+    """
+    if ":" in cell:
+        return True
+    if header_index is None:
+        return True
+    return row_index < header_index
+
+
+def _looks_like_company_name(text: str) -> bool:
+    """Похоже ли на название организации, а не на адрес или строку реквизитов.
+
+    Название узнаём по форме собственности («ООО», «ЧП», «Общество…») или по
+    кавычкам вокруг имени. Адрес начинается с индекса и города, телефон — с
+    «тел.» — такие строки названием не считаются.
+    """
+    low = text.strip().lower()
+    if not low:
+        return False
+    if '"' in text or "«" in text or "»" in text:
+        return True
+    if any(marker in low for marker in _COMPANY_NAME_MARKERS):
+        return True
+    if low.startswith(("тел", "факс", "e-mail", "www", "сайт", "р/с", "унп", "банк")):
+        return False
+    if re.match(r"^\d{6}\b", low):  # индекс в начале адреса
+        return False
+    return False
+
+
+def _xlsx_issuer(rows: list, limit: int) -> str:
+    """Продавец из шапки документа — когда подписи «Поставщик:» нет.
+
+    В «Счет-фактуре» продавец стоит в шапке без подписи: название, адрес
+    с телефоном и УНП — в одной колонке. Ищем ячейку с УНП (не в строке
+    стороны — там УНП покупателя) и берём ту же колонку: выше — название
+    (первая ячейка, похожая на название организации) и адрес, ниже — УНП.
+    """
+    head = rows[:limit] if limit and limit > 0 else rows
+    for row_index, row in enumerate(head):
+        for col, cell in enumerate(row):
+            if "унп" not in cell.lower():
+                continue
+            low_row = " ".join(value.lower() for value in head[row_index])
+            if any(word in low_row for word in ("покупател", "заказчик", "поставщик")):
+                continue  # это УНП другой стороны
+            name_row = None
+            fallback_row = None
+            for up in range(row_index - 1, -1, -1):
+                if col >= len(head[up]) or not head[up][col].strip():
+                    continue
+                if fallback_row is None:
+                    fallback_row = up
+                if _looks_like_company_name(head[up][col]):
+                    name_row = up
+                    break
+            if name_row is None:
+                name_row = fallback_row
+            if name_row is None:
+                continue
+            parts = []
+            for index in range(name_row, row_index + 1):
+                if col < len(head[index]) and head[index][col].strip():
+                    parts.append(head[index][col].strip())
+            if parts:
+                return ", ".join(parts)
+    return ""
 
 
 def _xlsx_items_header(rows: list):
@@ -745,6 +839,19 @@ def parse_xlsx(data: bytes, file_name: str = "") -> ParsedInvoice:
     header_index, columns = _xlsx_items_header(rows)
     table_end = _xlsx_table_end(rows, header_index) if header_index is not None else -1
 
+    # Итог и НДС — из строки «Итого» по КОЛОНКАМ таблицы. В «Счет-фактуре»
+    # там стоят ещё количество и масса, и «следующая ячейка» после слова
+    # «Итого» — это количество товаров, а не сумма (было: в сделку уходила
+    # сумма 100,00 вместо 1 182,95).
+    total_value = None
+    vat_value = None
+    if header_index is not None and 0 <= table_end < len(rows):
+        totals_row = rows[table_end]
+        if "total" in columns and columns["total"] < len(totals_row):
+            total_value = parse_money(totals_row[columns["total"]])
+        if "vat" in columns and columns["vat"] < len(totals_row):
+            vat_value = parse_money(totals_row[columns["vat"]])
+
     for row_index, row in enumerate(rows):
         if header_index is not None and header_index <= row_index < table_end:
             continue
@@ -753,11 +860,11 @@ def parse_xlsx(data: bytes, file_name: str = "") -> ParsedInvoice:
                 continue
             if not buyer_text:
                 matched, rest = _xlsx_match_label(cell, ("покупатель:", "покупатель", "заказчик:", "заказчик"))
-                if matched:
+                if matched and _xlsx_party_label_ok(cell, row_index, header_index):
                     buyer_text = _xlsx_value_after(rows, row_index, col, rest)
             if not supplier_text:
                 matched, rest = _xlsx_match_label(cell, ("поставщик:", "поставщик"))
-                if matched:
+                if matched and _xlsx_party_label_ok(cell, row_index, header_index):
                     supplier_text = _xlsx_value_after(rows, row_index, col, rest)
             if not number_text:
                 matched, rest = _xlsx_match_label(cell, _XLSX_NUMBER_LABELS)
@@ -776,6 +883,10 @@ def parse_xlsx(data: bytes, file_name: str = "") -> ParsedInvoice:
                 if matched:
                     vat_text = _xlsx_value_after(rows, row_index, col, rest)
 
+    # Продавец без подписи («Счет-фактура»): берём из шапки документа.
+    if not supplier_text:
+        supplier_text = _xlsx_issuer(rows, header_index if header_index is not None else len(rows))
+
     buyer = parse_party_block(buyer_text)
     supplier = parse_party_block(supplier_text)
     invoice.buyer = ParsedParty(**buyer)
@@ -793,9 +904,26 @@ def parse_xlsx(data: bytes, file_name: str = "") -> ParsedInvoice:
         date_match = re.search(r"от\s+([^,;]{4,40})", joined, re.IGNORECASE)
         if date_match:
             invoice.date = parse_date(date_match.group(1))
-    if total_text:
+    if invoice.number is None or invoice.date is None:
+        # Заголовок «Счет-фактура № 00ЦБ-35446 от 28 декабря 2026 г.» —
+        # он ниже пятой строки, и подписи «номер счёта» в нём нет.
+        for row in rows[:20]:
+            joined = " ".join(cell for cell in row if cell.strip())
+            title_match = _XLSX_TITLE_PATTERN.search(joined)
+            if not title_match:
+                continue
+            if invoice.number is None:
+                invoice.number = title_match.group(1).strip(" .,:;")
+            if invoice.date is None:
+                invoice.date = parse_date(title_match.group(2))
+            break
+    if total_value is not None:
+        invoice.total = total_value
+    elif total_text:
         invoice.total = parse_money(total_text)
-    if vat_text:
+    if vat_value is not None:
+        invoice.vat_total = vat_value
+    elif vat_text:
         invoice.vat_total = parse_money(vat_text)
 
     invoice.items = _xlsx_items(rows, header_index, columns) if header_index is not None else []

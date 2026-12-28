@@ -360,6 +360,8 @@ def attach_invoice(
     checklist_item = None
     amount_before = float(card.total_amount or 0)
     amount_updated = False
+    title_changed = False
+    title_before = ""
     file_path = None
     old_item_file = None
 
@@ -411,6 +413,18 @@ def attach_invoice(
                     "Сумма сделки не совпадает со счётом — не меняем "
                     "(поставьте галочку «обновить сумму»)"
                 )
+
+        # Название сделки — как при создании карточки из счёта: «Счёт № N от
+        # дата». Так просил владелец: «название должно меняться на номер
+        # счёта, как при создании карточки — чтобы всё типовое было».
+        # Прежнее название не теряется — оно попадает в журнал сделки.
+        title_before = card.title or ""
+        if parsed.number or parsed.date:
+            new_title = _build_title(parsed.number, parsed.date)
+            if new_title and new_title != title_before:
+                card.title = new_title
+                title_changed = True
+                warnings.append(f"Название сделки: «{title_before}» → «{new_title}»")
 
         file_path = _save_upload(data, original_name, f"invcard{card.id}")
         db.add(
@@ -494,6 +508,7 @@ def attach_invoice(
             + (f" № {parsed.number}" if parsed.number else "")
             + (f" на {_money(parsed.total)} BYN" if parsed.total is not None else "")
             + (f" — поставщик {supplier.name}" if supplier else "")
+            + (f"; название «{title_before}» → «{card.title}»" if title_changed else "")
         ),
         tenant_id=current_user.tenant_id,
     )
@@ -586,6 +601,9 @@ def attach_invoice(
         amount_before=amount_before,
         amount_after=float(card.total_amount or 0),
         amount_updated=amount_updated,
+        title_before=title_before,
+        title_after=card.title or "",
+        title_changed=title_changed,
         file_name=original_name,
         warnings=warnings,
     )

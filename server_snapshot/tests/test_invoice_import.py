@@ -721,3 +721,141 @@ def test_attach_purchase_without_supplier_keeps_file_as_attachment(client, manag
     assert len(card.checklists) == 0
     assert len(card.attachments) == 1
     assert card.attachments[0].file_name == "счет.xlsx"
+
+
+# --- «Счет-фактура» (выгрузка 1С в Excel) ----------------------------------
+#
+# Разметка боевого файла: продавец без подписи «Поставщик:» — в шапке, в
+# одной колонке с адресом и УНП; итог — в колонке «Всего с НДС» строки
+# «Итого», а рядом стоят количество и масса; внизу — блок подписей
+# «Поставщик»/«Покупатель» без значения.
+
+def _factura_xlsx_bytes():
+    """«Счет-фактура» 1С: шапка продавца, широкая таблица, подписи внизу.
+
+    Ячейки ставятся на те же номера колонок, что и в боевом файле: товары
+    с 8-й, количество с 37-й, цена с 43-й, сумма с 51-й, НДС с 67-й,
+    «Всего с НДС» с 78-й — от этого зависит разбор колонок таблицы.
+    """
+    from openpyxl import Workbook
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.title = "Счет-фактура"
+
+    def put(row, col, value):
+        sheet.cell(row=row, column=col + 1, value=value)
+
+    put(2, 0, "ВНИМАНИЕ! Выписка документов и отпуск продукции по адресу")
+    put(5, 2, 'Частное предприятие "Электромаркетплюс"')
+    put(6, 2, "220125, Минск, пр-т Независимости, д. 177, оф. 24, тел.: +375 (17) 394-44-84")
+    put(7, 2, "УНП: 190928874 ")
+    put(8, 2, "Банковские реквизиты: р/с BY32PJCB30120297271000000933 в банке ОАО «Приорбанк»")
+    put(13, 0, "Счет-фактура № 00ЦБ-35446 от 28 декабря 2026 г.")
+    put(14, 0, "Договор поставки № 17/09/19-12 от 17 сентября 2019 г.")
+    put(16, 2, 'Покупатель: Общество с ограниченной ответственностью "Свет в доме", '
+                "220140, Минск, ул. Матусевича, дом 35, корп.1, каб.18, УНП 692141848")
+
+    header = {1: "№", 4: "Артикул", 8: "Товары (работы, услуги)", 33: "Ед. изм",
+              37: "Кол-во", 43: "Цена", 51: "Сумма", 59: "Ставка НДС",
+              67: "Сумма НДС", 78: "Всего с НДС"}
+    for col, value in header.items():
+        put(22, col, value)
+    put(24, 1, "1")
+    put(24, 4, "ATN001011")
+    put(24, 8, "ATN001011 ATLASDESIGN ВЫКЛЮЧАТЕЛЬ")
+    put(24, 33, "шт")
+    put(24, 37, "3")
+    put(24, 43, "8.75")
+    put(24, 51, "26.25")
+    put(24, 59, "20")
+    put(24, 67, "5.25")
+    put(24, 78, "31.5")
+    put(35, 30, "Итого:")
+    put(35, 37, "100")
+    put(35, 51, "985.79")
+    put(35, 67, "197.16")
+    put(35, 78, "1182.95")
+    put(36, 2, "К оплате на сумму с НДС:")
+    put(36, 21, "Всего наименований 10, на сумму 1 182,95 BYN")
+    put(37, 2, "Сумма НДС:")
+    put(37, 11, "Сто девяносто семь белорусских рублей 16 копеек")
+    put(39, 2, "Ваша задолженность на момент выписки составляет: "
+               "Одна тысяча четыреста девяносто три белорусских рубля девяносто пять копеек.")
+    # Блок подписей внизу: подписи сторон БЕЗ значения.
+    put(52, 2, "Поставщик")
+    put(52, 58, "Покупатель")
+    put(55, 2, "Начальник отдела сбыта")
+    put(55, 58, "_______________________")
+
+    buffer = io.BytesIO()
+    workbook.save(buffer)
+    return buffer.getvalue()
+
+
+def test_parse_factura_xlsx():
+    """«Счет-фактура»: продавец из шапки, итог и НДС из колонок таблицы."""
+    invoice = parse_invoice_file("счет-фактура.xlsx", _factura_xlsx_bytes())
+    # Продавец — из шапки (подписи «Поставщик:» в документе нет).
+    assert invoice.supplier.name == 'Частное предприятие "Электромаркетплюс"'
+    assert invoice.supplier.unp == "190928874"
+    # Покупатель — мы.
+    assert invoice.buyer.name == 'Общество с ограниченной ответственностью "Свет в доме"'
+    assert invoice.buyer.unp == "692141848"
+    # Номер буквенный, дата прописана словами.
+    assert invoice.number == "00ЦБ-35446"
+    assert invoice.date == date(2026, 12, 28)
+    # Итог — «Всего с НДС», а не количество товаров (100) и не сумма без НДС.
+    assert invoice.total == 1182.95
+    assert invoice.vat_total == 197.16
+    assert invoice.warnings == []
+
+
+def test_parse_factura_xlsx_signature_labels_are_not_parties():
+    """Подписи «Поставщик»/«Покупатель» внизу — не стороны счёта."""
+    invoice = parse_invoice_file("счет-фактура.xlsx", _factura_xlsx_bytes())
+    assert invoice.supplier.name != "Покупатель"
+    assert "Покупатель" not in (invoice.supplier.name or "")
+
+
+def test_attach_sale_updates_card_title(client, manager, db):
+    """Название сделки становится номером счёта — как при создании карточки."""
+    _, headers = manager
+    card = _make_card(db, title="Разумова групп")
+
+    response = _attach(client, headers, card.id)
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert data["title_changed"] is True
+    assert data["title_after"] == "Счёт № 1002 от 28.07.2026"
+    assert data["title_before"] == "Разумова групп"
+    db.refresh(card)
+    assert card.title == "Счёт № 1002 от 28.07.2026"
+    # Прежнее название остаётся в журнале сделки.
+    log = db.query(models.ActivityLog).filter(
+        models.ActivityLog.card_id == card.id
+    ).order_by(models.ActivityLog.id.desc()).first()
+    assert "Разумова групп" in (log.details or "")
+
+
+def test_attach_purchase_factura_recognises_supplier_from_header(client, manager, db):
+    """«Счет-фактура»: поставщик из шапки, сумма — из колонки «Всего с НДС»."""
+    _, headers = manager
+    card = _make_card(db, title="Сделка из письма")
+
+    response = client.post(
+        "/invoice-import/attach",
+        headers=headers,
+        data={"card_id": str(card.id), "mode": "auto", "update_amount": "0"},
+        files={"file": ("счет-фактура.xlsx", _factura_xlsx_bytes(),
+                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
+    )
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert data["mode"] == "purchase"
+    assert data["supplier"]["name"] == 'Частное предприятие "Электромаркетплюс"'
+    assert data["supplier"]["unp"] == "190928874"
+    assert float(data["checklist_item"]["amount"]) == 1182.95
+    db.refresh(card)
+    # Название сделки счёт поставщика не меняет, сумма сделки — тоже.
+    assert card.title == "Сделка из письма"
+    assert float(card.total_amount) == 0

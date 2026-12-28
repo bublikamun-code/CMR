@@ -1372,5 +1372,8 @@ class InvoiceImportAttachResult(BaseModel):
     amount_before: float = 0
     amount_after: float = 0
     amount_updated: bool = False
+    title_before: str = ""
+    title_after: str = ""
+    title_changed: bool = False
     file_name: str = ""
     warnings: List[str] = Field(default_factory=list)
