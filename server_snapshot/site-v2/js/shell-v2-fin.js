@@ -1426,6 +1426,81 @@
         limit.hidden = !rows || rows.length <= shown.length;
         limit.textContent = `Показаны ${shown.length} из ${rows ? rows.length : 0} — порядок по остатку долга.`;
         renderControlQueue();
+        renderControlBalances();
+    }
+    // ==== Вкладка «Контроль»: переплаты и недоплаты по клиентам ==========
+    // Модель оплат владельца (28.12.2026): у клиента есть касса (реальные
+    // деньги, которые он принёс) и сделки (наш долг). Переплата = касса −
+    // суммы сделок, недоплата — наоборот; свободные деньги — то, чем можно
+    // закрыть новую сделку из баланса. Считает сервер (GET /clients/balances):
+    // клиент только показывает готовые числа, ничего не досчитывает сам.
+    let controlBalancesPending = false;
+    function renderControlBalances() {
+        const body = $('#fin-control-balance-rows');
+        if (!body) return;
+        const empty = $('#fin-control-balance-empty');
+        const summary = $('#fin-control-balance-summary');
+        const total = $('#fin-control-balance-total');
+        if (!window.V2Api || !window.V2Api.token()) {
+            if (summary) summary.textContent = '—';
+            if (empty) {
+                empty.hidden = false;
+                empty.textContent = 'Переплаты и недоплаты доступны только после входа в CRM.';
+            }
+            return;
+        }
+        if (controlBalancesPending) return;
+        controlBalancesPending = true;
+        window.V2Api.api('/clients/balances').then(function (rows) {
+            controlBalancesPending = false;
+            const list = Array.isArray(rows) ? rows : [];
+            // Показываем тех, у кого расчёт не сошёлся: у остальных место в
+            // таблице «переплаты и недоплаты» — лишнее.
+            const shown = list.filter(function (r) {
+                return Math.abs(Number(r.balance) || 0) > 0.005;
+            }).sort(function (a, b) {
+                return Math.abs(Number(b.balance) || 0) - Math.abs(Number(a.balance) || 0);
+            });
+            body.innerHTML = shown.map(function (r) {
+                const bal = Number(r.balance) || 0;
+                const badge = bal > 0
+                    ? '<span class="pill ok">переплата</span>'
+                    : '<span class="pill danger">недоплата</span>';
+                return '<tr>'
+                    + '<td>' + esc(r.name || ('Клиент #' + r.client_id)) + '</td>'
+                    + '<td class="num">' + money(r.cash || 0) + '</td>'
+                    + '<td class="num">' + money(r.deals_total || 0) + '</td>'
+                    + '<td class="num">' + money(r.paid_on_cards || 0) + '</td>'
+                    + '<td class="num fin-debt-strong">' + money(bal) + ' ' + badge + '</td>'
+                    + '<td class="num">' + money(r.available || 0) + '</td>'
+                    + '<td class="num">' + money(r.debt || 0) + '</td>'
+                    + '</tr>';
+            }).join('');
+            if (summary) summary.textContent = shown.length ? String(shown.length) : 'нет';
+            if (empty) {
+                empty.hidden = shown.length !== 0;
+                empty.textContent = shown.length
+                    ? ''
+                    : 'Переплат и недоплат нет: у всех клиентов касса совпадает с суммой сделок.';
+            }
+            if (total) {
+                const over = shown.filter(function (r) { return (Number(r.balance) || 0) > 0; })
+                    .reduce(function (acc, r) { return acc + Number(r.balance); }, 0);
+                const under = shown.filter(function (r) { return (Number(r.balance) || 0) < 0; })
+                    .reduce(function (acc, r) { return acc + Math.abs(Number(r.balance)); }, 0);
+                total.textContent = shown.length
+                    ? 'Переплата на ' + money(over) + ' BYN · недоплата на ' + money(under) + ' BYN'
+                    : '';
+            }
+        }).catch(function (e) {
+            controlBalancesPending = false;
+            const reason = e && (e.detail || e.message) ? (e.detail || e.message) : 'ошибка';
+            if (summary) summary.textContent = '—';
+            if (empty) {
+                empty.hidden = false;
+                empty.textContent = 'Не удалось загрузить переплаты и недоплаты: ' + reason;
+            }
+        });
     }
     // Вторая строка контроля — то же количество, что у фильтра «Не списано»
     // в реестре (ручная отметка о списании в учётной программе).

@@ -366,6 +366,16 @@
         if (saved.writeoff_status !== undefined && saved.writeoff_status !== null) {
             card.writeoff_status = saved.writeoff_status;
         }
+        // Оплата по сделке меняется вместе с суммой: при уменьшении суммы
+        // оплата подтягивается к ней, а лишнее уходит на баланс клиента
+        // (модель оплат владельца 28.12.2026). Без этого «Оплачено» в
+        // карточке оставалось прежним до перезагрузки страницы.
+        if (saved.paid_amount !== undefined && saved.paid_amount !== null) {
+            card.paidAmount = Math.round(Number(saved.paid_amount) * 100);
+        }
+        if (saved.payment_status !== undefined && saved.payment_status !== null) {
+            card.payment_status = saved.payment_status;
+        }
         // Статус сделки сервер пересчитал вместе с деньгами (остаток обнулился
         // → «Закрыто»). Этап доски обязан совпадать со статусом в базе.
         var stage = stageFromServerStatus(saved.status);
@@ -3181,6 +3191,17 @@
         dialog.innerHTML = '<div class="kb-detail"><header class="kb-detail-head"><div><div class="kb-detail-meta"><span>Сделка ' + esc(c.id) + '</span><span class="kb-detail-badge">' + esc(currentStage) + '</span></div>' +
             '<h2 id="kb-dialog-title">' + esc(c.title) + '</h2></div><button type="button" class="kb-detail-close" data-close aria-label="Закрыть карточку" autofocus><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></header>' +
             '<div class="kb-detail-summary"><dl class="kb-detail-money"><div class="kb-detail-total"><dt>Сумма сделки</dt><dd>' + money(c.amount) + ' <small>BYN</small></dd></div><div><dt>Оплачено</dt><dd>' + money(c.paidAmount) + ' <small>BYN</small></dd></div><div><dt>Выписано</dt><dd>' + money(cardIssued(c)) + ' <small>BYN</small></dd></div><div><dt>Осталось выписать</dt><dd>' + moneyOrDash(cardRemaining(c)) + ' <small>BYN</small></dd></div></dl>' +
+            // Сумма сделки и оплата коррелируют (модель оплат владельца
+            // 28.12.2026): разница между ними — это недоплата клиента или его
+            // переплата на балансе. Молча показывать «Оплачено 3 087,81» при
+            // сумме 491,43 без пояснения нельзя — число выглядит опечаткой.
+            (function () {
+                var diff = (c.paidAmount || 0) - (c.amount || 0);
+                if (!diff) return '';
+                return '<p class="kb-detail-hint">' + (diff > 0
+                    ? 'Оплачено больше суммы сделки на ' + money(diff) + ' BYN — переплата на балансе клиента.'
+                    : 'Недоплата по сделке: ' + money(-diff) + ' BYN.') + '</p>';
+            })() +
             '<div class="kb-detail-controls">' +
             dealSelect('paymentTerms', 'Условия оплаты', [['', 'Не выбраны'], ['deferred', 'Отсрочка'], ['full', 'Оплата 100%'], ['partial_deferred', 'Частичная оплата + отсрочка платежа']], c.paymentTerms) +
             dealSelect('stage', 'Этап', stages.filter(function(st) { return (st.id !== 'done' || c.stage === 'done') && (st.id !== 'closed' || c.stage === 'closed') && st.canAssign !== false; }).map(function(st) { return [st.id, st.name]; }), c.stage, c.stage === 'done' || c.stage === 'closed') +

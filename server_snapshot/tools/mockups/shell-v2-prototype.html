@@ -848,6 +848,9 @@ html[data-theme="dark"] #view-fin { --fin-muted: #b1b8b1; color-scheme: dark; }
   }
 }
 #view-fin .fin-total { padding-top: var(--s4); margin-top: var(--s3); border-top: 1px solid var(--border); font-weight: 700; }
+/* Подзаголовок второго блока вкладки «Контроль» (переплаты и недоплаты)
+   отделён от дебиторки: два блока подряд читались как один. */
+#view-fin .fin-control-subhead { margin-top: var(--s6); }
 #view-fin summary { cursor: pointer; padding: 8px 0; font-weight: 700; }
 #view-fin details p { margin: 8px 0; }
 #view-fin .fin-table details { min-width: 150px; max-width: 290px; }
@@ -1307,6 +1310,24 @@ svg.i-sm { width: 14px; height: 14px; flex: 0 0 auto; }
           <p id="fin-control-empty" class="fin-note" hidden></p>
           <p id="fin-control-limit" class="fin-note" hidden></p>
           <p id="fin-control-total" class="fin-total" role="status" aria-live="polite"></p>
+
+          <!-- Переплаты и недоплаты по клиентам (модель оплат владельца
+               28.12.2026): касса клиента против суммы его сделок. Данные —
+               GET /clients/balances, сервер считает, клиент только показывает.
+               Таблица грузится при открытии вкладки «Контроль». -->
+          <div class="card-head fin-control-subhead">
+            <span class="card-title">Переплаты и недоплаты</span>
+            <span class="pill" id="fin-control-balance-summary">…</span>
+          </div>
+          <p class="fin-note">Переплата — клиент заплатил больше, чем стоят его сделки; недоплата — наоборот. Свободные деньги клиента — то, чем можно закрыть новую сделку из баланса.</p>
+          <div class="table-scroll" role="region" tabindex="0" aria-label="Переплаты и недоплаты — горизонтальная прокрутка">
+            <table class="tbl fin-table fin-table-compact" id="fin-control-balance-table">
+              <thead><tr><th scope="col">Клиент</th><th scope="col">Касса, BYN</th><th scope="col">Сделки, BYN</th><th scope="col">Оплачено, BYN</th><th scope="col">Переплата / недоплата, BYN</th><th scope="col">Свободно, BYN</th><th scope="col">Долг по сделкам, BYN</th></tr></thead>
+              <tbody id="fin-control-balance-rows"></tbody>
+            </table>
+          </div>
+          <p id="fin-control-balance-empty" class="fin-note" role="status" aria-live="polite" hidden></p>
+          <p id="fin-control-balance-total" class="fin-total" role="status" aria-live="polite"></p>
 
           <div class="card-head">
             <span class="card-title">Не списано в учётной программе</span>
@@ -3031,6 +3052,81 @@ svg.i-sm { width: 14px; height: 14px; flex: 0 0 auto; }
         limit.hidden = !rows || rows.length <= shown.length;
         limit.textContent = `Показаны ${shown.length} из ${rows ? rows.length : 0} — порядок по остатку долга.`;
         renderControlQueue();
+        renderControlBalances();
+    }
+    // ==== Вкладка «Контроль»: переплаты и недоплаты по клиентам ==========
+    // Модель оплат владельца (28.12.2026): у клиента есть касса (реальные
+    // деньги, которые он принёс) и сделки (наш долг). Переплата = касса −
+    // суммы сделок, недоплата — наоборот; свободные деньги — то, чем можно
+    // закрыть новую сделку из баланса. Считает сервер (GET /clients/balances):
+    // клиент только показывает готовые числа, ничего не досчитывает сам.
+    let controlBalancesPending = false;
+    function renderControlBalances() {
+        const body = $('#fin-control-balance-rows');
+        if (!body) return;
+        const empty = $('#fin-control-balance-empty');
+        const summary = $('#fin-control-balance-summary');
+        const total = $('#fin-control-balance-total');
+        if (!window.V2Api || !window.V2Api.token()) {
+            if (summary) summary.textContent = '—';
+            if (empty) {
+                empty.hidden = false;
+                empty.textContent = 'Переплаты и недоплаты доступны только после входа в CRM.';
+            }
+            return;
+        }
+        if (controlBalancesPending) return;
+        controlBalancesPending = true;
+        window.V2Api.api('/clients/balances').then(function (rows) {
+            controlBalancesPending = false;
+            const list = Array.isArray(rows) ? rows : [];
+            // Показываем тех, у кого расчёт не сошёлся: у остальных место в
+            // таблице «переплаты и недоплаты» — лишнее.
+            const shown = list.filter(function (r) {
+                return Math.abs(Number(r.balance) || 0) > 0.005;
+            }).sort(function (a, b) {
+                return Math.abs(Number(b.balance) || 0) - Math.abs(Number(a.balance) || 0);
+            });
+            body.innerHTML = shown.map(function (r) {
+                const bal = Number(r.balance) || 0;
+                const badge = bal > 0
+                    ? '<span class="pill ok">переплата</span>'
+                    : '<span class="pill danger">недоплата</span>';
+                return '<tr>'
+                    + '<td>' + esc(r.name || ('Клиент #' + r.client_id)) + '</td>'
+                    + '<td class="num">' + money(r.cash || 0) + '</td>'
+                    + '<td class="num">' + money(r.deals_total || 0) + '</td>'
+                    + '<td class="num">' + money(r.paid_on_cards || 0) + '</td>'
+                    + '<td class="num fin-debt-strong">' + money(bal) + ' ' + badge + '</td>'
+                    + '<td class="num">' + money(r.available || 0) + '</td>'
+                    + '<td class="num">' + money(r.debt || 0) + '</td>'
+                    + '</tr>';
+            }).join('');
+            if (summary) summary.textContent = shown.length ? String(shown.length) : 'нет';
+            if (empty) {
+                empty.hidden = shown.length !== 0;
+                empty.textContent = shown.length
+                    ? ''
+                    : 'Переплат и недоплат нет: у всех клиентов касса совпадает с суммой сделок.';
+            }
+            if (total) {
+                const over = shown.filter(function (r) { return (Number(r.balance) || 0) > 0; })
+                    .reduce(function (acc, r) { return acc + Number(r.balance); }, 0);
+                const under = shown.filter(function (r) { return (Number(r.balance) || 0) < 0; })
+                    .reduce(function (acc, r) { return acc + Math.abs(Number(r.balance)); }, 0);
+                total.textContent = shown.length
+                    ? 'Переплата на ' + money(over) + ' BYN · недоплата на ' + money(under) + ' BYN'
+                    : '';
+            }
+        }).catch(function (e) {
+            controlBalancesPending = false;
+            const reason = e && (e.detail || e.message) ? (e.detail || e.message) : 'ошибка';
+            if (summary) summary.textContent = '—';
+            if (empty) {
+                empty.hidden = false;
+                empty.textContent = 'Не удалось загрузить переплаты и недоплаты: ' + reason;
+            }
+        });
     }
     // Вторая строка контроля — то же количество, что у фильтра «Не списано»
     // в реестре (ручная отметка о списании в учётной программе).

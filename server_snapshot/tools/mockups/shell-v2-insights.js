@@ -1571,7 +1571,7 @@
         });
         (bal.allocations || []).forEach(function (a) {
             var d = (a.created_at || '').slice(0, 10);
-            var src = a.source === 'balance' ? 'из свободного баланса' : a.source === 'migration' ? 'перенос истории' : 'оплатой деньгами';
+            var src = a.source === 'balance' ? 'из свободного баланса' : a.source === 'migration' ? 'перенос истории' : a.source === 'amount' ? 'подогнано под сумму сделки' : 'оплатой деньгами';
             rows.push({
                 d: d,
                 t: (a.status === 'annulled' ? 'Отмена привязки ' : 'Привязка к сделке #' + a.card_id + ': ') +
@@ -1646,6 +1646,7 @@
             el.textContent = 'Касса клиента: ' + fmtKop(Math.round(bal.payments_total * 100)) + ' BYN' +
                 ' · свободно ' + fmtKop(Math.round(bal.available * 100)) + ' BYN' +
                 ' · привязано к сделкам ' + fmtKop(Math.round(bal.paid_on_cards * 100)) + ' BYN' +
+                (bal.debt ? ' · долг по сделкам ' + fmtKop(Math.round(bal.debt * 100)) + ' BYN' : '') +
                 (bal.balance > 0 ? ' — переплата клиента' : bal.balance < 0 ? ' — долг клиента' : '');
             renderClientLedger(drawer, bal);
         }).catch(function (err) {

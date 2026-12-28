@@ -841,6 +841,9 @@ html[data-theme="dark"] #view-fin { --fin-muted: #b1b8b1; color-scheme: dark; }
   }
 }
 #view-fin .fin-total { padding-top: var(--s4); margin-top: var(--s3); border-top: 1px solid var(--border); font-weight: 700; }
+/* Подзаголовок второго блока вкладки «Контроль» (переплаты и недоплаты)
+   отделён от дебиторки: два блока подряд читались как один. */
+#view-fin .fin-control-subhead { margin-top: var(--s6); }
 #view-fin summary { cursor: pointer; padding: 8px 0; font-weight: 700; }
 #view-fin details p { margin: 8px 0; }
 #view-fin .fin-table details { min-width: 150px; max-width: 290px; }
