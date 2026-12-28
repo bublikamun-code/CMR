@@ -345,6 +345,48 @@
         // 'closed'), а не псевдо-этап полной выписки 'done' (Р2 пункта 12).
         if (saved && saved.card_closed) card.stage = 'closed';
     }
+    // Деньги и статус карточки — из ответа сервера на PATCH /cards/{id}.
+    // Сервер пересчитывает остаток и «выписано» при правке суммы сделки
+    // (services/card_money), а локальная модель знала только новую сумму:
+    // «Выписано» и «Осталось выписать» показывали прежние числа до F5
+    // (жалоба владельца 28.12.2026 — сделка 2344: выписано 6 519,79,
+    // осталось выписать 414,54 после правки суммы сделки и накладной).
+    function applyCardMoneyFromServer(card, saved) {
+        if (!card || !saved) return;
+        if (saved.remaining_kop !== undefined && saved.remaining_kop !== null) {
+            card.remaining_kop = Number(saved.remaining_kop);
+        }
+        if (saved.remaining !== undefined && saved.remaining !== null) {
+            card.remaining = Number(saved.remaining);
+        }
+        if (saved.issued_total !== undefined && saved.issued_total !== null) {
+            card.issued_total = Number(saved.issued_total);
+            card.issued = Math.round(Number(saved.issued_total) * 100);
+        }
+        if (saved.writeoff_status !== undefined && saved.writeoff_status !== null) {
+            card.writeoff_status = saved.writeoff_status;
+        }
+        // Статус сделки сервер пересчитал вместе с деньгами (остаток обнулился
+        // → «Закрыто»). Этап доски обязан совпадать со статусом в базе.
+        var stage = stageFromServerStatus(saved.status);
+        if (stage) card.stage = stage;
+    }
+    // Название статуса сделки → этап доски. Псевдо-этапы «Закрыто»/«Списано»
+    // — как при выписке накладной (applyIssuedFromServer), остальные — по
+    // справочнику статусов, откуда доска берёт этап при загрузке. Неизвестный
+    // статус не трогаем: карточка не должна уехать в несуществующую колонку.
+    function stageFromServerStatus(status) {
+        if (!status) return null;
+        if (status === 'Закрыто') return 'closed';
+        if (status === 'Списано') return 'done';
+        var stages = boardStatuses() || [];
+        for (var i = 0; i < stages.length; i++) {
+            if (stages[i] && stages[i].name === status) return stages[i].id;
+        }
+        var w = writeoffStatus();
+        if (w && w.name === status) return w.id;
+        return null;
+    }
     // Правка полей карточки с откатом: значение меняется в модели сразу (чтобы
     // интерфейс не дёргался), а при отказе сервера возвращается прежнее —
     // раньше локальная правка оставалась, и карточка показывала то, чего в
@@ -352,8 +394,22 @@
     // prev — снимок прежних значений тех же полей.
     function saveCardFields(card, fields, prev, label) {
         return apiMutate('card', { id: Number(card.id), fields: fields })
-            .then(function () {
-                syncCard(card, { documents: true });
+            .then(function (saved) {
+                // Правка суммы сделки меняет остаток и «выписано» — цифры
+                // берём из ответа сервера, иначе карточка показывает старые.
+                var prevStage = card.stage;
+                applyCardMoneyFromServer(card, saved);
+                if (card.stage !== prevStage) {
+                    // Сделка сменила этап (остаток обнулился → «Закрыто»):
+                    // плитка должна переехать в другую колонку, а точечная
+                    // перерисовка оставила бы её в прежней.
+                    refresh();
+                } else {
+                    syncCard(card, { documents: true });
+                }
+                // Шапка дровера печатает «Выписано» и «Осталось выписать» —
+                // без перерисовки в ней остались бы прежние числа.
+                if (activeCard === card && dialog.open) openCard(card);
             })
             .catch(function (err) {
                 Object.keys(prev).forEach(function (k) { card[k] = prev[k]; });

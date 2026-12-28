@@ -1269,7 +1269,11 @@
                     }
                     if (fields.note === '') delete fields.note;
                     if (fields.description === '') delete fields.description;
-                    await window.V2Api.api('/cards/' + payload.id, { method: 'PATCH', body: fields });
+                    // Ответ сервера возвращаем вызывающему: правка суммы
+                    // сделки меняет остаток и «выписано», и без них доска
+                    // оставляла бы прежние цифры до перезагрузки страницы
+                    // (жалоба владельца 28.12.2026).
+                    return await window.V2Api.api('/cards/' + payload.id, { method: 'PATCH', body: fields });
                 } else if (kind === 'card-create') {
                     // Создание сделки с доски. Возвращаем объект карточки из
                     // ответа сервера — доске нужен id новой сделки. Отказ
