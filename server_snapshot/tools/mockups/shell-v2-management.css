@@ -7,7 +7,7 @@
 [data-mgmt] .tbl td.num { white-space: nowrap; }
 /* Поиск в справочниках — это <input class="search-pill">: рамка поля ввода
    обязана набирать ≥3:1 (WCAG 1.4.11), поэтому --border-input. */
-[data-mgmt] .search-pill { min-height: 38px; background: var(--surface); color: var(--text); border: 1px solid var(--border-input); font: inherit; }
+[data-mgmt] .search-pill { min-height: 32px; background: var(--surface); color: var(--text); border: 1px solid var(--border-input); font: inherit; }
 /* Скрытие по роли (пункт 9): атрибут hidden на кнопках и ячейках таблицы
    перебивают авторские display (.btn — inline-flex), поэтому здесь свой
    guard; в собранном site-v2 он дублирует общий

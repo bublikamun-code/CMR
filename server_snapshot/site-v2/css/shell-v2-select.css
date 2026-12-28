@@ -15,14 +15,15 @@ select.kb-select-native { display: none !important; }
 .kb-select-surface .kb-select-trigger,
 #kb-store.kb-select-trigger {
     display: flex; align-items: center; justify-content: space-between; gap: var(--s3);
-    box-sizing: border-box; width: 100%; min-width: 0; min-height: 34px;
-    margin: 0; padding: var(--s2) var(--s2); border: 0;
+    box-sizing: border-box; width: 100%; min-width: 0; min-height: 32px;
+    margin: 0; padding: 0 var(--s2); border: 0;
     border-radius: var(--r-sm, 8px); background: transparent;
     color: var(--text, #1b2a24); font: inherit; line-height: 1.45;
     text-align: start; white-space: normal; cursor: pointer; box-shadow: none;
     touch-action: manipulation;
 }
-#kb-store.kb-select-trigger { min-height: 36px; padding: var(--s2) var(--s3); }
+/* 28.12.2026: триггер селекта — 32px, как остальные контролы ряда. */
+#kb-store.kb-select-trigger { min-height: 32px; padding: 0 var(--s3); }
 .kb-select-value { min-width: 0; overflow-wrap: anywhere; }
 .kb-select-arrow {
     display: block; flex: 0 0 7px; width: 7px; height: 7px; margin: -4px 3px 0;
@@ -351,10 +352,14 @@ select.fprint-select:hover:not(:focus-visible),
     margin: var(--s3) 0 var(--s4);
 }
 .mgmt-field { display: flex; flex-direction: column; gap: var(--s1); font-size: var(--font-ui); font-weight: 600; color: var(--muted); }
-/* Поля админки: рамка — носитель формы (≥3:1), поэтому --border-input. */
+/* Поля админки: рамка — носитель формы (≥3:1), поэтому --border-input.
+   28.12.2026: высота задана явно — 38px, как поля в диалогах. Без этого
+   <select> в форме почты был 26px (у него своё правило padding), а поля
+   ввода — 37px: три поля в одной строке разной высоты. */
 .mgmt-field input, .mgmt-field select {
     font: inherit;
     font-size: var(--font-body);
+    height: 38px;
     color: var(--text);
     background: var(--surface);
     border: 1px solid var(--border-input);

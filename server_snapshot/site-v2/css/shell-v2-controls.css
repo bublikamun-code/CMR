@@ -48,7 +48,9 @@ body:has(#view-board.active) .content { flex: 1; min-height: 0; padding-bottom: 
 }
 .kb-modes::-webkit-scrollbar { display: none; }
 .kb-modes button { flex: none; }
-.kb-modes button { border-radius: var(--r-pill); padding: 8px 12px; color: var(--muted); font-weight: 700; white-space: nowrap; }
+/* 28.12.2026: кнопки режимов — 32px, как кнопки справа (padding 8px давал
+   36px, и группа режимов была на 4px выше «+ Новая сделка»). */
+.kb-modes button { border-radius: var(--r-pill); height: 32px; padding: 0 12px; color: var(--muted); font-weight: 700; white-space: nowrap; }
 .kb-modes button[aria-pressed="true"] { color: var(--text); background: var(--surface); box-shadow: var(--sh-1); }
 .kb-modes button:hover { color: var(--text); }
 .kb-modes .num { color: var(--accent); margin-left: 4px; }

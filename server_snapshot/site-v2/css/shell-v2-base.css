@@ -270,7 +270,11 @@ input, select, textarea { font: inherit; }
 .search-pill {
     display: flex; align-items: center; gap: var(--s2); min-width: 250px;
     background: var(--surface); border: 1px solid var(--border-input); border-radius: var(--r-pill);
-    padding: var(--s2) var(--s2) var(--s2) var(--s4); color: var(--muted); font-size: var(--font-ui);
+    /* 28.12.2026: высота задана явно — 32px. По padding'у высота считалась
+       по-разному в разных разделах (35px у поиска клиентов, 38px у поиска
+       поставщиков), и обе были выше соседних кнопок на 3–6px. */
+    height: 32px; padding: 0 var(--s2) 0 var(--s4);
+    color: var(--muted); font-size: var(--font-ui);
 }
 /* .search-pill — это <input type="search">, его рамка обязана набирать 3:1
    (WCAG 1.4.11). Ховер — обычное затемнение границы до --muted (5.61:1),
@@ -644,6 +648,10 @@ td.trunc { text-overflow: ellipsis; }
 .cal .day[data-cal-day] { cursor: pointer; }
 .cal .day[data-cal-day]:hover { background: var(--surface-3); }
 .cal .day button { display: block; width: 100%; text-align: left; }
+/* «Сегодня» в шапке календаря — кнопка, а не метка: 28.12.2026 приведена к
+   32px, как «← Назад» и «Вперёд →» рядом. Была 24px (пилюля .pill) — в ряду
+   шапки календаря сидели кнопки 32px и пилюля 24px. */
+#cal-today { min-height: 32px; padding: 0 14px; }
 /* Специфичность выше, чем у `.cal .day .n` и `.cal .more`, иначе подсветка
    ховера не перебивала бы базовый цвет. */
 .cal .day button.n:hover, .cal .day button.more:hover { color: var(--accent); }
@@ -759,12 +767,16 @@ html[data-theme="dark"] #view-fin { --fin-muted: #b1b8b1; color-scheme: dark; }
 #view-fin input::placeholder { color: var(--fin-muted); opacity: 1; }
 #view-fin input[type="checkbox"] { width: 24px; height: 24px; flex: 0 0 24px; accent-color: var(--accent); cursor: pointer; }
 #view-fin .fin-check { display: flex; align-items: center; gap: 8px; min-height: 44px; cursor: pointer; }
-#view-fin .fin-tabs .btn, #view-fin .fin-filters .btn { min-height: 40px; white-space: normal; text-align: left; }
+/* 28.12.2026: ряд фильтров и вкладок «Финансов» переведён на общую шкалу
+   32px. Локально тут была своя (40px), и внутри одного ряда оказывались
+   кнопки 32px (поиск, фильтры, экспорт) и селект месяца 40px — тот самый
+   разнобой, на который указал владелец. */
+#view-fin .fin-tabs .btn, #view-fin .fin-filters .btn { min-height: 32px; white-space: normal; text-align: left; }
 /* Системные селекты в ряду фильтров (месяц, сортировка) — канонический
    kb-select в геометрии чипов: та же высота и капсула, иначе голый нативный
    контрол ломает ряд. Вне .fin-filters поверхность остаётся прямоугольной. */
-#view-fin .fin-filters .kb-select-surface { min-height: 40px; border-radius: var(--r-pill); }
-#view-fin .fin-filters .kb-select-trigger { min-height: 38px; padding: 0 16px; border-radius: var(--r-pill); }
+#view-fin .fin-filters .kb-select-surface { min-height: 32px; border-radius: var(--r-pill); }
+#view-fin .fin-filters .kb-select-trigger { min-height: 32px; padding: 0 16px; border-radius: var(--r-pill); }
 /* Раскрывающийся поиск (лупа → поле с живой фильтрацией) — плоский
    контрол в стиле kb-search доски: один ряд, одно поле и один крестик.
    Закрыт — иконка-кружок 32px; открыт — капсула в рост чипов. Переходы
