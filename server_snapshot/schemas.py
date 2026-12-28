@@ -277,6 +277,45 @@ class ClientPaymentCreate(BaseModel):
         return v if v in ("наличные", "карта", "рс") else None
 
 
+class ClientPaymentUpdate(BaseModel):
+    """Правка прихода денег клиента (решение владельца 28.12.2026).
+
+    Поле, которого нет в теле запроса, НЕ меняется. Явный null:
+      card_id  — отвязать приход от сделки;
+      note     — очистить примечание;
+      method   — очистить способ оплаты;
+      paid_at  — очистить дату платежа (сервер это запрещает: по paid_at
+                 считается касса дня, приход без даты из неё выпадает).
+    """
+    amount: Optional[float] = None
+    paid_at: Optional[date] = None
+    method: Optional[str] = None
+    note: Optional[str] = None
+    card_id: Optional[int] = None
+
+    @field_validator("amount", mode="before")
+    @classmethod
+    def amount_positive(cls, v):
+        if v is None:
+            return v
+        return validate_money(v, field_name="Сумма прихода", allow_zero=False)
+
+    @field_validator("method")
+    @classmethod
+    def method_normalized(cls, v):
+        # В отличие от создания, неизвестный способ оплаты — ошибка, а не
+        # молчаливое обнуление: человек правил строку и должен увидеть, что
+        # «перевод» в системе не значится.
+        if v is None:
+            return v
+        v = v.strip().lower()
+        if not v:
+            return None
+        if v not in ("наличные", "карта", "рс"):
+            raise ValueError("Способ оплаты: наличные, карта или рс")
+        return v
+
+
 class ClientPaymentResponse(BaseModel):
     id: int
     client_id: int
@@ -330,6 +369,14 @@ class ClientBalanceResponse(BaseModel):
     refunds_total: float = 0.0     # Σ сторно-возвратов
     deals_total: float             # Σ total_amount неудалённых карточек
     paid_on_cards: float           # Σ paid_amount (сколько счетов закрыто)
+    # Позиция по ПРЕДЪЯВЛЕННЫМ сделкам — по ним выписана накладная либо сделка
+    # в «Сборке». Решение владельца 28.12.2026: «в недоплаты должны попадать
+    # только выписанные или карточки находящиеся в сборке». Сделки, которые
+    # клиенту ещё не предъявлены, в неё не входят.
+    presented_balance: float = 0.0     # касса − суммы предъявленных сделок
+    presented_deals_total: float = 0.0 # Σ сумм предъявленных сделок
+    presented_paid: float = 0.0        # Σ оплаты по предъявленным сделкам
+    presented_debt: float = 0.0        # недоплата по предъявленным сделкам
     payments: List[ClientPaymentResponse] = []
     allocations: List[ClientPaymentAllocationResponse] = []
     model_config = ConfigDict(from_attributes=True)
@@ -344,10 +391,12 @@ class ClientBalanceRow(BaseModel):
     cash: float                    # касса клиента: реальные деньги (взносы − возвраты)
     deals_total: float             # Σ сумм неудалённых сделок
     paid_on_cards: float           # Σ оплат по сделкам
-    balance: float                 # переплата (+) / недоплата (−): касса − суммы сделок
+    balance: float                 # переплата (+) / недоплата (−): касса − суммы предъявленных сделок
     available: float               # свободные деньги: чем можно закрыть сделку из баланса (не бывает < 0)
     shortfall: float = 0.0         # нехватка кассы: зачтено больше, чем в кассе (приходы не заведены)
-    debt: float                    # недоплата по сделкам: Σ (сумма − оплачено)
+    debt: float                    # недоплата по предъявленным сделкам: Σ (сумма − оплачено)
+    presented_deals_total: float = 0.0  # Σ сумм предъявленных сделок (выписанные или «Сборка»)
+    presented_paid: float = 0.0         # Σ оплаты по предъявленным сделкам
 
 
 # Волна C (24.10): атомарная оплата карточки — «деньги в кассу + привязка к

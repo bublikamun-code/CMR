@@ -181,16 +181,28 @@ def test_available_keeps_overpayment_above_card_sum(client, manager, db, make_ca
 # 3. Отчёт «Переплаты и недоплаты»
 # ---------------------------------------------------------------------------
 
-def test_client_balances_report(client, manager, db, make_card):
-    """GET /clients/balances — переплаты и недоплаты по клиентам."""
+def test_client_balances_report(client, manager, db, make_card, make_transaction):
+    """GET /clients/balances — переплаты и недоплаты по клиентам.
+
+    В счёт позиции клиента входят только ПРЕДЪЯВЛЕННЫЕ сделки — по ним
+    выписана накладная либо сделка в «Сборке» (решение владельца
+    28.12.2026: «в недоплаты должны попадать только выписанные или карточки
+    находящиеся в сборке»).
+    """
     _, h = manager
     cl = _client_row(db, name="ООО «Пауза»")
-    # Клиент заплатил 3 087,81, а сделка стоит 491,43 → переплата 2 596,38.
+    # Клиент заплатил 3 087,81, а выписанная сделка стоит 491,43 →
+    # переплата 2 596,38.
     _payment_row(db, cl.id, 3087.81)
-    make_card(title="ООО «Мехаренда»", total_amount=491.43, paid_amount=491.43,
-              client_id=cl.id, status="Закрыто")
-    # Вторая сделка не оплачена → недоплата 1 000,00.
-    make_card(title="Долг", total_amount=1000.0, paid_amount=0.0,
+    written = make_card(title="ООО «Мехаренда»", total_amount=491.43, paid_amount=491.43,
+                        client_id=cl.id, status="Закрыто")
+    make_transaction(written, amount=491.43, invoice_number="ТН-1", invoice_date="2026-12-01")
+    # Вторая сделка выписана, но не оплачена → недоплата 1 000,00.
+    debt_card = make_card(title="Долг", total_amount=1000.0, paid_amount=0.0,
+                          client_id=cl.id, status="На списание")
+    make_transaction(debt_card, amount=1000.0, invoice_number="ТН-2", invoice_date="2026-12-02")
+    # Сделка в работе клиенту ещё не предъявлена — в недоплату не входит.
+    make_card(title="В работе", total_amount=5000.0, paid_amount=0.0,
               client_id=cl.id, status="В работе")
 
     r = client.get("/clients/balances", headers=h)
@@ -199,15 +211,52 @@ def test_client_balances_report(client, manager, db, make_card):
     row = next(x for x in rows if x["client_id"] == cl.id)
 
     assert round(float(row["cash"]), 2) == 3087.81
-    assert round(float(row["deals_total"]), 2) == 1491.43
+    assert round(float(row["deals_total"]), 2) == 1491.43, \
+        "в счёт входят только выписанные сделки"
     assert round(float(row["paid_on_cards"]), 2) == 491.43
-    # Переплата: касса минус суммы сделок.
+    # Переплата: касса минус суммы предъявленных сделок.
     assert round(float(row["balance"]), 2) == 1596.38
-    # Недоплата: по сделкам, которые не оплачены.
+    # Недоплата: по предъявленным сделкам, которые не оплачены.
     assert round(float(row["debt"]), 2) == 1000.0
     # Свободные деньги: касса минус зачтённое (оплата по сделкам, но не
     # больше их суммы) — 491,43 оплаченной сделки из 3 087,81.
     assert round(float(row["available"]), 2) == 2596.38
+
+
+def test_client_balances_counts_assembly_deal(client, manager, db, make_card):
+    """Сделка в «Сборке» входит в недоплату: товар собран, скоро будет выписан."""
+    _, h = manager
+    cl = _client_row(db, name="ООО «Сборка»")
+    _payment_row(db, cl.id, 0.0 + 100.0)
+    make_card(title="В сборке", total_amount=4471.03, paid_amount=0.0,
+              client_id=cl.id, status="Сборка")
+
+    r = client.get("/clients/balances", headers=h)
+    row = next(x for x in r.json() if x["client_id"] == cl.id)
+    assert round(float(row["deals_total"]), 2) == 4471.03
+    assert round(float(row["balance"]), 2) == -4371.03, \
+        "недоплата по сделке в сборке должна попадать в отчёт"
+    assert round(float(row["debt"]), 2) == 4471.03
+
+
+def test_client_balance_ignores_unpresented_deal(client, manager, db, make_card):
+    """Непредъявленная сделка («В работе») не создаёт нехватку и недоплату."""
+    _, h = manager
+    cl = _client_row(db, name="ООО «В работе»")
+    _payment_row(db, cl.id, 100.0)
+    make_card(title="В работе", total_amount=5000.0, paid_amount=0.0,
+              client_id=cl.id, status="В работе")
+
+    bal = client.get(f"/clients/{cl.id}/balance", headers=h).json()
+    # Позиция по предъявленным сделкам — пустая: сделку клиенту ещё не
+    # выписывали, обязательств нет.
+    assert round(float(bal["presented_deals_total"]), 2) == 0.0, \
+        "непредъявленная сделка не входит в позицию клиента"
+    assert round(float(bal["presented_balance"]), 2) == 100.0
+    assert round(float(bal["presented_debt"]), 2) == 0.0
+    # Факты по всем сделкам клиента при этом остаются: сделка есть, она в работе.
+    assert round(float(bal["deals_total"]), 2) == 5000.0
+    assert round(float(bal["balance"]), 2) == -4900.0
 
 
 def test_client_balances_route_is_not_client_id(client, manager):
@@ -216,3 +265,160 @@ def test_client_balances_route_is_not_client_id(client, manager):
     r = client.get("/clients/balances", headers=h)
     assert r.status_code == 200, r.text
     assert isinstance(r.json(), list)
+
+
+# ---------------------------------------------------------------------------
+# 4. Правка прихода денег клиента (решение владельца 28.12.2026)
+# ---------------------------------------------------------------------------
+
+def test_patch_client_payment_changes_amount(client, admin, db):
+    """Правка суммы прихода меняет кассу клиента."""
+    _, h = admin
+    cl = _client_row(db)
+    payment = _payment_row(db, cl.id, 100.0)
+
+    r = client.patch(f"/clients/{cl.id}/payments/{payment.id}", headers=h,
+                     json={"amount": 250.5})
+    assert r.status_code == 200, r.text
+    assert round(float(r.json()["amount"]), 2) == 250.5
+
+    bal = client.get(f"/clients/{cl.id}/balance", headers=h).json()
+    assert round(float(bal["payments_total"]), 2) == 250.5, \
+        "касса должна следовать за правкой прихода"
+
+
+def test_patch_client_payment_updates_date_method_note(client, admin, db):
+    """Дата, способ оплаты и примечание правятся."""
+    _, h = admin
+    cl = _client_row(db)
+    payment = _payment_row(db, cl.id, 100.0)
+
+    r = client.patch(f"/clients/{cl.id}/payments/{payment.id}", headers=h, json={
+        "paid_at": "2026-12-01",
+        "method": "наличные",
+        "note": "приход по накладной ТН-1",
+    })
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert str(body["paid_at"])[:10] == "2026-12-01"
+    assert body["method"] == "наличные"
+    assert body["note"] == "приход по накладной ТН-1"
+
+
+def test_patch_client_payment_rejects_refund(client, admin, db):
+    """Возврат не редактируется — его оформляют отдельной операцией."""
+    _, h = admin
+    cl = _client_row(db)
+    refund = models.ClientPayment(
+        client_id=cl.id, amount=50.0, kind="refund", note="Возврат прихода #1",
+    )
+    db.add(refund)
+    db.commit()
+    db.refresh(refund)
+
+    r = client.patch(f"/clients/{cl.id}/payments/{refund.id}", headers=h, json={"amount": 10.0})
+    assert r.status_code == 400, r.text
+    assert "возврат" in r.text.lower()
+
+
+def test_patch_client_payment_below_allocation_is_blocked(client, admin, db, make_card):
+    """Сумму прихода, по которому закрыта сделка, уменьшить нельзя."""
+    _, h = admin
+    cl = _client_row(db)
+    card = make_card(title="Сделка", total_amount=491.43, paid_amount=491.43,
+                     client_id=cl.id, status="Закрыто")
+    payment = _payment_row(db, cl.id, 491.43)
+    _allocation(db, cl.id, card.id, 491.43, payment_id=payment.id, source="cash")
+
+    r = client.patch(f"/clients/{cl.id}/payments/{payment.id}", headers=h, json={"amount": 100.0})
+    assert r.status_code == 409, r.text
+    assert "закрыта сделка" in r.text
+
+
+def test_patch_client_payment_rejects_rebinding_used_payment(client, admin, db, make_card):
+    """Приход, зачтённый в сделку, перепривязать нельзя."""
+    _, h = admin
+    cl = _client_row(db)
+    card = make_card(title="Сделка", total_amount=491.43, paid_amount=491.43,
+                     client_id=cl.id, status="Закрыто")
+    other = make_card(title="Другая", total_amount=100.0, client_id=cl.id, status="В работе")
+    payment = _payment_row(db, cl.id, 491.43)
+    _allocation(db, cl.id, card.id, 491.43, payment_id=payment.id, source="cash")
+
+    r = client.patch(f"/clients/{cl.id}/payments/{payment.id}", headers=h,
+                     json={"card_id": other.id})
+    assert r.status_code == 409, r.text
+    assert "зачтён" in r.text
+
+
+def test_patch_client_payment_rebinds_free_payment(client, admin, db, make_card):
+    """Приход без привязок можно перепривязать на другую сделку клиента."""
+    _, h = admin
+    cl = _client_row(db)
+    card = make_card(title="Сделка", total_amount=491.43, client_id=cl.id, status="Закрыто")
+    payment = _payment_row(db, cl.id, 491.43)
+
+    r = client.patch(f"/clients/{cl.id}/payments/{payment.id}", headers=h,
+                     json={"card_id": card.id})
+    assert r.status_code == 200, r.text
+    assert r.json()["card_id"] == card.id
+
+
+def test_patch_client_payment_rejects_foreign_deal(client, admin, db, make_card):
+    """Сделку чужого клиента привязать нельзя."""
+    _, h = admin
+    cl = _client_row(db, name="ООО «Свой»")
+    other = _client_row(db, name="ООО «Чужой»")
+    card = make_card(title="Сделка чужого", total_amount=100.0, client_id=other.id,
+                     status="В работе")
+    payment = _payment_row(db, cl.id, 100.0)
+
+    r = client.patch(f"/clients/{cl.id}/payments/{payment.id}", headers=h,
+                     json={"card_id": card.id})
+    # Сделка чужого клиента для этого прихода не существует — 404 от поиска
+    # сделки с фильтром по клиенту.
+    assert r.status_code == 404, r.text
+
+
+def test_patch_client_payment_requires_admin(client, manager, db):
+    """Правка прихода — деньги: доступна админу, не менеджеру."""
+    _, h = manager
+    cl = _client_row(db)
+    payment = _payment_row(db, cl.id, 100.0)
+
+    r = client.patch(f"/clients/{cl.id}/payments/{payment.id}", headers=h, json={"amount": 5.0})
+    assert r.status_code == 403, r.text
+
+
+def test_patch_client_payment_rejects_unknown_method(client, admin, db):
+    """Неизвестный способ оплаты — ошибка, а не молчаливое обнуление."""
+    _, h = admin
+    cl = _client_row(db)
+    payment = _payment_row(db, cl.id, 100.0)
+
+    r = client.patch(f"/clients/{cl.id}/payments/{payment.id}", headers=h,
+                     json={"method": "перевод"})
+    assert r.status_code == 422, r.text
+
+
+def test_patch_client_payment_allows_amount_edit_when_card_unchanged(client, admin, db, make_card):
+    """Та же сделка в теле — не перепривязка: сумму править можно.
+
+    Форма правки присылает все поля разом, поэтому сервер не должен рубить
+    правку суммы из-за «перепривязки», если сделка не менялась.
+    """
+    _, h = admin
+    cl = _client_row(db)
+    card = make_card(title="Сделка", total_amount=491.43, paid_amount=491.43,
+                     client_id=cl.id, status="Закрыто")
+    payment = _payment_row(db, cl.id, 491.43)
+    _allocation(db, cl.id, card.id, 491.43, payment_id=payment.id, source="cash")
+    db.query(models.ClientPayment).filter(models.ClientPayment.id == payment.id).update(
+        {"card_id": card.id})
+    db.commit()
+
+    r = client.patch(f"/clients/{cl.id}/payments/{payment.id}", headers=h,
+                     json={"amount": 700.0, "card_id": card.id})
+    assert r.status_code == 200, r.text
+    assert round(float(r.json()["amount"]), 2) == 700.0
+    assert r.json()["card_id"] == card.id

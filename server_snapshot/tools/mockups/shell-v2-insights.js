@@ -1251,7 +1251,12 @@
             line.textContent = errorMessage;
             return;
         }
-        var cents = Math.round(bal.balance * 100);
+        // Позиция — по ПРЕДЪЯВЛЕННЫМ сделкам (выписанные накладной или
+        // «Сборка»): невыписанные сделки в работе клиенту ещё не предъявлены
+        // и в долг не входят (решение владельца 28.12.2026). Fallback на
+        // balance — для сервера без новых полей.
+        var position = bal.presented_balance != null ? bal.presented_balance : bal.balance;
+        var cents = Math.round(position * 100);
         line.textContent = cents > 0 ? fmtKop(cents) + ' BYN — переплата клиента'
             : cents < 0 ? fmtKop(cents) + ' BYN — долг клиента'
             : '0,00 BYN';
@@ -1561,12 +1566,17 @@
         var host = drawer.querySelector('#cl-ledger');
         if (!host) return;
         var rows = [];
+        // Приходы клиента можно править (решение владельца 28.12.2026): сумма,
+        // дата, способ оплаты, примечание и привязка к сделке. Возвраты не
+        // правятся — их оформляют отдельной операцией.
+        ledgerPayments = {};
         (bal.payments || []).forEach(function (p) {
             var d = (p.paid_at || p.created_at || '').slice(0, 10);
             if (p.kind === 'refund') {
                 rows.push({ d: d, t: 'Возврат ' + p.amount + ' BYN' + (p.method ? ' (' + p.method + ')' : ''), sub: (p.note || ''), sign: -1, ts: p.created_at || '' });
             } else {
-                rows.push({ d: d, t: 'Взнос +' + p.amount + ' BYN' + (p.method ? ' (' + p.method + ')' : '') + (p.card_id ? ' · по сделке #' + p.card_id : ''), sub: (p.note || ''), sign: 1, ts: p.created_at || '' });
+                ledgerPayments[p.id] = p;
+                rows.push({ d: d, t: 'Взнос +' + p.amount + ' BYN' + (p.method ? ' (' + p.method + ')' : '') + (p.card_id ? ' · по сделке #' + p.card_id : ''), sub: (p.note || ''), sign: 1, ts: p.created_at || '', pid: p.id });
             }
         });
         (bal.allocations || []).forEach(function (a) {
@@ -1592,10 +1602,127 @@
             '<div class="sub">касса ' + (bal.payments_total || 0) + ' BYN · свободно ' + (bal.available || 0) + ' BYN · привязано ' + (bal.paid_on_cards || 0) + ' BYN</div></span></div>' +
             rows.slice(0, 15).map(function (r) {
                 return '<div class="trow' + (r.dim ? ' done' : '') + '"><span class="grow"><span class="t">' + esc(r.t) + '</span>' +
-                    '<div class="sub">' + esc(r.d) + (r.sub ? ' · ' + esc(r.sub) : '') + '</div></span></div>';
+                    '<div class="sub">' + esc(r.d) + (r.sub ? ' · ' + esc(r.sub) : '') + '</div></span>' +
+                    (r.pid ? '<button type="button" class="btn btn-ghost btn-sm" data-cl-pay-edit="' + esc(r.pid) + '">Изменить</button>' : '') +
+                    '</div>';
             }).join('') +
             (rows.length > 15 ? '<p class="fin-note">Показаны последние 15 из ' + rows.length + '</p>' : '');
     }
+
+    // Правка прихода денег клиента (решение владельца 28.12.2026): сумма,
+    // дата платежа, способ оплаты, примечание и привязка к сделке.
+    // Сервер сам откажет, если приход уже зачтён в сделку (сумму уменьшить
+    // или перепривязать нельзя) — тогда показываем его сообщение.
+    var ledgerPayments = {};
+    var payDialog = null;
+    var payResolve = null;
+    var payOpener = null;
+    function ensurePaymentDialog() {
+        if (payDialog) return payDialog;
+        payDialog = document.createElement('dialog');
+        payDialog.id = 'cl-pay-dialog';
+        payDialog.className = 'v2-form-dialog';
+        payDialog.setAttribute('aria-labelledby', 'cl-pay-dialog-title');
+        payDialog.addEventListener('close', function () {
+            var resolve = payResolve;
+            payResolve = null;
+            if (resolve) resolve(null);
+            if (payOpener && payOpener.isConnected) payOpener.focus();
+            payOpener = null;
+            payDialog.innerHTML = '';
+        });
+        document.body.append(payDialog);
+        return payDialog;
+    }
+    // clientKey — ключ клиента во фронте («cl-16»), clientId — его номер в БД
+    // (нужен для запросов к API). Сделки берём из общих данных CRM: во втором
+    // IIFE своего clientDeals нет (он живёт в первом).
+    function openPaymentForm(payment, clientId, clientKey, opener) {
+        if (!window.V2Api || !window.V2Api.token()) {
+            toast('Доступно только при подключении к CRM.', true);
+            return Promise.resolve(null);
+        }
+        var dlg = ensurePaymentDialog();
+        payOpener = opener || null;
+        var deals = ((window.KBData && window.KBData.cards) || []).filter(function (c) {
+            return String(c.clientId) === String(clientKey);
+        });
+        var method = payment.method || '';
+        var paidDate = String(payment.paid_at || '').slice(0, 10);
+        dlg.innerHTML = '<form id="cl-pay-form"><h2 id="cl-pay-dialog-title">Изменение прихода #' + esc(payment.id) + '</h2>' +
+            '<div class="mgmt-fields">' +
+            '<label for="cl-pay-amount"><span>Сумма, BYN*</span><input id="cl-pay-amount" name="amount" type="number" step="0.01" min="0.01" required value="' + esc(payment.amount) + '"></label>' +
+            '<label for="cl-pay-date"><span>Дата платежа</span><input id="cl-pay-date" name="paid_at" type="date" value="' + esc(paidDate) + '"></label>' +
+            '<label for="cl-pay-method"><span>Способ оплаты</span><select id="cl-pay-method" name="method">' +
+            ['', 'наличные', 'карта', 'рс'].map(function (m) {
+                return '<option value="' + esc(m) + '"' + (m === method ? ' selected' : '') + '>' + (m || '— не указан —') + '</option>';
+            }).join('') + '</select></label>' +
+            '<label for="cl-pay-card"><span>Сделка</span><select id="cl-pay-card" name="card_id">' +
+            '<option value="">— без сделки —</option>' +
+            deals.map(function (c) {
+                var v = String(c.id);
+                return '<option value="' + esc(v) + '"' + (String(payment.card_id || '') === v ? ' selected' : '') + '>' + esc(c.id) + ' · ' + esc(c.title) + '</option>';
+            }).join('') + '</select></label>' +
+            '<label for="cl-pay-note"><span>Примечание</span><input id="cl-pay-note" name="note" type="text" value="' + esc(payment.note || '') + '"></label>' +
+            '</div>' +
+            '<p id="cl-pay-error" role="alert"></p>' +
+            '<div class="mgmt-actions"><button class="btn btn-ghost" type="button" data-cl-pay-cancel>Отмена</button>' +
+            '<button class="btn btn-ghost" type="submit">Сохранить</button></div></form>';
+        dlg.querySelector('[data-cl-pay-cancel]').addEventListener('click', function () { dlg.close(); });
+        dlg.querySelector('#cl-pay-form').addEventListener('submit', function (event) {
+            event.preventDefault();
+            var amountRaw = String(event.target.querySelector('#cl-pay-amount').value || '').replace(/\s|\u00a0/g, '').replace(',', '.');
+            var amount = parseFloat(amountRaw);
+            if (!isFinite(amount) || amount <= 0) {
+                dlg.querySelector('#cl-pay-error').textContent = 'Укажите сумму больше нуля.';
+                return;
+            }
+            var date = String(event.target.querySelector('#cl-pay-date').value || '').trim();
+            var cardRaw = String(event.target.querySelector('#cl-pay-card').value || '').trim();
+            var body = {
+                amount: amount,
+                method: String(event.target.querySelector('#cl-pay-method').value || '').trim() || null,
+                note: String(event.target.querySelector('#cl-pay-note').value || '').trim(),
+                card_id: cardRaw ? Number(cardRaw) : null
+            };
+            // Пустая дата — оставляем прежнюю: сервер не даёт очистить дату
+            // платежа (по ней считается касса дня).
+            if (date) body.paid_at = date;
+            var resolve = payResolve;
+            payResolve = null;
+            dlg.close();
+            if (resolve) resolve(body);
+        });
+        var promise = new Promise(function (resolve) { payResolve = resolve; });
+        dlg.showModal();
+        dlg.querySelector('#cl-pay-amount').focus();
+        return promise;
+    }
+
+    // Правка прихода из ленты денег клиента.
+    document.addEventListener('click', function (event) {
+        var btn = event.target.closest('[data-cl-pay-edit]');
+        if (!btn) return;
+        var drawer = document.getElementById('cl-drawer');
+        if (!drawer) return;
+        var clientKey = String(drawer.dataset.clientId || '');
+        var clientId = numeric(clientKey);
+        var payment = ledgerPayments[Number(btn.dataset.clPayEdit)];
+        if (!payment || !clientId) return;
+        openPaymentForm(payment, clientId, clientKey, btn).then(function (body) {
+            if (!body) return;
+            window.V2Api.api('/clients/' + clientId + '/payments/' + payment.id, {
+                method: 'PATCH',
+                body: body
+            }).then(function () {
+                toast('Приход #' + payment.id + ' изменён.');
+                insightsBalance.invalidate();
+                refreshAll();
+            }).catch(function (e2) {
+                toast('Не изменено: ' + humanErrorText(e2, 'ошибка'), true);
+            });
+        });
+    });
 
     // Drawer: баланс кассы + приём оплаты. Перерисовывается при смене клиента.
     function onDrawerChange() {
@@ -1643,11 +1770,15 @@
             delete body.dataset.balanceLoading;
             updateCashLine(drawer, clientId, bal);
             var el = block.querySelector('[data-cl-balance]');
+            // Долг и позиция — по предъявленным сделкам (как в отчёте
+            // «Контроль»), деньги — по кассе клиента целиком.
+            var position = bal.presented_balance != null ? bal.presented_balance : bal.balance;
+            var clientDebt = bal.presented_debt != null ? bal.presented_debt : bal.debt;
             el.textContent = 'Касса клиента: ' + fmtKop(Math.round(bal.payments_total * 100)) + ' BYN' +
                 ' · свободно ' + fmtKop(Math.round(bal.available * 100)) + ' BYN' +
                 ' · привязано к сделкам ' + fmtKop(Math.round(bal.paid_on_cards * 100)) + ' BYN' +
-                (bal.debt ? ' · долг по сделкам ' + fmtKop(Math.round(bal.debt * 100)) + ' BYN' : '') +
-                (bal.balance > 0 ? ' — переплата клиента' : bal.balance < 0 ? ' — долг клиента' : '');
+                (clientDebt ? ' · долг по сделкам ' + fmtKop(Math.round(clientDebt * 100)) + ' BYN' : '') +
+                (position > 0 ? ' — переплата клиента' : position < 0 ? ' — долг клиента' : '');
             renderClientLedger(drawer, bal);
         }).catch(function (err) {
             // B1 fix: не глотаем ошибку — показываем состояние и даём повторить.

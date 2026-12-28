@@ -4,7 +4,7 @@ import re
 from typing import List
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
-from sqlalchemy import case, func, or_
+from sqlalchemy import and_, case, func, or_
 from sqlalchemy.orm import Session, selectinload
 
 import models
@@ -151,53 +151,51 @@ def client_balances(db: Session = Depends(get_db), current_user: models.User = D
         .all()
     )
 
-    # Сделки: суммы, оплаты, недоплата (Σ max(0, сумма − оплачено)) и
-    # зачтённое из кассы (Σ min(оплачено, сумма)).
-    cards_agg = {
-        row[0]: (row[1], row[2], row[3], row[4])
-        for row in db.query(
-            models.Card.client_id,
-            func.coalesce(func.sum(func.coalesce(models.Card.total_amount, 0)), 0),
-            func.coalesce(func.sum(func.coalesce(models.Card.paid_amount, 0)), 0),
-            func.coalesce(func.sum(
-                case(
-                    (
-                        func.coalesce(models.Card.total_amount, 0)
-                        > func.coalesce(models.Card.paid_amount, 0),
-                        func.coalesce(models.Card.total_amount, 0)
-                        - func.coalesce(models.Card.paid_amount, 0),
-                    ),
-                    else_=0,
-                )
-            ), 0),
-            func.coalesce(func.sum(
-                case(
-                    (
-                        func.coalesce(models.Card.paid_amount, 0)
-                        < func.coalesce(models.Card.total_amount, 0),
-                        func.coalesce(models.Card.paid_amount, 0),
-                    ),
-                    else_=func.coalesce(models.Card.total_amount, 0),
-                )
-            ), 0),
-        )
-        .filter(
-            models.Card.client_id.in_(cids),
-            models.Card.is_deleted == False,  # noqa: E712
-            tenant_predicate(models.Card, current_user),
-        )
-        .group_by(models.Card.client_id)
-        .all()
-    }
+    # Сделки клиентов: одна выборка карточек, дальше суммы в Python.
+    # Так формула позиции клиента («предъявленные» сделки — выписанные
+    # накладной или «Сборка») совпадает с _client_balance_payload, а не
+    # расходится с ней второй копией в SQL.
+    card_rows = db.query(
+        models.Card.id,
+        models.Card.client_id,
+        models.Card.total_amount,
+        models.Card.paid_amount,
+        models.Card.status,
+    ).filter(
+        models.Card.client_id.in_(cids),
+        models.Card.is_deleted == False,  # noqa: E712
+        tenant_predicate(models.Card, current_user),
+    ).all()
+    issued_ids = _issued_card_ids(db, current_user)
+    # По клиенту: предъявленные сделки (deals/paid/debt) и зачтённое из
+    # кассы по ВСЕМ сделкам (allocated) — деньги, занятые любой сделкой,
+    # свободными не являются.
+    cards_agg = {}
+    for row in card_rows:
+        card_id, client_id, total_amount, paid_amount, status = row
+        total = round(float(total_amount or 0), 2)
+        paid = round(float(paid_amount or 0), 2)
+        entry = cards_agg.setdefault(client_id, {
+            "deals": 0.0, "paid": 0.0, "debt": 0.0, "allocated": 0.0,
+            "presented_deals": 0.0, "presented_paid": 0.0, "presented_debt": 0.0,
+        })
+        entry["allocated"] += min(paid, total)
+        entry["deals"] += total
+        entry["paid"] += paid
+        entry["debt"] += max(0.0, round(total - paid, 2))
+        if card_id in issued_ids or (status or "") == _ASSEMBLY_STATUS:
+            entry["presented_deals"] += total
+            entry["presented_paid"] += paid
+            entry["presented_debt"] += max(0.0, round(total - paid, 2))
 
     rows = []
     for c in clients:
         cash = round(float(payments_agg.get(c.id, 0)), 2)
-        deals, paid, debt, allocated = cards_agg.get(c.id, (0.0, 0.0, 0.0, 0.0))
-        deals = round(float(deals or 0), 2)
-        paid = round(float(paid or 0), 2)
-        debt = round(float(debt or 0), 2)
-        allocated = round(float(allocated or 0), 2)
+        entry = cards_agg.get(c.id) or {}
+        deals = round(float(entry.get("presented_deals") or 0), 2)
+        paid = round(float(entry.get("presented_paid") or 0), 2)
+        debt = round(float(entry.get("presented_debt") or 0), 2)
+        allocated = round(float(entry.get("allocated") or 0), 2)
         raw_available = round(cash - allocated, 2)
         rows.append(schemas.ClientBalanceRow(
             client_id=c.id,
@@ -206,10 +204,14 @@ def client_balances(db: Session = Depends(get_db), current_user: models.User = D
             deals_total=deals,
             paid_on_cards=paid,
             # Переплата (+) / недоплата (−): деньги клиента против суммы
-            # его сделок. При уменьшении суммы сделки разница уходит сюда —
-            # остаток остаётся на балансе клиента (решение владельца
-            # 28.12.2026).
+            # ПРЕДЪЯВЛЕННЫХ сделок (выписанные накладной или «Сборка»).
+            # При уменьшении суммы сделки разница уходит сюда — остаток
+            # остаётся на балансе клиента (решение владельца 28.12.2026).
             balance=round(cash - deals, 2),
+            # Позиция по предъявленным сделкам (выписанные или «Сборка»).
+            presented_deals_total=deals,
+            presented_paid=paid,
+            presented_debt=debt,
             # Свободных денег не бывает отрицательным; нехватка кассы —
             # отдельная величина (учётный пробел: приходы за старые периоды
             # не заведены).
@@ -388,6 +390,54 @@ def get_client_versions(client_id: int, db: Session = Depends(get_db), current_u
 # уменьшение баланса происходит само через рост paid_amount карточки.
 # ============================================================
 
+# --- Сделки, предъявленные клиенту ----------------------------------------
+#
+# Позиция клиента (переплата/недоплата) считается НЕ по всем его сделкам, а
+# по тем, что уже предъявлены: по ним выписана накладная (номер накладной
+# ИЛИ складское списание — ровно та же формула, что «выписано» на доске,
+# services/writeoffs.py:_issued_sum) либо сделка в статусе «Сборка» (товар
+# собран, скоро будет выписан).
+#
+# Решение владельца 28.12.2026: «в недоплаты должны попадать только выписанные
+# или карточки находящиеся в сборке». Сделки «В работе» и «Ждет оплаты»
+# клиенту ещё не предъявлены — до них у него нет обязательств, и из отчёта
+# они убираются.
+_ASSEMBLY_STATUS = "Сборка"
+
+
+def _issued_card_ids(db: Session, current_user, card_ids=None) -> set:
+    """id сделок, по которым выписана накладная.
+
+    Тот же признак «выписанного», что и на доске списания: номер накладной
+    ИЛИ складской флаг. Записи-документы (is_document=True) — копии, они не
+    считаются.
+    """
+    query = db.query(models.Transaction.card_id).filter(
+        models.Transaction.is_document == False,  # noqa: E712
+        models.Transaction.card_id.isnot(None),
+        tenant_predicate(models.Transaction, current_user),
+        or_(
+            models.Transaction.is_warehouse_writeoff.is_(True),
+            and_(
+                models.Transaction.invoice_number.isnot(None),
+                models.Transaction.invoice_number != "",
+            ),
+        ),
+    )
+    if card_ids is not None:
+        query = query.filter(models.Transaction.card_id.in_(card_ids))
+    return {row[0] for row in query.distinct().all()}
+
+
+def _client_counted_cards(db: Session, cards: list, current_user) -> list:
+    """Сделки, по которым считается позиция клиента (переплата/недоплата)."""
+    if not cards:
+        return []
+    issued = _issued_card_ids(db, current_user, [c.id for c in cards])
+    return [c for c in cards
+            if c.id in issued or (c.status or "") == _ASSEMBLY_STATUS]
+
+
 def _client_balance_payload(db: Session, client_id: int, current_user) -> dict:
     payments = tenant_query(db, models.ClientPayment, current_user).filter(
         models.ClientPayment.client_id == client_id
@@ -400,9 +450,22 @@ def _client_balance_payload(db: Session, client_id: int, current_user) -> dict:
         models.Card.client_id == client_id,
         models.Card.is_deleted == False,  # noqa: E712
     ).all()
+    # Позиция клиента — по сделкам, которые ему уже предъявлены (выписанные
+    # или «Сборка»). Непредъявленные сделки («В работе», «Ждет оплаты») в
+    # счёт не входят: до них у клиента нет обязательств.
+    counted = _client_counted_cards(db, cards, current_user)
+    presented_deals_total = round(sum(float(c.total_amount or 0) for c in counted), 2)
+    presented_paid = round(sum(float(c.paid_amount or 0) for c in counted), 2)
+    # Недоплата по предъявленным сделкам.
+    presented_debt = round(sum(
+        max(0.0, round(float(c.total_amount or 0) - float(c.paid_amount or 0), 2))
+        for c in counted
+    ), 2)
+    # Суммы и оплаты по ВСЕМ сделкам клиента — это факты его сделок («сколько
+    # счетов закрыто»), они нужны дроверу и не зависят от того, предъявлена
+    # сделка клиенту или ещё нет.
     deals_total = round(sum(float(c.total_amount or 0) for c in cards), 2)
     paid_on_cards = round(sum(float(c.paid_amount or 0) for c in cards), 2)
-    # Недоплата: сколько клиент должен по своим сделкам (сумма минус оплата).
     debt = round(sum(
         max(0.0, round(float(c.total_amount or 0) - float(c.paid_amount or 0), 2))
         for c in cards
@@ -419,6 +482,9 @@ def _client_balance_payload(db: Session, client_id: int, current_user) -> dict:
     # истории остаток уезжал в минус (например, «Кристаллтрейд»: касса
     # 165,28, привязок на 12 025,36 → −11 860,08) и блокировал «закрыть из
     # баланса» — это и был «шлейф старых операций».
+    # Зачтённое из кассы — по ВСЕМ сделкам клиента, а не только по
+    # предъявленным: деньги, занятые любой сделкой, свободными не являются
+    # (иначе ими можно было бы оплатить сделку второй раз).
     allocated_from_cash = round(sum(
         min(float(c.paid_amount or 0), float(c.total_amount or 0))
         for c in cards
@@ -436,13 +502,23 @@ def _client_balance_payload(db: Session, client_id: int, current_user) -> dict:
         # FIX 2026-09-30 (аудит, С-4): «баланс» и «доступно» — разные вещи,
         # и раньше они считались в двух местах по-разному.
         #
-        # balance (позиция клиента) = касса − сумма всех его сделок.
-        #   Отрицательное число означает долг: клиент должен за поставки.
+        # balance (позиция клиента) = касса − сумма ПРЕДЪЯВЛЕННЫХ сделок
+        #   (выписанные накладной или «Сборка»). Отрицательное число означает
+        #   долг: клиент должен за то, что мы ему уже выписали.
         #
         # available (чем можно закрыть сделку из баланса) = касса − уже
-        #   привязано к его сделкам. deals_total здесь не участвует намеренно:
+        #   привязано к его сделкам (по всем, включая непредъявленные).
+        #   deals_total здесь не участвует намеренно:
         #   неоплаченные сделки аванс не съедают, они его не забирали.
         "balance": round(payments_total - deals_total, 2),
+        # Позиция по ПРЕДЪЯВЛЕННЫМ сделкам (выписанные или «Сборка») — её
+        # показывает отчёт «Переплаты и недоплаты» (решение владельца
+        # 28.12.2026: «в недоплаты должны попадать только выписанные или
+        # карточки находящиеся в сборке»). balance выше — по всем сделкам.
+        "presented_balance": round(payments_total - presented_deals_total, 2),
+        "presented_deals_total": presented_deals_total,
+        "presented_paid": presented_paid,
+        "presented_debt": presented_debt,
         "available": max(0.0, raw_available),
         "shortfall": max(0.0, round(-raw_available, 2)),
         "allocated_from_cash": allocated_from_cash,
@@ -518,6 +594,159 @@ def add_client_payment(client_id: int, payload: schemas.ClientPaymentCreate, db:
                      + (f" — {payment.note}" if payment.note else "")),
             tenant_id=current_user.tenant_id,
         ))
+        db.commit()
+        db.refresh(payment)
+    return payment
+
+
+@router.patch("/{client_id}/payments/{payment_id}", response_model=schemas.ClientPaymentResponse)
+def update_client_payment(client_id: int, payment_id: int, payload: schemas.ClientPaymentUpdate,
+                          db: Session = Depends(get_db),
+                          current_user: models.User = Depends(require_role("admin", "superadmin"))):
+    """Правка прихода денег клиента (решение владельца 28.12.2026).
+
+    Править можно: сумму, дату платежа, способ оплаты, примечание и
+    привязку к сделке. Нельзя: сторно-возврат (возврат оформляют отдельной
+    операцией) и сумму прихода, по которому закрыта сделка, — иначе касса
+    разъедется с покрытием сделок.
+
+    Роль — как у возврата и удаления прихода (admin/superadmin): это правка
+    денег. Приём оплаты доступен всем, а вот исправление уже записанной
+    строки кассы — нет.
+    """
+    payment = get_tenant_object(
+        db, models.ClientPayment, payment_id, current_user, detail="Приход не найден"
+    )
+    if not payment:
+        raise HTTPException(status_code=404, detail="Приход не найден")
+    if payment.client_id != client_id:
+        raise HTTPException(status_code=400, detail="Приход не принадлежит этому клиенту")
+    if payment.kind != "deposit":
+        raise HTTPException(
+            status_code=400,
+            detail="Возврат не редактируется: его оформляют отдельной операцией",
+        )
+    fields = payload.model_fields_set
+    if not fields:
+        raise HTTPException(status_code=400, detail="Нет полей для правки")
+
+    with sqlite_write_transaction(db):
+        # Writer slot держим до конца операции: чтение привязок и правка
+        # прихода должны быть в одной транзакции, иначе между ними успеет
+        # пройти оплата сделки (она создаёт привязку) — и касса разъедется.
+        reserve_model_rows(
+            db, models.Client, [client_id],
+            not_found_detail="Клиент не найден",
+            busy_detail="Касса клиента занята другой операцией. Повторите попытку.",
+        )
+        reserve_model_rows(
+            db, models.ClientPayment, [payment_id],
+            not_found_detail="Приход не найден",
+            busy_detail="Касса клиента занята другой операцией. Повторите попытку.",
+            reset_session=False,
+        )
+        # reserve_model_rows завершил read-транзакцию откатом — перечитываем
+        # приход по свежим данным, внутри уже занятой write-транзакции.
+        db.expire_all()
+        payment = get_tenant_object(
+            db, models.ClientPayment, payment_id, current_user, detail="Приход не найден"
+        )
+
+        # Активные привязки прихода: по ним приход закрывает сделки клиента.
+        allocations = db.query(models.ClientPaymentAllocation).filter(
+            models.ClientPaymentAllocation.payment_id == payment_id,
+            models.ClientPaymentAllocation.status == "active",
+        ).all()
+        allocated = round(sum(float(a.amount or 0) for a in allocations), 2)
+
+        old = {
+            "amount": round(float(payment.amount or 0), 2),
+            "paid_at": payment.paid_at,
+            "method": payment.method,
+            "note": payment.note,
+            "card_id": payment.card_id,
+        }
+        changed = []
+
+        if "amount" in fields:
+            new_amount = round(float(payload.amount or 0), 2)
+            if new_amount <= 0:
+                raise HTTPException(status_code=400, detail="Сумма прихода должна быть больше нуля")
+            if allocated and new_amount < allocated - 0.005:
+                raise HTTPException(
+                    status_code=409,
+                    detail=(f"По приходу закрыта сделка на {allocated} BYN — уменьшить сумму "
+                            f"нельзя. Сначала отмените привязку или оформите возврат."),
+                )
+            if new_amount != old["amount"]:
+                changed.append(f"сумма {old['amount']} → {new_amount}")
+            payment.amount = new_amount
+
+        if "card_id" in fields:
+            card_id = payload.card_id
+            # Меняем только если сделка действительно другая: форма присылает
+            # все поля, и запрет на перепривязку не должен рубить правку
+            # суммы или даты.
+            if card_id != old["card_id"]:
+                if allocations:
+                    raise HTTPException(
+                        status_code=409,
+                        detail="Приход уже зачтён в сделку — перепривязать его нельзя",
+                    )
+                if card_id is not None:
+                    card = get_tenant_object(
+                        db,
+                        models.Card,
+                        card_id,
+                        current_user,
+                        detail="Сделка не найдена",
+                        extra_filters=(
+                            models.Card.client_id == client_id,
+                            models.Card.is_deleted == False,  # noqa: E712
+                        ),
+                    )
+                    if not card:
+                        raise HTTPException(status_code=400, detail="Сделка не найдена у этого клиента")
+                changed.append(
+                    f"сделка {('#' + str(old['card_id'])) if old['card_id'] else '—'} → "
+                    f"{('#' + str(card_id)) if card_id else '—'}"
+                )
+                payment.card_id = card_id
+
+        if "paid_at" in fields:
+            if payload.paid_at is None:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Дату прихода очистить нельзя: по ней считается касса дня",
+                )
+            paid_at = _dt.datetime.combine(payload.paid_at, _dt.time.min)
+            if paid_at != old["paid_at"]:
+                changed.append(
+                    f"дата {old['paid_at'].date().isoformat() if old['paid_at'] else '—'} → "
+                    f"{paid_at.date().isoformat()}"
+                )
+            payment.paid_at = paid_at
+
+        if "method" in fields:
+            if payload.method != old["method"]:
+                changed.append(
+                    f"способ {old['method'] or '—'} → {payload.method or '—'}"
+                )
+            payment.method = payload.method
+
+        if "note" in fields:
+            note = (payload.note or "").strip() or None
+            if note != old["note"]:
+                changed.append(f"примечание {old['note'] or '—'} → {note or '—'}")
+            payment.note = note
+
+        if changed:
+            db.add(models.ActivityLog(
+                user_id=current_user.id,
+                action="Изменение прихода",
+                details=f"Клиент #{client_id}: приход #{payment_id} — " + "; ".join(changed),
+                tenant_id=current_user.tenant_id,
+            ))
         db.commit()
         db.refresh(payment)
     return payment
