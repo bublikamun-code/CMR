@@ -1603,10 +1603,16 @@
             rows.slice(0, 15).map(function (r) {
                 return '<div class="trow' + (r.dim ? ' done' : '') + '"><span class="grow"><span class="t">' + esc(r.t) + '</span>' +
                     '<div class="sub">' + esc(r.d) + (r.sub ? ' · ' + esc(r.sub) : '') + '</div></span>' +
-                    (r.pid ? '<button type="button" class="btn btn-ghost btn-sm" data-cl-pay-edit="' + esc(r.pid) + '">Изменить</button>' : '') +
+                    (r.pid ? '<button type="button" class="btn btn-ghost btn-sm" data-cl-pay-edit="' + esc(r.pid) + '" data-admin-only>Изменить</button>' : '') +
                     '</div>';
             }).join('') +
             (rows.length > 15 ? '<p class="fin-note">Показаны последние 15 из ' + rows.length + '</p>' : '');
+        // Правка прихода — только администратору (clients_router.py: PATCH
+        // /clients/{id}/payments/{payment_id}, require_role("admin","superadmin")).
+        // Метка data-admin-only прячет кнопку у менеджера (загрузчик V2Role.apply),
+        // как это сделано с удалением клиента; по прямому обращению сервер
+        // всё равно ответил бы 403.
+        if (window.V2Role && window.V2Role.apply) window.V2Role.apply(host);
     }
 
     // Правка прихода денег клиента (решение владельца 28.12.2026): сумма,
@@ -1703,6 +1709,13 @@
     document.addEventListener('click', function (event) {
         var btn = event.target.closest('[data-cl-pay-edit]');
         if (!btn) return;
+        // Правка прихода — только администратору: у менеджера кнопка спрятана
+        // меткой data-admin-only, но и по прямому обращению (старая вкладка в
+        // браузере) сервер ответил бы 403 — говорим об этом прямо.
+        if (window.V2Api && !window.V2Api.isAdmin()) {
+            toast('Изменить приход может только администратор.', true);
+            return;
+        }
         var drawer = document.getElementById('cl-drawer');
         if (!drawer) return;
         var clientKey = String(drawer.dataset.clientId || '');
