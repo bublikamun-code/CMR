@@ -322,8 +322,9 @@ class ClientPaymentAllocationResponse(BaseModel):
 class ClientBalanceResponse(BaseModel):
     client_id: int
     balance: float                 # позиция клиента: касса − суммы сделок; плюс — аванс, минус — долг
-    available: float               # чем можно закрыть сделку из баланса: касса − зачтено из кассы
-    allocated_from_cash: float = 0.0  # зачтено из КАССЫ (привязки с реальным приходом)
+    available: float               # чем можно закрыть сделку из баланса: касса − зачтено (не бывает < 0)
+    shortfall: float = 0.0         # нехватка кассы: зачтено больше, чем в кассе (учётный пробел)
+    allocated_from_cash: float = 0.0  # зачтено из КАССЫ (оплата по сделкам, но не больше её суммы)
     debt: float = 0.0              # недоплата по сделкам: Σ (сумма сделки − оплачено)
     payments_total: float          # касса: Σ взносов − Σ возвратов (реальные деньги клиента)
     refunds_total: float = 0.0     # Σ сторно-возвратов
@@ -344,7 +345,8 @@ class ClientBalanceRow(BaseModel):
     deals_total: float             # Σ сумм неудалённых сделок
     paid_on_cards: float           # Σ оплат по сделкам
     balance: float                 # переплата (+) / недоплата (−): касса − суммы сделок
-    available: float               # свободные деньги: чем можно закрыть сделку из баланса
+    available: float               # свободные деньги: чем можно закрыть сделку из баланса (не бывает < 0)
+    shortfall: float = 0.0         # нехватка кассы: зачтено больше, чем в кассе (приходы не заведены)
     debt: float                    # недоплата по сделкам: Σ (сумма − оплачено)
 
 
@@ -1163,3 +1165,118 @@ class SearchResponse(BaseModel):
     clients: List[SearchClientHit] = Field(default_factory=list)
     cards: List[SearchCardHit] = Field(default_factory=list)
     suppliers: List[SearchSupplierHit] = Field(default_factory=list)
+
+
+# --- ИМПОРТ СЧЁТА (1С) ---
+
+class InvoiceImportParty(BaseModel):
+    """Сторона счёта: покупатель или поставщик."""
+
+    name: Optional[str] = None
+    unp: Optional[str] = None
+    address: Optional[str] = None
+    phone: Optional[str] = None
+    email: Optional[str] = None
+
+
+class InvoiceImportItem(BaseModel):
+    """Позиция счёта (строка товаров)."""
+
+    name: str
+    qty: Optional[float] = None
+    unit: Optional[str] = None
+    price: Optional[float] = None
+    amount: Optional[float] = None
+
+
+class InvoiceImportClientMatch(BaseModel):
+    """Существующий клиент, которого удалось опознать по счёту."""
+
+    id: int
+    name: str
+    unp: Optional[str] = None
+    matched_by: str = ""
+
+
+class InvoiceImportPreview(BaseModel):
+    """Разобранный счёт — предпросмотр, в БД ничего не пишется."""
+
+    file_name: str = ""
+    source_format: str = ""
+    number: Optional[str] = None
+    date: Optional[date] = None
+    supplier: InvoiceImportParty = Field(default_factory=InvoiceImportParty)
+    buyer: InvoiceImportParty = Field(default_factory=InvoiceImportParty)
+    total: Optional[float] = None
+    vat_total: Optional[float] = None
+    currency: str = "BYN"
+    items: List[InvoiceImportItem] = Field(default_factory=list)
+    warnings: List[str] = Field(default_factory=list)
+    client_match: Optional[InvoiceImportClientMatch] = None
+    default_title: str = ""
+
+
+class InvoiceImportConfirm(BaseModel):
+    """Данные счёта, подтверждённые пользователем (после правок в форме)."""
+
+    file_name: str = ""
+    number: Optional[str] = None
+    date: Optional[date] = None
+    client_id: Optional[int] = None
+    client_name: str
+    client_unp: Optional[str] = None
+    client_address: Optional[str] = None
+    client_phone: Optional[str] = None
+    client_email: Optional[str] = None
+    supplier_name: Optional[str] = None
+    total: float
+    vat_total: Optional[float] = None
+    title: Optional[str] = None
+    status: str = "Новый запрос"
+    payment_due_date: Optional[date] = None
+    items: List[InvoiceImportItem] = Field(default_factory=list)
+    description: Optional[str] = None
+
+    @field_validator("client_name")
+    @classmethod
+    def validate_client_name(cls, v):
+        name = (v or "").strip()
+        if not name:
+            raise ValueError("Укажите клиента")
+        if len(name) > 200:
+            raise ValueError("Название клиента не может превышать 200 символов")
+        return name
+
+    @field_validator("total", mode="before")
+    @classmethod
+    def validate_total(cls, v):
+        value = validate_money(v, field_name="Сумма счёта", allow_zero=False)
+        if value is not None and float(value) <= 0:
+            raise ValueError("Сумма счёта должна быть больше нуля")
+        return value
+
+    @field_validator("status")
+    @classmethod
+    def validate_status(cls, v):
+        if v not in CARD_STATUSES:
+            raise ValueError(f"Недопустимый статус: {v}")
+        return v
+
+    @field_validator("title")
+    @classmethod
+    def validate_title(cls, v):
+        if v is None:
+            return v
+        title = v.strip()
+        if len(title) > 200:
+            raise ValueError("Название карточки не может превышать 200 символов")
+        return title or None
+
+
+class InvoiceImportResult(BaseModel):
+    """Итог импорта: что создано."""
+
+    card: CardResponse
+    client: ClientResponse
+    client_created: bool
+    description: str = ""

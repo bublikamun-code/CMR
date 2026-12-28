@@ -198,6 +198,7 @@ def client_balances(db: Session = Depends(get_db), current_user: models.User = D
         paid = round(float(paid or 0), 2)
         debt = round(float(debt or 0), 2)
         allocated = round(float(allocated or 0), 2)
+        raw_available = round(cash - allocated, 2)
         rows.append(schemas.ClientBalanceRow(
             client_id=c.id,
             name=c.name or "",
@@ -209,7 +210,11 @@ def client_balances(db: Session = Depends(get_db), current_user: models.User = D
             # остаток остаётся на балансе клиента (решение владельца
             # 28.12.2026).
             balance=round(cash - deals, 2),
-            available=round(cash - allocated, 2),
+            # Свободных денег не бывает отрицательным; нехватка кассы —
+            # отдельная величина (учётный пробел: приходы за старые периоды
+            # не заведены).
+            available=max(0.0, raw_available),
+            shortfall=max(0.0, round(-raw_available, 2)),
             debt=debt,
         ))
     return rows
@@ -421,6 +426,11 @@ def _client_balance_payload(db: Session, client_id: int, current_user) -> dict:
     allocations = tenant_query(db, models.ClientPaymentAllocation, current_user).filter(
         models.ClientPaymentAllocation.client_id == client_id
     ).order_by(models.ClientPaymentAllocation.id.desc()).limit(50).all()
+    # Свободных денег не бывает отрицательным: если касса не покрывает
+    # зачтённое, свободных денег просто НЕТ, а нехватка — отдельная величина
+    # (shortfall). Иначе в интерфейсе появлялось «свободно −11 860,08 BYN»,
+    # а сделку из баланса закрыть нельзя было и без того (денег нет).
+    raw_available = round(payments_total - allocated_from_cash, 2)
     return {
         "client_id": client_id,
         # FIX 2026-09-30 (аудит, С-4): «баланс» и «доступно» — разные вещи,
@@ -433,7 +443,8 @@ def _client_balance_payload(db: Session, client_id: int, current_user) -> dict:
         #   привязано к его сделкам. deals_total здесь не участвует намеренно:
         #   неоплаченные сделки аванс не съедают, они его не забирали.
         "balance": round(payments_total - deals_total, 2),
-        "available": round(payments_total - allocated_from_cash, 2),
+        "available": max(0.0, raw_available),
+        "shortfall": max(0.0, round(-raw_available, 2)),
         "allocated_from_cash": allocated_from_cash,
         "debt": debt,
         "payments_total": payments_total,

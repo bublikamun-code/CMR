@@ -5,16 +5,16 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Свет в доме · CRM v2</title>
-<script src="js/v2/head.js?v=8c60fd01f0"></script>
-<link rel="stylesheet" href="css/shell-v2-base.css?v=8c60fd01f0">
-<link rel="stylesheet" href="css/shell-v2-board.css?v=8c60fd01f0">
-<link rel="stylesheet" href="css/shell-v2-controls.css?v=8c60fd01f0">
-<link rel="stylesheet" href="css/shell-v2-card.css?v=8c60fd01f0">
-<link rel="stylesheet" href="css/shell-v2-navigation.css?v=8c60fd01f0">
-<link rel="stylesheet" href="css/shell-v2-select.css?v=8c60fd01f0">
-<link rel="stylesheet" href="css/shell-v2-payment.css?v=8c60fd01f0">
-<link rel="stylesheet" href="css/shell-v2-procurement.css?v=8c60fd01f0">
-<link rel="stylesheet" href="css/shell-v2-search.css?v=8c60fd01f0">
+<script src="js/v2/head.js?v=39f04d78e6"></script>
+<link rel="stylesheet" href="css/shell-v2-base.css?v=39f04d78e6">
+<link rel="stylesheet" href="css/shell-v2-board.css?v=39f04d78e6">
+<link rel="stylesheet" href="css/shell-v2-controls.css?v=39f04d78e6">
+<link rel="stylesheet" href="css/shell-v2-card.css?v=39f04d78e6">
+<link rel="stylesheet" href="css/shell-v2-navigation.css?v=39f04d78e6">
+<link rel="stylesheet" href="css/shell-v2-select.css?v=39f04d78e6">
+<link rel="stylesheet" href="css/shell-v2-payment.css?v=39f04d78e6">
+<link rel="stylesheet" href="css/shell-v2-procurement.css?v=39f04d78e6">
+<link rel="stylesheet" href="css/shell-v2-search.css?v=39f04d78e6">
 <!-- Предзагрузка модулей второй волны. Сборщик вырезает из прототипа все
      подключения вида script src="./shell-v2-*" — их подключает загрузчик сам
      (APP_SCRIPTS), и без preload браузер узнаёт о 169 КБ модулей только
@@ -41,9 +41,9 @@
      Здесь они срабатывали при разборе index.html — то есть ~106 КБ gzip кода
      приложения уезжали человеку на экране входа, который мог и не войти.
      Расстановка приоритетов сохранена целиком, изменился момент списания. -->
-<script src="js/v2/api.js?v=8c60fd01f0" defer></script>
-<script src="js/v2/boot.js?v=8c60fd01f0" defer></script>
-<link rel="stylesheet" href="css/shell-v2-management.css?v=8c60fd01f0">
+<script src="js/v2/api.js?v=39f04d78e6" defer></script>
+<script src="js/v2/boot.js?v=39f04d78e6" defer></script>
+<link rel="stylesheet" href="css/shell-v2-management.css?v=39f04d78e6">
 </head>
 <body>
 <a class="shell-skip" href="#shell-content">К содержимому</a>
@@ -434,10 +434,10 @@
             <span class="card-title">Переплаты и недоплаты</span>
             <span class="pill" id="fin-control-balance-summary">…</span>
           </div>
-          <p class="fin-note">Переплата — клиент заплатил больше, чем стоят его сделки; недоплата — наоборот. Свободные деньги клиента — то, чем можно закрыть новую сделку из баланса.</p>
+          <p class="fin-note">Переплата — клиент заплатил больше, чем стоят его сделки; недоплата — наоборот. Свободные деньги клиента — то, чем можно закрыть новую сделку из баланса. Нехватка в кассе — наоборот: сделки засчитаны, а приходы за них в кассе не заведены.</p>
           <div class="table-scroll" role="region" tabindex="0" aria-label="Переплаты и недоплаты — горизонтальная прокрутка">
             <table class="tbl fin-table fin-table-compact" id="fin-control-balance-table">
-              <thead><tr><th scope="col">Клиент</th><th scope="col">Касса, BYN</th><th scope="col">Сделки, BYN</th><th scope="col">Оплачено, BYN</th><th scope="col">Переплата / недоплата, BYN</th><th scope="col">Свободно, BYN</th><th scope="col">Долг по сделкам, BYN</th></tr></thead>
+              <thead><tr><th scope="col">Клиент</th><th scope="col">Касса, BYN</th><th scope="col">Сделки, BYN</th><th scope="col">Оплачено, BYN</th><th scope="col">Переплата / недоплата, BYN</th><th scope="col">Свободно, BYN</th><th scope="col">Нехватка в кассе, BYN</th><th scope="col">Долг по сделкам, BYN</th></tr></thead>
               <tbody id="fin-control-balance-rows"></tbody>
             </table>
           </div>

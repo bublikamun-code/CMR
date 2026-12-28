@@ -134,12 +134,12 @@ def test_patch_card_amount_above_paid_keeps_payment(client, manager, db, make_ca
 # ---------------------------------------------------------------------------
 
 def test_available_reflects_money_taken_by_closed_deals(client, manager, db, make_card):
-    """Списанная сделка поглощает деньги клиента: свободного остатка нет.
+    """Списанная сделка поглощает деньги клиента: свободных денег нет.
 
     «Кристаллтрейд»: касса 165,28, сделка на 12 025,36, оплаченная по
-    списанию. Денег на 12 025,36 у компании нет — свободный остаток должен
-    показывать нехватку, а не прятать её. Иначе «закрыть сделку из баланса»
-    разрешало бы списать несуществующие деньги.
+    списанию. Денег на 12 025,36 у компании нет — свободных денег не
+    остаётся, а нехватка кассы видна отдельной величиной. Иначе «закрыть
+    сделку из баланса» разрешало бы списать несуществующие деньги.
     """
     _, h = manager
     cl = _client_row(db)
@@ -151,8 +151,10 @@ def test_available_reflects_money_taken_by_closed_deals(client, manager, db, mak
     assert round(float(bal["payments_total"]), 2) == 165.28
     assert round(float(bal["allocated_from_cash"]), 2) == 12025.36, \
         "зачтено — оплата по сделкам, но не больше её суммы"
-    assert round(float(bal["available"]), 2) == -11860.08, \
-        "нехватка денег на сделку должна быть видна, а не спрятана"
+    assert round(float(bal["available"]), 2) == 0.0, \
+        "свободных денег не бывает отрицательным"
+    assert round(float(bal["shortfall"]), 2) == 11860.08, \
+        "нехватка кассы должна быть видна отдельной величиной"
 
 
 def test_available_keeps_overpayment_above_card_sum(client, manager, db, make_card):

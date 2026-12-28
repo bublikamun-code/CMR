@@ -1473,6 +1473,7 @@
                     + '<td class="num">' + money(r.paid_on_cards || 0) + '</td>'
                     + '<td class="num fin-debt-strong">' + money(bal) + ' ' + badge + '</td>'
                     + '<td class="num">' + money(r.available || 0) + '</td>'
+                    + '<td class="num">' + (r.shortfall ? money(r.shortfall) : '—') + '</td>'
                     + '<td class="num">' + money(r.debt || 0) + '</td>'
                     + '</tr>';
             }).join('');
