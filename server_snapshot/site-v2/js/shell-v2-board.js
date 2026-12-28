@@ -490,8 +490,15 @@
     }
     function cardHTML(c) {
         var cl = checklistSummary(c);
+        // Клиент — сразу за магазином (фидбек владельца, 28.12.2026): по
+        // плитке было видно, куда везут, но не кому. Имя клиента бывает
+        // длинным («ООО "Разумова групп"»), поэтому текст внутри чипа
+        // обрезается многоточием, а полное имя — в подсказке (title).
+        // Пустой клиент (карточка без клиента) чипа не даёт — пустой тайтл
+        // «Клиент: » только шумит.
         var chips = '<span class="pill">' + esc(KBData.storeName(c.store)) + '</span>' +
-            '<span class="pill"' + offUserAttrs(c.manager) + '><span class="avatar sm">' + esc(c.manager.initials || '··') + '</span>' + esc(userNameOff(c.manager)) + '</span>';
+            (c.client ? '<span class="pill kb-chip-client" title="' + esc('Клиент: ' + c.client) + '"><span class="kb-chip-text">' + esc(c.client) + '</span></span>' : '') +
+            '<span class="pill kb-chip-user"' + offUserAttrs(c.manager) + '><span class="avatar sm">' + esc(c.manager.initials || '··') + '</span>' + esc(userNameOff(c.manager)) + '</span>';
         chips += counterHTML('ordered', 'Заказано', cl.ordered) + counterHTML('received', 'Получено', cl.received);
         // Статус оплаты — из CRM (payment_status); признак полной оплаты —
         // по серверным полям (paidAmount/amount), не по хардкоду строки.

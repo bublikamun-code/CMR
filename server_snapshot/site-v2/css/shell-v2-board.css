@@ -205,6 +205,13 @@
 .kb-card-meta .num { white-space: nowrap; }
 .kb-card-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: var(--s1); }
 .kb-card-chips .pill { padding: 1px 8px; }
+/* Клиент на плитке сделки — рядом с магазином, но своим тоном: магазин
+   остаётся шалфейным (--surface-3, приглушённый текст), клиент — зелёный
+   тинт (--surface-2) с основным текстом, чтобы его было видно сразу.
+   Имя бывает длинным: чип не шире плитки (max-width: 100% — от её ширины),
+   а текст внутри обрезается многоточием; полное имя — в подсказке (title). */
+.kb-card-chips .kb-chip-client { background: var(--surface-2); color: var(--text); min-width: 0; max-width: 100%; }
+.kb-card-chips .kb-chip-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .kb-card-foot {
     display: flex; flex-wrap: wrap; gap: 4px var(--s2); margin-top: var(--s1);
     font-size: var(--font-micro); color: var(--muted);
@@ -501,7 +508,11 @@
 .kb-card-title { display: block; font-size: 14px; }
 .kb-card-meta { font-size: 12px; }
 .kb-compact .kb-card { padding: 8px; }
-.kb-compact .kb-card-chips .pill:nth-child(2) { display: none; }
+/* Компактно: прячем ответственного (самый длинный чип), магазин и клиент
+   остаются — по ним сделку узнают. Раньше это правило било по второму
+   чипу (nth-child), а после появления клиента вторым стал он сам —
+   поэтому теперь чип ответственного помечен классом. */
+.kb-compact .kb-card-chips .kb-chip-user { display: none; }
 .kb-compact .kb-card-title { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .kb-dialog { margin: auto; max-height: 90dvh; overflow: auto; }
 .kb-dialog h2 { padding-right: 12px; overflow-wrap: anywhere; }
