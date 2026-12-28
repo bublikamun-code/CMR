@@ -20,7 +20,7 @@ from auth import get_current_user, require_role
 from database import get_db
 from db_utils import PAGE_MAX_SIZE, cap_list, resolve_page, set_page_headers
 from export_safety import csv_safe_cell
-from services.card_money import compute_card_money, derive_payment_status
+from services.card_money import derive_payment_status, set_card_money
 from tenant_policy import (
     assign_tenant,
     get_tenant_object,
@@ -70,11 +70,7 @@ def _attach_money_fields(cards, db: Session, current_user):
     for tx in tx_rows:
         by_card.setdefault(tx.card_id, []).append(tx)
     for card in cards:
-        money = compute_card_money(card, by_card.get(card.id, []))
-        card.remaining = money["remaining"]
-        card.remaining_kop = money["remaining_kop"]
-        card.writeoff_status = money["writeoff_status"]
-        card.issued_total = money["issued_total"]
+        set_card_money(card, by_card.get(card.id, []))
 
 
 @router.get("/cards", response_model=Union[CardPage, List[schemas.CardResponse]])

@@ -18,7 +18,7 @@ from download_names import (
     sanitize_download_name,
 )
 from services.writeoffs import money_is_present, money_is_zero
-from services.card_money import derive_payment_status
+from services.card_money import derive_payment_status, set_card_money
 from database import get_db
 from limiter_config import limiter
 from services.sqlite_writer import reserve_model_rows, sqlite_write_transaction
@@ -795,6 +795,17 @@ def _update_card_locked(db, card, card_update, current_user):
     )
     db.commit()
     db.refresh(card)
+    # Денежные поля карточки — по тем же правилам, что и на доске
+    # (services/card_money): ответ PATCH обязан нести остаток и выписанное.
+    # Без них правка суммы сделки в интерфейсе оставляла «Выписано» и
+    # «Осталось выписать» прежними, хотя база уже пересчитала их по новой
+    # сумме (жалоба владельца 28.12.2026). Реестр читаем ПОСЛЕ коммита:
+    # запись-остаток правка суммы могла изменить, удалить или создать.
+    _money_ledger = tenant_query(db, models.Transaction, current_user).filter(
+        models.Transaction.card_id == card.id,
+        models.Transaction.is_document == False,  # noqa: E712
+    ).all()
+    set_card_money(card, _money_ledger)
     # Версионирование
     from versioning import save_version as _save_version
     _save_version(db, "cards", card.id,

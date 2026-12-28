@@ -65,6 +65,23 @@ def compute_card_money(card, ledger_rows: list) -> dict:
     }
 
 
+def set_card_money(card, ledger_rows: list) -> dict:
+    """Вычисляет денежные поля карточки и записывает их в ORM-объект.
+
+    Роутеры, которые отдают карточку клиенту, берут цифры отсюда: клиент
+    остаток не считает сам (A12). Ответ PATCH /cards/{id} тоже обязан нести
+    эти поля — иначе правка суммы сделки в интерфейсе оставляет «Выписано»
+    и «Осталось выписать» прежними, пока база уже пересчитала их
+    (жалоба владельца 28.12.2026).
+    """
+    money = compute_card_money(card, ledger_rows)
+    card.remaining = money["remaining"]
+    card.remaining_kop = money["remaining_kop"]
+    card.writeoff_status = money["writeoff_status"]
+    card.issued_total = money["issued_total"]
+    return money
+
+
 def derive_payment_status(total, paid, payment_due_date) -> str:
     """Единственный источник правды статуса оплаты (решение владельца 24.10).
 
