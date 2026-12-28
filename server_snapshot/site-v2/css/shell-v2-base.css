@@ -774,7 +774,9 @@ html[data-theme="dark"] #view-fin { --fin-muted: #b1b8b1; color-scheme: dark; }
     position: relative; display: flex; align-items: center; flex: none; min-width: 0;
     border: 1px solid transparent; border-radius: var(--r-pill);
 }
-#view-fin .fin-search .kb-icon { width: 32px; height: 32px; flex: 0 0 32px; border-radius: var(--r-pill); }
+/* Кнопка-иконка лупы в «Финансах» — тот же .kb-icon, отдельного размера и
+   радиуса ему больше не нужно (28.12.2026: класс рисуется одним способом
+   во всех разделах). */
 #view-fin .fin-search input {
     width: 0; min-width: 0; height: 32px; padding: 0; opacity: 0; visibility: hidden;
     font: inherit; font-size: var(--font-ui); color: var(--text);

@@ -52,9 +52,18 @@ body:has(#view-board.active) .content { flex: 1; min-height: 0; padding-bottom: 
 .kb-modes button[aria-pressed="true"] { color: var(--text); background: var(--surface); box-shadow: var(--sh-1); }
 .kb-modes button:hover { color: var(--text); }
 .kb-modes .num { color: var(--accent); margin-left: 4px; }
-.kb-icon { display: inline-grid; place-items: center; width: 38px; height: 38px; flex: 0 0 38px; border-radius: var(--r-md); background: var(--surface); border: 1px solid var(--border); color: var(--muted); }
+/* Кнопка-иконка тулбара — 28.12.2026: единый вид для всех разделов.
+   Раньше один и тот же класс рисовался двумя способами: на доске — квадрат
+   38×38 с радиусом --r-md и белой заливкой, в «Финансах» — круг 32×32
+   (переопределение в прототипе). Рядом с текстовыми кнопками (пилюли 32px,
+   рамка --border-strong, прозрачная заливка) квадратная белая кнопка 38px
+   читалась как чужеродная: другая высота, другая форма, другая рамка.
+   Теперь иконка-кнопка — круг 32×32 с той же рамкой и той же заливкой, что
+   и соседние текстовые кнопки; отличается только формой (круг против
+   пилюли) — это обычное различие «иконка против подписи». */
+.kb-icon { display: inline-grid; place-items: center; width: 32px; height: 32px; flex: 0 0 32px; border-radius: var(--r-pill); background: transparent; border: 1px solid var(--border-strong); color: var(--muted); }
 .kb-icon svg { width: 19px; height: 19px; }
-.kb-icon:hover, .kb-icon[aria-pressed="true"] { color: var(--accent); background: var(--accent-soft); }
+.kb-icon:hover, .kb-icon[aria-pressed="true"] { color: var(--accent); background: var(--accent-soft); border-color: var(--accent); }
 /* Поиск на доске — один плоский контрол тулбара (пункт 7 V2-WORKPLAN):
    закрыт — только лупа, открыт — поле с ОДНИМ крестиком внутри. Вложенной
    «капсулы в капсуле» и второго выделения больше нет: кольцо фокуса рисует
@@ -66,7 +75,7 @@ body:has(#view-board.active) .content { flex: 1; min-height: 0; padding-bottom: 
    как поле. Закрытое поле свёрнуто (width: 0) — рамка видна только
    в открытом состоянии. */
 .kb-search input {
-    width: 0; min-width: 0; height: 38px; padding: 0; opacity: 0; visibility: hidden;
+    width: 0; min-width: 0; height: 32px; padding: 0; opacity: 0; visibility: hidden;
     font: inherit; font-size: var(--font-body); color: var(--text);
     background: transparent; border: 1px solid var(--border-input); border-radius: var(--r-pill);
     transition: width 180ms var(--ease), opacity 180ms;
@@ -101,8 +110,8 @@ body:has(#view-board.active) .content { flex: 1; min-height: 0; padding-bottom: 
 .kb-search input::-webkit-search-results-button { -webkit-appearance: none; appearance: none; display: none; }
 .kb-search.is-open #kb-search-toggle { display: none; }
 .kb-search-clear {
-    display: none; position: absolute; right: 5px; top: 50%; transform: translateY(-50%);
-    place-items: center; width: 28px; height: 28px; padding: 0;
+    display: none; position: absolute; right: 4px; top: 50%; transform: translateY(-50%);
+    place-items: center; width: 24px; height: 24px; padding: 0;
     border: 0; border-radius: 50%; background: transparent; color: var(--muted);
     font-size: var(--font-h1); line-height: 1;
 }

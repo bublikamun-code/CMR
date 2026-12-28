@@ -265,12 +265,16 @@ select.fprint-select:hover:not(:focus-visible),
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 34px;
-    height: 34px;
+    width: 32px;
+    height: 32px;
     padding: 0;
-    border: 1px solid var(--border);
+    /* 28.12.2026: колокольчик — та же кнопка-иконка, что и в тулбарах: круг
+       32px с той же рамкой и прозрачной заливкой. Был 34px с белой заливкой
+       и рамкой --border — на 2px выше соседней кнопки «Выйти» и другим
+       семейством рамок. */
+    border: 1px solid var(--border-strong);
     border-radius: var(--r-pill);
-    background: var(--surface);
+    background: transparent;
     color: var(--text);
     cursor: pointer;
 }
