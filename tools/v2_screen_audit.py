@@ -1,0 +1,482 @@
+#!/usr/bin/env python3
+"""Поэкранный аудит v2: каждый экран и каждое его состояние.
+
+Зачем. Дизайн-матрица (tools/v2_design_matrix.py) снимает основные разделы
+на четырёх ширинах, но не заходит внутрь экрана: вкладки «Финансов» и
+«Клиентов», режимы доски, дровер карточки, диалоги, панель уведомлений.
+Именно там разнобой и живёт: каждый раздел нарисован в своё время.
+
+Что проверяется в каждом состоянии:
+- горизонтальное переполнение страницы и вылезающие за экран элементы;
+- обрезанный текст БЕЗ подсказки (title) — обрезанный текст с подсказкой
+  это осознанное решение, без подсказки — дефект;
+- контраст текста к фону (WCAG AA: 4.5:1 для текста, 3:1 для крупного);
+- мелкие контролы (< 24px) — канон владельца: тач-таргет 24×24;
+- РАЗНОБОЙ ВЫСОТ В СТРОКЕ: элементы одной полосы (по вертикальному
+  центру) с разницей больше 2px — главная проверка этого инструмента;
+- ВЫСОТА ВНЕ ШКАЛЫ: высота интерактивного элемента не из канона
+  (24 метки и чекбоксы, 32 ряд, 38 поле формы, 44 навигация);
+- кольцо фокуса у первых интерактивных элементов состояния;
+- сигнатуры одноимённых компонентов (.kb-icon, .btn-sm, .tab, .pill,
+  .empty-state …) — сравниваются МЕЖДУ экранами: один компонент должен
+  выглядеть одинаково везде.
+
+Запуск:
+    python3 tools/v2_screen_audit.py --out /tmp/audit
+    python3 tools/v2_screen_audit.py --out /tmp/audit --only доска
+"""
+import argparse
+import json
+import pathlib
+
+from playwright.sync_api import sync_playwright
+
+BASE = "http://127.0.0.1:8125/v2/"
+USER = "Admin"
+PW = "stand-pass-1"
+
+# Компоненты, чей вид сравнивается между экранами.
+COMPONENTS = [
+    ".kb-icon", ".btn-sm", ".btn", ".pill", ".empty-state", ".tab",
+    ".kb-modes button", ".v2-bell", ".btn-quiet", ".search-pill",
+    ".kb-card", ".tbl td", ".tbl th", ".chip", ".fin-note", ".card-head",
+    ".kb-q-row", ".mgmt-field input",
+]
+
+# Канон высот (см. tools/mockups/README.md, «одна высота в ряду»):
+# 24 — неинтерактивные метки и чекбоксы; 32 — ряд (кнопки, иконки, поиск,
+# триггеры селектов); 38 — поле формы и кнопка вне ряда (диалоги, дровер);
+# 44 — навигация (рельс) и одиночный крестик закрытия. Всё, что крупнее
+# 48px, — блок (карточка целиком, строка очереди, многострочное поле):
+# другое семейство, к шкале не относится.
+SCALE = (24, 32, 38, 44)
+SCALE_MAX = 48
+
+AUDIT_JS = """(components) => {
+  const out = {pageOverflow: 0, overflow: [], truncated: [], contrast: [],
+               small: [], rows: [], scale: [], focus: [], components: {}};
+  const de = document.documentElement;
+  out.pageOverflow = de.scrollWidth - de.clientWidth;
+
+  const label = (el) => {
+    const id = el.id ? '#' + el.id : el.tagName.toLowerCase() +
+      (typeof el.className === 'string' && el.className.trim()
+        ? '.' + el.className.trim().split(/\\s+/).slice(0, 2).join('.') : '');
+    return id;
+  };
+
+  // 1. Элементы, вылезающие за правый край окна
+  const cw = de.clientWidth;
+  for (const el of document.querySelectorAll('#shell-content *, #kb-board *, [role="dialog"] *, .drawer *')) {
+    const r = el.getBoundingClientRect();
+    if (r.width < 1 || r.height < 1) continue;
+    if (r.right > cw + 2) {
+      out.overflow.push({sel: label(el), overshoot: Math.round(r.right - cw),
+                         w: Math.round(r.width)});
+      if (out.overflow.length > 15) break;
+    }
+  }
+
+  // 2. Обрезанный текст без подсказки
+  for (const el of document.querySelectorAll('#shell-content *, #kb-board *, [role="dialog"] *, .drawer *')) {
+    if (el.children.length > 2) continue;
+    const cs = getComputedStyle(el);
+    const clipped = cs.overflowX === 'hidden' || cs.textOverflow === 'ellipsis';
+    if (!clipped) continue;
+    if (el.scrollWidth <= el.clientWidth + 2) continue;
+    const text = (el.textContent || '').trim();
+    if (!text) continue;
+    const hasHint = el.hasAttribute('title') || el.getAttribute('aria-label') ||
+                    el.closest('[title]') || el.querySelector('[title]');
+    out.truncated.push({sel: label(el), text: text.slice(0, 60),
+                        lost: el.scrollWidth - el.clientWidth,
+                        hint: !!hasHint});
+    if (out.truncated.length > 25) break;
+  }
+
+  // 3. Контраст текста
+  const lum = (c) => {
+    const v = c.map((x) => { x /= 255; return x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); });
+    return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2];
+  };
+  const parse = (s) => {
+    const m = (s || '').match(/rgba?\\(([^)]+)\\)/);
+    if (!m) return null;
+    const p = m[1].split(',').map((x) => parseFloat(x));
+    if (p.length < 3) return null;
+    return {rgb: p.slice(0, 3), a: p.length > 3 ? p[3] : 1};
+  };
+  const bgOf = (el) => {
+    let n = el;
+    while (n && n !== document.documentElement) {
+      const c = parse(getComputedStyle(n).backgroundColor);
+      if (c && c.a > 0.5) return c.rgb;
+      n = n.parentElement;
+    }
+    const c = parse(getComputedStyle(document.body).backgroundColor);
+    return c ? c.rgb : [255, 255, 255];
+  };
+  for (const el of document.querySelectorAll('#shell-content *, #kb-board *, [role="dialog"] *, .drawer *')) {
+    if (!el.childNodes.length) continue;
+    let text = '';
+    for (const n of el.childNodes) if (n.nodeType === 3) text += n.textContent;
+    text = text.trim();
+    if (!text) continue;
+    const cs = getComputedStyle(el);
+    const fg = parse(cs.color);
+    if (!fg || fg.a < 0.5) continue;
+    const bg = bgOf(el);
+    const l1 = lum(fg.rgb), l2 = lum(bg);
+    const ratio = (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+    const size = parseFloat(cs.fontSize);
+    const bold = parseInt(cs.fontWeight, 10) >= 700;
+    const required = (size >= 24 || (size >= 18.66 && bold)) ? 3 : 4.5;
+    if (ratio < required) {
+      out.contrast.push({sel: label(el), fg: cs.color, bg: 'rgb(' + bg.join(',') + ')',
+                         ratio: Math.round(ratio * 100) / 100, required: required,
+                         text: text.slice(0, 40)});
+      if (out.contrast.length > 25) break;
+    }
+  }
+
+  // 4. Интерактивные элементы: тач-таргет, шкала высот, разнобой в ряду
+  const SEL = 'button, a[href], input:not([type="hidden"]), select, textarea, [role="button"], [role="tab"]';
+  const controls = [];
+  for (const el of document.querySelectorAll(SEL)) {
+    const cs = getComputedStyle(el);
+    if (cs.display === 'none' || cs.visibility === 'hidden') continue;
+    if (el.closest('[hidden]')) continue;
+    const r = el.getBoundingClientRect();
+    if (r.width < 1 || r.height < 1) continue;
+    const type = (el.type || '').toLowerCase();
+    controls.push({
+      el, h: r.height, w: r.width, top: r.top, bottom: r.bottom,
+      cy: r.top + r.height / 2,
+      overlay: cs.position === 'absolute' || cs.position === 'fixed',
+      check: type === 'checkbox' || type === 'radio',
+      tag: el.tagName.toLowerCase(),
+      sel: label(el),
+      text: (el.getAttribute('aria-label') || el.textContent || '').trim().slice(0, 26),
+    });
+  }
+
+  // 4a. Мелкие контролы: тач-таргет 24×24 (канон владельца).
+  for (const c of controls) {
+    if (c.overlay) continue;
+    if (c.w < 24 || c.h < 24) {
+      out.small.push({sel: c.sel, w: Math.round(c.w), h: Math.round(c.h), text: c.text});
+      if (out.small.length > 25) break;
+    }
+  }
+
+  // 4b. Высота вне шкалы (24/32/34/38/44). Блоки крупнее 48px — другое
+  //     семейство (карточка целиком, строка очереди), они не в счёт.
+  for (const c of controls) {
+    if (c.overlay) continue;
+    const h = Math.round(c.h);
+    if (h > 48) continue;
+    if (c.sel === '.shell-skip') continue;
+    if (c.tag === 'textarea') continue;         // многострочное поле — своё семейство
+    if ([24, 32, 34, 38, 44].indexOf(h) >= 0) continue;
+    out.scale.push({sel: c.sel, h: h, w: Math.round(c.w), text: c.text});
+    if (out.scale.length > 25) break;
+  }
+
+  // 4c. РАЗНОБОЙ В СТРОКЕ. Строка = полоса элементов с общим вертикальным
+  //     центром (±4px). Прежняя группировка «по пересечению прямоугольников»
+  //     смешивала разные потоки (рельс с содержимым, карточка с чипом
+  //     внутри неё) — отсюда были ложные срабатывания.
+  const rowish = (el) => {
+    const cs = getComputedStyle(el);
+    const d = cs.display;
+    if (d === 'flex' || d === 'inline-flex')
+      return cs.flexDirection === 'row' || cs.flexDirection === 'row-reverse';
+    return d === 'grid' || d === 'inline-grid' || d === 'table-row';
+  };
+  const nca = (a, b) => {
+    const set = new Set();
+    for (let n = a; n; n = n.parentElement) set.add(n);
+    for (let n = b; n; n = n.parentElement) if (set.has(n)) return n;
+    return null;
+  };
+  // Элемент внутри высокого столбца (рельс, колонка контента) — не часть
+  // ряда: у него своя вертикальная ось, и соседи по «полосе» к нему
+  // отношения не имеют.
+  const childUnder = (el, anc) => {
+    let n = el;
+    while (n && n.parentElement && n.parentElement !== anc) n = n.parentElement;
+    return n;
+  };
+  const columnHeight = (el, anc) => {
+    const item = childUnder(el, anc);
+    if (!item || item === el) return 0;
+    return item.getBoundingClientRect().height;
+  };
+  const cands = controls.filter((c) => !c.overlay && c.h <= 48);
+  cands.sort((a, b) => a.cy - b.cy);
+  const bands = [];
+  for (const c of cands) {
+    const band = bands.find((b) => Math.abs(c.cy - b.cy) <= 4);
+    if (band) band.items.push(c);
+    else bands.push({cy: c.cy, items: [c]});
+  }
+  for (const band of bands) {
+    const items = band.items;
+    for (let i = 0; i < items.length; i++) {
+      for (let j = i + 1; j < items.length; j++) {
+        const a = items[i], b = items[j];
+        if (a.check !== b.check) continue;              // чекбокс и кнопка — разные семейства
+        if (a.el.contains(b.el) || b.el.contains(a.el)) continue;  // предок и потомок
+        const common = nca(a.el, b.el);
+        if (!common || !rowish(common)) continue;       // не ряд: общий предок — не строчный контейнер
+        if (columnHeight(a.el, common) > 3 * a.h) continue;
+        if (columnHeight(b.el, common) > 3 * b.h) continue;
+        if (Math.abs(a.h - b.h) <= 2) continue;
+        out.rows.push({top: Math.round(band.cy), heights: [Math.round(a.h), Math.round(b.h)],
+                       items: [{sel: a.sel, h: Math.round(a.h), text: a.text},
+                               {sel: b.sel, h: Math.round(b.h), text: b.text}]});
+      }
+    }
+  }
+
+  // 5. Кольцо фокуса — считается отдельно, вкладом с клавиатуры.
+  out.focus = [];
+
+  // 6. Сигнатуры одноимённых компонентов
+  for (const sel of components) {
+    const el = document.querySelector(sel);
+    if (!el) continue;
+    const r = el.getBoundingClientRect();
+    if (r.width < 1 || r.height < 1) continue;
+    const cs = getComputedStyle(el);
+    out.components[sel] = {
+      h: Math.round(r.height), w: Math.round(r.width),
+      radius: cs.borderRadius, font: cs.fontSize + '/' + cs.fontWeight,
+      border: cs.borderTopWidth + ' ' + cs.borderTopStyle + ' ' + cs.borderTopColor,
+      bg: cs.backgroundColor, color: cs.color,
+      pad: cs.paddingTop + ' ' + cs.paddingRight + ' ' + cs.paddingBottom + ' ' + cs.paddingLeft,
+    };
+  }
+  return out;
+}"""
+
+# Фокус: активный элемент и «база» — как тот же элемент выглядит без фокуса.
+FOCUS_JS = """() => {
+  const label = (el) => {
+    if (!el) return '';
+    return el.id ? '#' + el.id : el.tagName.toLowerCase() +
+      (typeof el.className === 'string' && el.className.trim()
+        ? '.' + el.className.trim().split(/\\s+/).slice(0, 2).join('.') : '');
+  };
+  const sig = (el) => {
+    if (!el) return null;
+    const cs = getComputedStyle(el);
+    let fv = false;
+    try { fv = el.matches(':focus-visible'); } catch (e) { fv = false; }
+    return {outline: cs.outlineStyle + '|' + cs.outlineWidth + '|' + cs.outlineColor,
+            shadow: cs.boxShadow, fv: fv};
+  };
+  const cur = document.activeElement;
+  const prev = window.__auditPrev || null;
+  window.__auditPrev = (cur && cur !== document.body) ? cur : null;
+  const txt = (el) => (el ? ((el.getAttribute('aria-label') || el.textContent || '').trim().slice(0, 30)) : '');
+  return {
+    cur: (cur && cur !== document.body) ? {sel: label(cur), text: txt(cur), sig: sig(cur)} : null,
+    prev: prev ? {sel: label(prev), text: txt(prev), sig: sig(prev)} : null,
+  };
+}"""
+
+STATES = [
+    ("пульт-дня", "#day", []),
+    ("доска", "#board", []),
+    ("доска-на-списание", "#board", [("click", "#kb-q-pending")]),
+    ("доска-списано", "#board", [("click", "#kb-q-history")]),
+    ("доска-список", "#board", [("click", "#kb-q-list")]),
+    ("доска-архив", "#board", [("click", "#kb-q-archive")]),
+    ("доска-корзина", "#board", [("click", "#kb-q-trash")]),
+    ("доска-фильтры", "#board", [("click", "#kb-filters-toggle")]),
+    ("доска-поиск", "#board", [("click", "#kb-search-toggle")]),
+    ("финансы-реестр", "#fin", []),
+    ("финансы-документы", "#fin", [("click", '[data-fin-tab="documents"]')]),
+    ("финансы-входящие", "#fin", [("click", '[data-fin-tab="incoming"]')]),
+    ("финансы-контроль", "#fin", [("click", '[data-fin-tab="control"]')]),
+    ("клиенты-сделки", "#clients", []),
+    ("клиенты-оплаты", "#clients", [("click", '[data-cl-tab="payments"]')]),
+    ("клиенты-накладные", "#clients", [("click", '[data-cl-tab="invoices"]')]),
+    ("клиенты-задачи", "#clients", [("click", '[data-cl-tab="tasks"]')]),
+    ("поставщики", "#suppliers", []),
+    ("задачи", "#tasks", []),
+    ("задачи-календарь", "#tasks", [("scroll", "#shell-calendar")]),
+    ("админка", "#admin", []),
+    ("дровер-обзор", "#board", [("open-card", None), ("click", '[data-card-tab="overview"]')]),
+    ("дровер-закупка", "#board", [("open-card", None), ("click", '[data-card-tab="procurement"]')]),
+    ("дровер-накладные", "#board", [("open-card", None), ("click", '[data-card-tab="invoices"]')]),
+    ("дровер-история", "#board", [("open-card", None), ("click", '[data-card-tab="history"]')]),
+    ("уведомления", "#board", [("click", "#v2-bell")]),
+    ("глобальный-поиск", "#board", [("click", "#v2-search")]),
+]
+
+
+def focus_check(page, limit=12):
+    """Кольцо фокуса: идём вкладом и сравниваем стиль в фокусе с базой.
+
+    Программный el.focus() не включает :focus-visible — кольцо проверяется
+    только настоящим нажатием Tab. База — тот же элемент после потери фокуса.
+    """
+    findings = []
+    focused = None
+    for _ in range(limit):
+        page.keyboard.press("Tab")
+        page.wait_for_timeout(140)
+        data = page.evaluate(FOCUS_JS)
+        prev, cur = data.get("prev"), data.get("cur")
+        if focused and prev and prev["sel"] == focused["sel"]:
+            same = (focused["sig"]["outline"] == prev["sig"]["outline"] and
+                    focused["sig"]["shadow"] == prev["sig"]["shadow"])
+            if same:
+                findings.append({"sel": focused["sel"], "text": focused["text"],
+                                 "fv": focused["sig"]["fv"]})
+        focused = cur
+    return findings
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--out", default="/tmp/v2-screen-audit")
+    ap.add_argument("--base", default=BASE)
+    ap.add_argument("--only", help="аудировать только состояния с такой подстрокой")
+    args = ap.parse_args()
+
+    out_dir = pathlib.Path(args.out)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    report = {}
+
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        ctx = browser.new_context(viewport={"width": 1440, "height": 900})
+        page = ctx.new_page()
+        page.goto(args.base, wait_until="domcontentloaded")
+        page.wait_for_selector("#login-username", state="visible", timeout=20000)
+        page.fill("#login-username", USER)
+        page.fill("#login-password", PW)
+        page.click("#login-submit")
+        page.wait_for_function(
+            "() => document.getElementById('login-overlay')?.hidden !== false", timeout=20000)
+
+        for theme in ("light", "dark"):
+            page.evaluate("t => localStorage.setItem('kb-theme', t)", theme)
+            page.reload(wait_until="domcontentloaded")
+            page.wait_for_timeout(1500)
+            for name, route, steps in STATES:
+                if args.only and args.only not in name:
+                    continue
+                key = f"{theme}/{name}"
+                # Состояние доски (корзина, открытые фильтры, поиск) переживает
+                # переход по хэшу: без перезагрузки следующее состояние мерялось
+                # бы не тем экраном, а прошлым. Поэтому каждое состояние
+                # начинается с чистого документа — через about:blank, иначе
+                # goto с другим хэшем документ не перезагружает.
+                page.goto("about:blank")
+                page.goto(args.base + route, wait_until="domcontentloaded")
+                page.wait_for_timeout(2600)
+                notes = []
+                for action, sel in steps:
+                    try:
+                        if action == "click":
+                            page.locator(sel).first.click(timeout=6000)
+                        elif action == "scroll":
+                            page.locator(sel).first.scroll_into_view_if_needed(timeout=6000)
+                        elif action == "open-card":
+                            # Клик по самой плитке (.kb-card) не открывает карточку:
+                            # обработчик ловит [data-card-open] — кнопку «Открыть».
+                            page.locator(".kb-card-open").first.click(timeout=8000)
+                            page.wait_for_selector("#kb-dialog[open]", timeout=10000)
+                            page.wait_for_timeout(1500)
+                        page.wait_for_timeout(1400)
+                    except Exception as exc:
+                        notes.append(f"{action} {sel}: {str(exc)[:90]}")
+                data = page.evaluate(AUDIT_JS, COMPONENTS)
+                data["notes"] = notes
+                data["focus"] = focus_check(page)
+                page.evaluate("() => window.scrollTo(0, 0)")
+                report[key] = data
+                page.screenshot(path=str(out_dir / f"{theme}-{name}.png"))
+                print(f"{key:34} overflow={data['pageOverflow']:>4} "
+                      f"обрезка={len(data['truncated']):>3} контраст={len(data['contrast']):>3} "
+                      f"мелкие={len(data['small']):>3} шкала={len(data['scale']):>3} "
+                      f"разнобой={len(data['rows']):>3} фокус={len(data['focus']):>3}"
+                      + (f"  ! {notes[0]}" if notes else ""))
+
+        ctx.close()
+        browser.close()
+
+    (out_dir / "audit.json").write_text(json.dumps(report, ensure_ascii=False, indent=1))
+
+    # --- сводка ---
+    print("\n=== РАЗНОБОЙ В СТРОКЕ ===")
+    for key, data in report.items():
+        for row in data["rows"]:
+            print(f"  {key}: высоты {row['heights']}  y={row['top']}")
+            for it in row["items"]:
+                print(f"      {it['h']:>3}px  {it['sel']:<40} {it['text']}")
+
+    print("\n=== ВЫСОТА ВНЕ ШКАЛЫ ===")
+    seen = {}
+    for key, data in report.items():
+        for s in data["scale"]:
+            seen.setdefault((s["sel"], s["h"]), set()).add(key)
+    for (sel, h), keys in sorted(seen.items(), key=lambda kv: -kv[0][1]):
+        print(f"  {h:>3}px  {sel:<40} {len(keys)} экранов: {', '.join(sorted(keys)[:4])}")
+
+    print("\n=== МЕЛКИЕ КОНТРОЛЫ (< 24px) ===")
+    seen = {}
+    for key, data in report.items():
+        for s in data["small"]:
+            seen.setdefault((s["sel"], s["w"], s["h"]), set()).add(key)
+    for (sel, w, h), keys in sorted(seen.items()):
+        print(f"  {w:>3}x{h:<3} {sel:<40} {len(keys)} экранов: {', '.join(sorted(keys)[:4])}")
+
+    print("\n=== ОБРЕЗКА БЕЗ ПОДСКАЗКИ ===")
+    for key, data in report.items():
+        for t in data["truncated"]:
+            if not t["hint"]:
+                print(f"  {key}: {t['sel']}  «{t['text']}»  потеряно {t['lost']}px")
+
+    print("\n=== КОНТРАСТ НИЖЕ НОРМЫ ===")
+    for key, data in report.items():
+        for c in data["contrast"]:
+            print(f"  {key}: {c['sel']}  {c['ratio']} < {c['required']}  «{c['text']}»")
+
+    print("\n=== БЕЗ КОЛЬЦА ФОКУСА ===")
+    seen = {}
+    for key, data in report.items():
+        for f in data["focus"]:
+            seen.setdefault((f["sel"], f["text"]), set()).add(key)
+    for (sel, text), keys in sorted(seen.items()):
+        print(f"  {sel:<40} «{text}»  {len(keys)} экранов")
+
+    # --- одноимённые компоненты: должны выглядеть одинаково везде ---
+    # Сравнение внутри темы: цвета фона и текста у светлой и тёмной темы
+    # разные по определению, это не разнобой.
+    print("\n=== КОМПОНЕНТ, КОТОРЫЙ ВЫГЛЯДИТ ПО-РАЗНОМУ НА ЭКРАНАХ ===")
+    for theme in ("light", "dark"):
+        comps = {}
+        for key, data in report.items():
+            if not key.startswith(theme + "/"):
+                continue
+            for sel, sig in data["components"].items():
+                comps.setdefault(sel, {}).setdefault(json.dumps(sig, ensure_ascii=False, sort_keys=True), []).append(key)
+        for sel, variants in comps.items():
+            if len(variants) < 2:
+                continue
+            print(f"  [{theme}] {sel}: {len(variants)} вариантов")
+            for sig, keys in variants.items():
+                d = json.loads(sig)
+                print(f"      h={d['h']} w={d['w']} {d['font']} radius={d['radius']}  ← {len(keys)} экранов: {', '.join(keys[:6])}")
+
+    print(f"\nотчёт: {out_dir / 'audit.json'}  ({len(report)} состояний)")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
