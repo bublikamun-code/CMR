@@ -146,6 +146,27 @@
         // относительно локального пояса браузера.
         return deadline ? dayDiff(deadline, todayUTC()) : 0;
     }
+    // Срок сделки бывает не задан: на проде у большинства карточек due_date
+    // пуст. parseDeadline() для такого срока даёт null, а overdueDays() — 0,
+    // то есть «срок сегодня». Без отдельной проверки карточка без срока
+    // попадала в очередь «близкие сроки» и в «дедлайны недели», вытесняя
+    // настоящие сроки, а в тексте печаталось пустое «Срок ».
+    function hasDeadline(card) { return !!parseDeadline(card.deadline); }
+    // Текст срока для показа: пустое место в строке читается как «сбитый
+    // счётчик», поэтому срок без даты называем словами (доска в том же
+    // случае печатает тире — shell-v2-board.js, список сделок).
+    function deadlineText(card) { return card.deadline ? esc(card.deadline) : 'не задан'; }
+    function daysToDeadline(card) {
+        // Дней до срока: null, когда срока нет (не «сегодня»).
+        return hasDeadline(card) ? -overdueDays(card) : null;
+    }
+    // 1 сделка / 2 сделки / 5 сделок — тот же подсчёт, что на доске
+    // (shell-v2-board.js, pluralRu): здесь нужна форма родительного падежа
+    // («у 1 сделки», «у 2 сделок»).
+    function pluralRu(n, forms) {
+        var d = n % 10, h = n % 100;
+        return forms[d === 1 && h !== 11 ? 0 : (d >= 2 && d <= 4 && (h < 10 || h >= 20) ? 1 : 2)];
+    }
     function statusName(id) {
         var s = D.statuses.filter(function (x) { return x.id === id; })[0];
         return s ? s.name : id;
@@ -219,24 +240,32 @@
                 c.id, 'Оплата'));
         });
         inScope(active.filter(function (c) {
-            var diff = -overdueDays(c);
-            return diff >= 0 && diff <= 3 && c.stage !== 'assembly';
+            // Срок не задан — карточка не «близкая»: в 0..3 попадали все
+            // сделки без срока (diff = 0) и вытесняли настоящие сроки.
+            var diff = daysToDeadline(c);
+            return diff !== null && diff >= 0 && diff <= 3 && c.stage !== 'assembly';
         })).sort(function (a, b) { return overdueDays(b) - overdueDays(a); }).slice(0, 4).forEach(function (c) {
             rows.push(qrow('wait', ICON_CLOCK,
                 c.title,
-                '<span>Срок ' + esc(c.deadline) + '</span><span>' + esc(D.storeName(c.store)) + '</span>',
+                '<span>Срок ' + deadlineText(c) + '</span><span>' + esc(D.storeName(c.store)) + '</span>',
                 c.id));
         });
         inScope(active.filter(function (c) { return c.stage === 'assembly'; })).slice(0, 3).forEach(function (c) {
             rows.push(qrow('ok', ICON_CHECK,
                 c.title + ' — комплект собран',
-                '<span>Сборка · ' + esc(D.storeName(c.store)) + '</span><span>' + esc(c.deadline) + '</span>',
+                '<span>Сборка · ' + esc(D.storeName(c.store)) + '</span><span>' + deadlineText(c) + '</span>',
                 c.id, 'Отгрузить'));
         });
         rows = rows.slice(0, 6);
+        // Активные сделки без срока в очередь не попадают (срока нет), но если
+        // очередь пуста, «всё под контролем» было бы правдой, которой нет —
+        // говорим, у скольких сделок срок не задан.
+        var noDeadline = active.filter(function (c) { return !hasDeadline(c); }).length;
         var queue = document.getElementById('day-queue');
         if (queue) queue.innerHTML = rows.length ? rows.join('') :
-            '<div class="qrow ok"><span class="lead">' + ICON_CHECK + '</span><div class="q-main"><div class="q-title">Всё под контролем</div><div class="q-meta">Просроченных оплат и близких сроков нет.</div></div></div>';
+            '<div class="qrow ok"><span class="lead">' + ICON_CHECK + '</span><div class="q-main"><div class="q-title">Всё под контролем</div><div class="q-meta">Просроченных оплат и близких сроков нет.' +
+            (noDeadline ? ' У ' + noDeadline + ' ' + pluralRu(noDeadline, ['сделки', 'сделок', 'сделок']) + ' срок не задан — задайте его на карточке.' : '') +
+            '</div></div></div>';
         var qOverdueCount = inScope(overdue).length;
         var count = document.getElementById('day-queue-count');
         if (count) count.textContent = String(qOverdueCount ? qOverdueCount : rows.length);
@@ -262,8 +291,10 @@
         // Дедлайны недели по ответственным
         var perUser = new Map();
         active.forEach(function (c) {
-            var diff = -overdueDays(c);
-            if (diff >= 0 && diff <= 7) perUser.set(c.manager, (perUser.get(c.manager) || 0) + 1);
+            // Без срока недели нет: раньше такие карточки (diff = 0) попадали
+            // в «дедлайны недели» и портили счёт по ответственным.
+            var diff = daysToDeadline(c);
+            if (diff !== null && diff >= 0 && diff <= 7) perUser.set(c.manager, (perUser.get(c.manager) || 0) + 1);
         });
         var deadlinesEl = document.getElementById('day-deadlines');
         if (deadlinesEl) deadlinesEl.innerHTML = D.users.filter(function (u) { return perUser.get(u); }).map(function (u) {
@@ -274,11 +305,18 @@
         var shipmentsEl = document.getElementById('day-shipments');
         if (shipmentsEl) {
             var shipments = active.filter(function (c) { return c.stage === 'assembly'; })
-                .sort(function (a, b) { return overdueDays(a) - overdueDays(b); })
+                // Ближайший срок — первым; сделки без срока уходят в конец.
+                .sort(function (a, b) {
+                    var da = daysToDeadline(a), db = daysToDeadline(b);
+                    if (da === null && db === null) return 0;
+                    if (da === null) return 1;
+                    if (db === null) return -1;
+                    return da - db;
+                })
                 .slice(0, 5);
             shipmentsEl.innerHTML = shipments.map(function (c) {
                 return '<div class="trow"><span class="grow"><span class="t">' + esc(c.title) + '</span>' +
-                    '<div class="sub">' + esc(D.storeName(c.store)) + ' · срок ' + esc(c.deadline) + '</div></span>' +
+                    '<div class="sub">' + esc(D.storeName(c.store)) + ' · срок ' + deadlineText(c) + '</div></span>' +
                     '<span class="pill">Сборка</span>' +
                     '<span class="num num-strong">' + money(c.amount) + '</span></div>';
             }).join('') || '<p class="fin-note">Карточек в сборке сейчас нет.</p>';
@@ -515,7 +553,7 @@
         var dealsHtml = deals.slice(0, 5).map(function (c) {
             var cl = c.checklist.filter(function (i) { return i.ordered; }).length;
             return '<div class="trow"><span class="grow"><span class="t">' + esc(c.title) + '</span>' +
-                '<div class="sub">заказано ' + cl + '/' + c.checklist.length + ' · срок ' + esc(c.deadline) + '</div></span>' +
+                '<div class="sub">заказано ' + cl + '/' + c.checklist.length + ' · срок ' + deadlineText(c) + '</div></span>' +
                 '<span class="pill' + (c.stage === 'writeoff' ? ' warn' : '') + '">' + esc(statusName(c.stage)) + '</span>' +
                 '<span class="num num-strong">' + money(c.amount) + '</span>' +
                 '<button class="btn btn-ghost btn-sm" data-open-card="' + esc(c.id) + '">Открыть</button></div>';
@@ -562,8 +600,8 @@
         if (!invoicesHtml) invoicesHtml = '<p class="fin-note">Выписанных накладных нет.</p>';
         var tasksHtml = D.tasks.filter(function (t) { return t.clientId === client.id; }).map(function (t) {
             return '<div class="trow' + (t.done ? ' done' : '') + '"><span class="box">' + (t.done ? '✓' : '') + '</span>' +
-                '<span class="grow"><span class="t">' + esc(t.title) + '</span><div class="sub">срок ' + esc(t.due) + '</div></span>' +
-                (t.done ? '' : '<span class="pill' + (dueDiff(t) > 0 ? ' danger' : '') + '">' + esc(String(t.due).slice(0, 5)) + '</span>') + '</div>';
+                '<span class="grow"><span class="t">' + esc(t.title) + '</span><div class="sub">срок ' + (t.due ? esc(t.due) : 'не задан') + '</div></span>' +
+                (t.done ? '' : '<span class="pill' + (dueDiff(t) > 0 ? ' danger' : '') + '">' + (t.due ? esc(String(t.due).slice(0, 5)) : '—') + '</span>') + '</div>';
         }).join('') || '<p class="fin-note">Задач по клиенту нет.</p>';
         var clTabs = [['deals', 'Сделки'], ['payments', 'Оплаты'], ['invoices', 'Накладные'], ['tasks', 'Задачи']];
         var panels = { deals: overdueHtml + dealsHtml, payments: paymentsHtml, invoices: invoicesHtml, tasks: tasksHtml };
