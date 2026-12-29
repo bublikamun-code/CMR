@@ -343,7 +343,20 @@
 #kb-dialog .kb-detail-note .kb-group-join { margin-top: var(--s3); }
 /* Инлайн-правка накладной в карточке */
 .kb-doc-edit label { display: flex; flex-direction: column; gap: 4px; font-size: var(--font-ui); color: var(--muted); margin-bottom: var(--s2); }
-.kb-doc-edit input { font: inherit; color: var(--text); background: var(--surface-2); border: 1px solid var(--border-input); border-radius: var(--r-md); padding: var(--s2) var(--s2); width: 100%; box-sizing: border-box; }
+/* Поля правки накладной — общая шкала полей формы: 38px. Разметка правки
+   собрана не классом .kb-form (каждый label — своя строка), и правило шкалы
+   на неё не попадало: базовый input давал 37px, а поле даты — 39px. */
+.kb-doc-edit input { font: inherit; color: var(--text); background: var(--surface-2); border: 1px solid var(--border-input); border-radius: var(--r-md); padding: var(--s2) var(--s2); width: 100%; box-sizing: border-box; min-height: 38px; line-height: 1.45; }
+/* Поле даты: нативный редактор сегментов на 1px выше строки текста, поэтому
+   его отступы на полпикселя меньше — иначе дата была бы 39px против 38px у
+   соседних полей (то же правило, что у .kb-form). */
+.kb-doc-edit input[type="date"] { padding-top: 7.5px; padding-bottom: 7.5px; }
+/* На телефоне кегль полей 16px (защита от авто-зума iOS): отступы 4px, чтобы
+   поле снова было 38px, как на десктопе (то же, что у .kb-form). */
+@media (max-width: 540px) {
+    .kb-doc-edit input { font-size: 16px; padding-top: 4px; padding-bottom: 4px; }
+    .kb-doc-edit input[type="date"] { padding-top: 4px; padding-bottom: 4px; }
+}
 .kb-group-kv { margin-bottom: var(--s3); max-height: 30vh; overflow: auto; }
 /* Групповая накладная: сумма по КАЖДОЙ карточке (частичная выписка).
    Список и итог — на всю ширину формы (.kb-form — сетка в две колонки). */
