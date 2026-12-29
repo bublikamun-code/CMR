@@ -65,12 +65,28 @@ AUDIT_JS = """(components) => {
     return id;
   };
 
-  // 1. Элементы, вылезающие за правый край окна
+  // 1. Элементы, вылезающие за правый край окна.
+  //    В горизонтально прокручиваемом контейнере (доска, широкие таблицы)
+  //    содержимое намеренно шире экрана: до него доходят прокруткой. Такое
+  //    дефектом не считаем — иначе на телефоне каждый экран давал по 16
+  //    ложных срабатываний. Проверка страницы целиком остаётся в
+  //    pageOverflow: документ сам прокручиваться по горизонтали не должен.
   const cw = de.clientWidth;
+  const inScroller = (el) => {
+    let n = el.parentElement;
+    while (n && n !== document.body) {
+      const cs = getComputedStyle(n);
+      if ((cs.overflowX === 'auto' || cs.overflowX === 'scroll') &&
+          n.scrollWidth > n.clientWidth + 2) return true;
+      n = n.parentElement;
+    }
+    return false;
+  };
   for (const el of document.querySelectorAll('#shell-content *, #kb-board *, dialog *, [role="dialog"] *, .drawer *')) {
     const r = el.getBoundingClientRect();
     if (r.width < 1 || r.height < 1) continue;
     if (r.right > cw + 2) {
+      if (inScroller(el)) continue;
       out.overflow.push({sel: label(el), overshoot: Math.round(r.right - cw),
                          w: Math.round(r.width)});
       if (out.overflow.length > 15) break;
@@ -141,6 +157,23 @@ AUDIT_JS = """(components) => {
 
   // 4. Интерактивные элементы: тач-таргет, шкала высот, разнобой в ряду
   const SEL = 'button, a[href], input:not([type="hidden"]), select, textarea, [role="button"], [role="tab"]';
+  // Сколько строк текста в элементе. Если текст переносится, высота элемента
+  // задана не размером контрола, а длиной текста: это текстовый блок
+  // (например, кнопка-сделка в таблице списка на телефоне — 48px в две
+  // строки), а не контрол с фиксированной высотой. К шкале высот такой
+  // элемент не относится, как и карточка целиком.
+  const lineCount = (el) => {
+    const range = document.createRange();
+    let lines = 0;
+    for (const n of el.childNodes) {
+      if (n.nodeType === 3 && n.textContent.trim()) {
+        range.selectNodeContents(n);
+        const rects = range.getClientRects();
+        for (const rc of rects) if (rc.height > 1) lines++;
+      }
+    }
+    return lines;
+  };
   const controls = [];
   for (const el of document.querySelectorAll(SEL)) {
     const cs = getComputedStyle(el);
@@ -154,6 +187,7 @@ AUDIT_JS = """(components) => {
       cy: r.top + r.height / 2,
       overlay: cs.position === 'absolute' || cs.position === 'fixed',
       check: type === 'checkbox' || type === 'radio',
+      wrapped: lineCount(el) > 1,
       tag: el.tagName.toLowerCase(),
       sel: label(el),
       text: (el.getAttribute('aria-label') || el.textContent || '').trim().slice(0, 26),
@@ -171,8 +205,11 @@ AUDIT_JS = """(components) => {
 
   // 4b. Высота вне шкалы (24/32/34/38/44). Блоки крупнее 48px — другое
   //     семейство (карточка целиком, строка очереди), они не в счёт.
+  //     Элементы с переносом текста — тоже не в счёт: их высоту задаёт
+  //     длина текста, а не размер контрола.
   for (const c of controls) {
     if (c.overlay) continue;
+    if (c.wrapped) continue;
     const h = Math.round(c.h);
     if (h > 48) continue;
     if (c.sel === '.shell-skip') continue;
@@ -212,7 +249,7 @@ AUDIT_JS = """(components) => {
     if (!item || item === el) return 0;
     return item.getBoundingClientRect().height;
   };
-  const cands = controls.filter((c) => !c.overlay && c.h <= 48);
+  const cands = controls.filter((c) => !c.overlay && !c.wrapped && c.h <= 48);
   cands.sort((a, b) => a.cy - b.cy);
   const bands = [];
   for (const c of cands) {
@@ -379,6 +416,10 @@ def main():
     ap.add_argument("--out", default="/tmp/v2-screen-audit")
     ap.add_argument("--base", default=BASE)
     ap.add_argument("--only", help="аудировать только состояния с такой подстрокой")
+    ap.add_argument("--width", type=int, default=1440, help="ширина окна (по умолчанию 1440)")
+    ap.add_argument("--height", type=int, default=900, help="высота окна (по умолчанию 900)")
+    ap.add_argument("--touch", action="store_true",
+                    help="сенсорный экран: включаются правила @media (pointer: coarse)")
     args = ap.parse_args()
 
     out_dir = pathlib.Path(args.out)
@@ -387,7 +428,8 @@ def main():
 
     with sync_playwright() as p:
         browser = p.chromium.launch()
-        ctx = browser.new_context(viewport={"width": 1440, "height": 900})
+        ctx = browser.new_context(viewport={"width": args.width, "height": args.height},
+                                  has_touch=args.touch, is_mobile=args.touch)
         page = ctx.new_page()
         page.goto(args.base, wait_until="domcontentloaded")
         page.wait_for_selector("#login-username", state="visible", timeout=20000)
@@ -439,7 +481,7 @@ def main():
                 data["focus"] = focus_check(page)
                 page.evaluate("() => window.scrollTo(0, 0)")
                 report[key] = data
-                page.screenshot(path=str(out_dir / f"{theme}-{name}.png"))
+                page.screenshot(path=str(out_dir / f"{theme}{'' if args.width == 1440 else '-' + str(args.width)}-{name}.png"))
                 print(f"{key:34} overflow={data['pageOverflow']:>4} "
                       f"обрезка={len(data['truncated']):>3} контраст={len(data['contrast']):>3} "
                       f"мелкие={len(data['small']):>3} шкала={len(data['scale']):>3} "
