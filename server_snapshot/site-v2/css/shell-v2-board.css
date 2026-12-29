@@ -312,8 +312,15 @@
 /* Панель групповой выписки в очереди. Горизонтальный отступ 16px — как у
    .kb-q-row (controls.css), иначе «Выбрать все» выпадает из колонки галочек. */
 .kb-q-toolbar { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); padding: var(--s2) 16px; }
+/* Панель очереди на телефоне не помещается в одну строку: «Выбрать все» и
+   действия группы занимают 389px при ширине панели 317px. Без переноса flex
+   сжимал флажок с 24px до 18px — тач-таргет меньше канонических 24×24.
+   Действия переносятся на вторую строку, флажок сохраняет размер. */
+@media (max-width: 540px) { .kb-q-toolbar { flex-wrap: wrap; } }
 .kb-q-check { display: inline-flex; align-items: center; gap: var(--s2); font-size: var(--font-ui); color: var(--muted); cursor: pointer; }
-.kb-q-check input, .kb-q-pick { width: 24px; height: 24px; accent-color: var(--accent); cursor: pointer; }
+/* Флажок в ряду не сжимается: ширина закреплена (flex: 0 0 24px) — иначе в
+   тесном ряду он сжимался до 18px и становился мельче тач-таргета. */
+.kb-q-check input, .kb-q-pick { width: 24px; height: 24px; min-width: 24px; flex: 0 0 24px; accent-color: var(--accent); cursor: pointer; }
 /* Строка очереди открывает карточку целиком; галочка внутри строки — нет. */
 .kb-q-row[data-card] { cursor: pointer; }
 .kb-q-row[data-card]:hover { background: var(--surface-2); }

@@ -85,8 +85,14 @@ select.kb-select-native { display: none !important; }
 @media (max-width: 540px) {
     #kb-dialog .kb-select-surface { font-size: 16px; }
 }
+/* Сенсорный экран не увеличивает триггеры. Тач-таргет по канону владельца —
+   24×24, а триггер селекта в панели фильтров — кнопка ряда (32px), и он
+   должен быть одной высоты с соседними кнопками. Раньше под coarse триггер
+   вырастал до 44px и рвал ряд: 44px у триггера против 32px у кнопки рядом.
+   44px остаются только у пунктов выпадающего списка — это строки меню,
+   отдельное семейство. */
 @media (pointer: coarse) {
-    .kb-select-surface .kb-select-trigger, #kb-store.kb-select-trigger, .kb-select-option { min-height: 44px; }
+    .kb-select-option { min-height: 44px; }
 }
 @media (forced-colors: active) {
     .kb-select-surface { border-color: ButtonText; }

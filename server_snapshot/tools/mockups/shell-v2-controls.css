@@ -111,6 +111,9 @@ body:has(#view-board.active) .content { flex: 1; min-height: 0; padding-bottom: 
 .kb-search input::-webkit-search-decoration,
 .kb-search input::-webkit-search-results-button { -webkit-appearance: none; appearance: none; display: none; }
 .kb-search.is-open #kb-search-toggle { display: none; }
+/* Крестик сброса живёт внутри поля поиска (32px): 44px на сенсорном экране
+   вылезали бы из него на 6px вверх и вниз. Тач-таргет по канону владельца —
+   24×24, здесь ровно 24. */
 .kb-search-clear {
     display: none; position: absolute; right: 4px; top: 50%; transform: translateY(-50%);
     place-items: center; width: 24px; height: 24px; padding: 0;
@@ -119,7 +122,6 @@ body:has(#view-board.active) .content { flex: 1; min-height: 0; padding-bottom: 
 }
 .kb-search.is-open .kb-search-clear { display: grid; }
 .kb-search-clear:hover { color: var(--text); background: var(--surface-3); }
-@media (pointer: coarse) { .kb-search-clear { width: 44px; height: 44px; right: 0; } }
 /* Поля входа: рамка поля — единственный носитель формы, поэтому ≥3:1
    (WCAG 1.4.11) → --border-input, а не --border-strong (2.09:1).
    Разметку оверлея входа и базовые стили поля добавляет сборщик

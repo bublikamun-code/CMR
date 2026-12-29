@@ -211,7 +211,7 @@
         var buttons = '<button class="btn btn-primary btn-sm" data-open-card="' + esc(cardId) + '">Открыть</button>';
         if (extraAction) buttons = '<button class="btn btn-ghost btn-sm" data-open-card="' + esc(cardId) + '">' + esc(extraAction) + '</button>' + buttons;
         return '<div class="qrow ' + kind + '"><span class="lead">' + icon + '</span>' +
-            '<div class="q-main"><div class="q-title">' + esc(title) + '</div><div class="q-meta">' + meta + '</div></div>' +
+            '<div class="q-main"><div class="q-title" title="' + esc(title) + '">' + esc(title) + '</div><div class="q-meta">' + meta + '</div></div>' +
             '<div class="q-actions">' + buttons + '</div></div>';
     }
 
@@ -1057,11 +1057,16 @@
             var shown = dayEvents.slice(0, 2);
             var hidden = dayEvents.length - shown.length;
             var caption = esc(calDayLabel(day));
-            html += '<div class="day' + (isToday ? ' today' : '') + '" data-wd="' + CAL_WD[(offset + i) % 7] + '"' + (dayEvents.length ? ' data-cal-day="' + day + '"' : '') + '>' +
+            // День недели нужен и самой кнопке/подписи номера: на телефоне
+            // календарь становится повесткой, и `attr(data-wd)` читает
+            // атрибут СВОЕГО элемента — у номера его не было, и подпись
+            // дня не показывалась вовсе.
+            var wd = CAL_WD[(offset + i) % 7];
+            html += '<div class="day' + (isToday ? ' today' : '') + '" data-wd="' + wd + '"' + (dayEvents.length ? ' data-cal-day="' + day + '"' : '') + '>' +
                 // День с событиями — кнопка: так список дня доступен и с клавиатуры.
                 (dayEvents.length
-                    ? '<button type="button" class="n" aria-label="События дня ' + caption + ': ' + dayEvents.length + '">' + day + '</button>'
-                    : '<span class="n">' + day + '</span>') +
+                    ? '<button type="button" class="n" data-wd="' + wd + '" aria-label="События дня ' + caption + ': ' + dayEvents.length + '">' + day + '</button>'
+                    : '<span class="n" data-wd="' + wd + '">' + day + '</span>') +
                 shown.map(function (ev) {
                     return '<button type="button" class="ev ' + ev.cls + '" title="' + esc(ev.text) + '"' +
                         ' data-cal-kind="' + ev.kind + '" data-cal-id="' + esc(ev.id) + '">' + esc(ev.text) + '</button>';

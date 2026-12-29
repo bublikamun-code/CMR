@@ -126,7 +126,10 @@
 #kb-dialog .kb-detail-controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: end; gap: 12px; margin-top: 12px; }
 #kb-dialog .kb-edit-field { display: flex; flex-direction: column; min-width: 0; gap: 4px; }
 #kb-dialog .kb-edit-field > span { font-size: var(--font-ui); color: var(--muted); }
-#kb-dialog .kb-edit-field :is(input, select, textarea) { width: 100%; min-width: 0; min-height: 36px; padding: var(--s2) var(--s2); font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--border-input); border-radius: var(--r-sm); }
+#kb-dialog .kb-edit-field :is(input, select, textarea) { width: 100%; min-width: 0; min-height: 38px; padding: var(--s2) var(--s2); font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--border-input); border-radius: var(--r-sm); }
+/* Триггер селекта в поле дровера — то же поле формы, а не кнопка ряда:
+   своя высота 38px, как у соседних полей. */
+#kb-dialog .kb-edit-field .kb-select-trigger { min-height: 38px; }
 #kb-dialog .kb-edit-field textarea { resize: vertical; }
 /* Neutral form interaction states in this drawer, including the issue form.
    Серая граница поля — только на hover; при фокусе граница становится
@@ -167,7 +170,7 @@
     #kb-dialog .kb-detail-money small { font-size: 10px; }
     #kb-dialog .kb-detail-controls { grid-template-columns: minmax(0, 1fr); gap: 8px; }
     #kb-dialog .kb-deal-fields { grid-template-columns: 1fr; }
-    #kb-dialog .kb-edit-field :is(input, select, textarea) { font-size: 16px; }
+    #kb-dialog .kb-edit-field :is(input, select, textarea) { font-size: 16px; padding-top: 4px; padding-bottom: 4px; }
     #kb-dialog .kb-detail-tabs { gap: 8px; }
     #kb-dialog .kb-dialog-foot .kb-detail-hint { display: none; }
 }
@@ -192,15 +195,14 @@
 }
 .kb-comment-box .btn { align-self: flex-start; }
 .kb-comment-actions { display: inline-flex; gap: var(--s2); margin-top: var(--s2); }
+/* Кнопки комментария — кнопки ряда: 32px. Сенсорный экран их не увеличивает
+   (тач-таргет по канону владельца 24×24, а не 40/44). */
 .kb-comment-act { min-height: 32px; padding: 0 8px; font-size: var(--font-ui); }
 .kb-comment-edit { display: flex; flex-direction: column; gap: var(--s2); margin-top: var(--s2); }
 #kb-dialog .kb-comment-edit-input {
     width: 100%; min-width: 0; padding: var(--s2) var(--s2); resize: vertical;
     font: inherit; color: var(--text); background: var(--surface);
     border: 1px solid var(--border-input); border-radius: var(--r-sm);
-}
-@media (pointer: coarse) {
-    .kb-comment-act { min-height: 40px; }
 }
 
 /* Вложение сделки — кнопка скачивания файла (в т.ч. из письма) */

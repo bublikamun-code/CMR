@@ -701,12 +701,19 @@ td.trunc { text-overflow: ellipsis; }
       font-size: 17px; font-weight: 700; color: var(--text); padding: var(--s1) 0;
       display: flex; align-items: baseline; gap: var(--s1);
   }
-  .cal .day .n::after, .cal .day button.n::after { content: attr(data-wd); font-size: var(--font-micro); font-weight: 600; color: var(--muted); }
+  /* Подпись дня недели в повестке. Свой line-height: иначе строка подписи
+     (11px) растягивала строку номера (17px) с 24px до 25px, и кнопка дня
+     становилась 33px вместо 32px — разнобой с чипом события рядом. */
+  .cal .day .n::after, .cal .day button.n::after { content: attr(data-wd); font-size: var(--font-micro); font-weight: 600; color: var(--muted); line-height: 1; }
   .cal .day.today .n, .cal .day.today button.n { color: var(--accent); }
   .cal .day .n:hover { color: var(--accent); }
-  .cal .ev {
-      grid-column: 2; font-size: var(--font-ui); font-weight: 600; text-align: left;
-      padding: var(--s2) var(--s3); margin-top: 0; white-space: normal; line-height: 1.35;
+  /* Чип события в повестке стоит рядом с номером дня (тот — слева, в своей
+     колонке 52px), поэтому высоты равны — 32px у обоих. Раньше чип был 24px,
+     а номер дня 32px — разнобой в ряду. Селектор с `.cal .day` (0,3,0),
+     иначе правило ниже для узких экранов перебивало бы эти отступы. */
+  .cal .day .ev {
+      grid-column: 2; min-height: 32px; font-size: var(--font-ui); font-weight: 600; text-align: left;
+      padding: 6px var(--s3); margin-top: 0; white-space: normal; line-height: 1.35;
       border: 1px solid var(--border); border-radius: var(--r-md);
   }
   .cal .more { grid-column: 2; font-size: var(--font-ui); margin-top: var(--s2); padding: var(--s2) 0; }
@@ -850,6 +857,9 @@ html[data-theme="dark"] #view-fin { --fin-muted: #b1b8b1; color-scheme: dark; }
 #view-fin .fin-search:focus-within { border-color: var(--focus-ring, var(--accent)); }
 #view-fin .fin-search input:focus-visible { outline: none; box-shadow: none; }
 #view-fin .fin-search.is-open .fin-search-toggle { display: none; }
+/* Крестик сброса в поиске «Финансов» живёт внутри поля (38px): 44px на
+   сенсорном экране вылезали бы из него на 3px вверх и вниз. Тач-таргет по
+   канону владельца — 24×24, здесь 28px (круг под размер поля). */
 #view-fin .fin-search-clear {
     display: none; position: absolute; right: 5px; top: 50%; transform: translateY(-50%);
     place-items: center; width: 28px; height: 28px; padding: 0; min-height: 0;
@@ -858,7 +868,6 @@ html[data-theme="dark"] #view-fin { --fin-muted: #b1b8b1; color-scheme: dark; }
 }
 #view-fin .fin-search.is-open .fin-search-clear { display: grid; }
 #view-fin .fin-search-clear:hover { color: var(--text); background: var(--surface-3); }
-@media (pointer: coarse) { #view-fin .fin-search-clear { width: 44px; height: 44px; right: 0; } }
 #view-fin button[aria-pressed="true"]:not([data-fin-tab]) { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
 #view-fin .fin-note { color: var(--fin-muted); font-size: var(--font-ui); margin-top: var(--s3); max-width: 85ch; }
 /* Пустое состояние «Финансов» — тот же компонент .empty-state, но текст
