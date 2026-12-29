@@ -794,7 +794,12 @@ td.trunc { text-overflow: ellipsis; }
       padding: 6px var(--s3); margin-top: 0; white-space: normal; line-height: 1.35;
       border: 1px solid var(--border); border-radius: var(--r-md);
   }
-  .cal .more { grid-column: 2; font-size: var(--font-ui); margin-top: var(--s2); padding: var(--s2) 0; }
+  /* «+N ещё» в повестке — та же строка, что чип события и номер дня: 32px.
+     Было 40px (строка 24px + вертикальные отступы): высота вне шкалы и
+     разнобой с чипом рядом. Нашёл поэкранный аудит: в декабре событий в
+     календаре нет, и кнопка не рисовалась — впервые её показал прогон,
+     который листает календарь до месяца со сделками. */
+  .cal .more { grid-column: 2; font-size: var(--font-ui); margin-top: var(--s2); min-height: 32px; line-height: 32px; padding: 0; }
 }
 /* Диалог «События дня» — открывается кликом по дню или «+N ещё». */
 .cal-day-dialog {
