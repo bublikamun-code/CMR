@@ -669,6 +669,11 @@ FOLD_JS = """() => {
   document.querySelectorAll('*').forEach(el => {
     const st = getComputedStyle(el);
     if (st.display === 'none' || st.visibility === 'hidden') return;
+    // Прокручиваемое поле ввода — не «недосмотренная поверхность»:
+    // у textarea свой скролл, и текст в нём виден по мере прокрутки.
+    // Иначе на узком экране (375px) заметка в карточке даёт пробел в 49px
+    // при каждом прогоне.
+    if (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT') return;
     const r = el.getBoundingClientRect();
     if (r.width < 40 || r.height < 20) return;
     if (st.overflowY === 'visible' && st.overflowX === 'visible') return;
@@ -683,7 +688,10 @@ FOLD_JS = """() => {
     // (доска «Список»/«Архив»), а не скрытая поверхность.
     if (el === document.body || el.tagName === 'MAIN') return;
     const cls = (typeof el.className === 'string' ? el.className : '');
+    // Списки данных: плитки доски и очередь списания. Их прокрутка —
+    // объём данных, а не отдельная поверхность.
     if (cls.indexOf('kb-cards') >= 0 || cls.indexOf('kb-card-title') >= 0) return;
+    if (cls.indexOf('kb-queue') >= 0) return;
     const r = el.getBoundingClientRect();
     const atBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 8;
     const belowViewport = r.bottom > vh + 4 || r.top + el.clientHeight > vh + 4;
