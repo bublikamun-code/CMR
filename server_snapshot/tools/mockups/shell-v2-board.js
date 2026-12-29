@@ -4577,7 +4577,15 @@
             '<label class="kb-nc-invoice-client" id="kb-nc-inv-client-wrap" for="kb-nc-inv-client" hidden>' +
             '<span>Клиент — будет создан</span>' +
             '<input id="kb-nc-inv-client" type="text" autocomplete="off"></label>' +
-            '<p class="kb-nc-invoice-note" id="kb-nc-invoice-note"></p></div></div>' +
+            '<p class="kb-nc-invoice-note" id="kb-nc-invoice-note"></p>' +
+            // Предупреждения сервера (например: название покупателя из счёта
+            // похоже на название поселения). Раньше они до формы не доходили:
+            // клиент создавался с именем из разбора без всякой проверки.
+            '<div class="kb-nc-invoice-warnings" id="kb-nc-invoice-warnings" role="alert" hidden></div>' +
+            '<label class="kb-nc-invoice-check" id="kb-nc-inv-suspicious-wrap" hidden>' +
+            '<input type="checkbox" id="kb-nc-inv-suspicious-ok">' +
+            '<span>Проверил: название клиента верное — создавать такого клиента</span></label>' +
+            '</div></div>' +
             '<p id="kb-nc-error" class="kb-form-error" role="alert"></p>' +
             '<div class="mgmt-actions"><button class="btn btn-ghost" type="button" data-nc-cancel>Отмена</button>' +
             '<button class="btn btn-primary" type="submit" id="kb-nc-submit">Создать</button></div></form>';
@@ -4600,6 +4608,9 @@
         var invoiceNote = dlg.querySelector('#kb-nc-invoice-note');
         var invoiceClientWrap = dlg.querySelector('#kb-nc-inv-client-wrap');
         var invoiceClient = dlg.querySelector('#kb-nc-inv-client');
+        var invoiceWarnings = dlg.querySelector('#kb-nc-invoice-warnings');
+        var invoiceSuspiciousWrap = dlg.querySelector('#kb-nc-inv-suspicious-wrap');
+        var invoiceSuspiciousOk = dlg.querySelector('#kb-nc-inv-suspicious-ok');
         var clientSelect = dlg.querySelector('#kb-nc-client');
         var titleInput = dlg.querySelector('#kb-nc-title');
         var amountInput = dlg.querySelector('#kb-nc-amount');
@@ -4679,6 +4690,22 @@
                     invoiceNote.textContent = 'Клиент будет создан автоматически' +
                         (data.items_enabled ? '; позиции счёта попадут в описание карточки' : '; позиции в карточку не сохраняются');
                 }
+                // Предупреждения сервера и подозрительное название покупателя.
+                // Счёт из 1С может быть разобран неверно: в печатной форме
+                // название покупателя стоит строкой выше подписи «Покупатель:»,
+                // и разбор брал хвост адреса — «сельсовет» вместо «Фермерское
+                // хозяйство "Важное"». Поэтому предупреждения показываем явно,
+                // а новое имя клиента просим подтвердить.
+                var serverWarnings = data.warnings || [];
+                invoiceWarnings.textContent = serverWarnings.join(' · ');
+                invoiceWarnings.hidden = !serverWarnings.length;
+                invoiceSuspiciousWrap.hidden = true;
+                invoiceSuspiciousOk.checked = false;
+                if (data.buyer_name_suspicious && !data.client_match) {
+                    invoiceSuspiciousWrap.hidden = false;
+                    invoiceClientWrap.hidden = false;
+                    invoiceClient.value = (data.buyer && data.buyer.name) || '';
+                }
                 errorEl.textContent = '';
             }).catch(function (err) {
                 invoice = null;
@@ -4742,6 +4769,16 @@
             };
             if (invoice && !cardPayload.client_id && !(invoiceClient.value || '').trim()) {
                 fieldError(invoiceClient, 'Укажите клиента — он создастся вместе со сделкой.');
+                return;
+            }
+            // Название покупателя из счёта выглядит подозрительно («сельсовет»
+            // вместо «Фермерское хозяйство "Важное"»): без явного подтверждения
+            // клиента не создаём — счёт разобран неверно, а молчаливый дубль
+            // потом ищут по всему справочнику.
+            if (invoice && !invoiceSuspiciousWrap.hidden && !invoiceSuspiciousOk.checked) {
+                fieldError(invoiceSuspiciousOk, 'Подтвердите название клиента: счёт распознан как «' +
+                    ((invoice.buyer && invoice.buyer.name) || '—') +
+                    '». Если это не организация — заведите клиента вручную.');
                 return;
             }
             submitBtn.disabled = true;

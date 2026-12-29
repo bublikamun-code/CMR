@@ -29,6 +29,8 @@ import models
 import routers.invoice_import_router as invoice_router
 from conftest import DEFAULT_TEST_TENANT_ID
 from services.invoice_parser import (
+    _pdf_party_regions,
+    looks_like_place_name,
     normalize_name,
     parse_date,
     parse_invoice_file,
@@ -128,6 +130,122 @@ def test_parse_party_block_keeps_comma_inside_quotes():
     """Запятая внутри кавычек названия — не разделитель."""
     party = parse_party_block('ООО "Разумова, групп", Республика Беларусь')
     assert party["name"] == 'ООО "Разумова, групп"'
+
+
+def test_parse_party_block_keeps_guillemets_quotes():
+    """«Ёлочки» — тоже кавычки: запятая после названия отделяет адрес.
+
+    Раньше закрывающая «ёлочка» не закрывала кавычку, и все запятые после
+    названия считались «внутри кавычек»: имя проглатывало адрес, а адрес
+    терялся.
+    """
+    party = parse_party_block(
+        "Общество с ограниченной ответственностью «Свет в доме», "
+        "220140, г. Минск, ул. Матусевича, 35"
+    )
+    assert party["name"] == "Общество с ограниченной ответственностью «Свет в доме»"
+    assert party["address"] == "220140, г. Минск, ул. Матусевича, 35"
+
+
+def test_pdf_party_block_takes_buyer_name_above_label():
+    """Название покупателя стоит строкой выше подписи «Покупатель:».
+
+    В печатной форме 1С подпись прижата к последней строке блока: название
+    и УНП стоят строкой выше, а строка с подписью начинается с хвоста
+    адреса («Молотковичский сельсовет»). Разбор брал блок от подписи — и
+    получал клиента «сельсовет» вместо «Фермерское хозяйство "Важное"».
+    """
+    text = (
+        "Счет на оплату № 1892 от 29 декабря 2026 г.\n"
+        "\n"
+        "Поставщик:     ООО \"Свет в доме\", УНП 692141848, 220140, г. Минск, "
+        "тел.: +375292222476, р/с\n"
+        "               BY36PJCB30120775981000000933 в банке ОАО \"Приорбанк\" "
+        "ЦБУ 117 БИК PJCBBY2X\n"
+        "\n"
+        "                Фермерское хозяйство \"Важное\", УНП 291463797, "
+        "Республика Беларусь, Брестская область, Пинский район, Молотковичский\n"
+        "Покупатель:    сельсовет, д. Домашицы, ул. Садовая, дом 9, "
+        "тел.: +375296364238\n"
+        "\n"
+        "Счет на оплату является протоколом согласования цен.\n"
+    )
+    regions = _pdf_party_regions(text)
+    buyer = parse_party_block(regions["Покупатель:"])
+    assert buyer["name"] == 'Фермерское хозяйство "Важное"'
+    assert buyer["unp"] == "291463797"
+    assert buyer["phone"] == "+375296364238"
+    assert "Молотковичский сельсовет" in buyer["address"]
+    # Поставщик не должен вобрать блок покупателя.
+    supplier = parse_party_block(regions["Поставщик:"])
+    assert supplier["name"] == 'ООО "Свет в доме"'
+    assert supplier["unp"] == "692141848"
+
+
+def test_pdf_party_block_keeps_label_line_as_is():
+    """Обычная раскладка: подпись на первой строке блока — ничего не меняется."""
+    text = (
+        "Счет на оплату № 1881 от 28 декабря 2026 г.\n"
+        "\n"
+        "Поставщик:     ООО \"Свет в доме\", УНП 692141848, 220140, г. Минск, "
+        "тел.: +375292222476, р/с\n"
+        "               BY34BAPB30126901700100000000 в банке ОАО "
+        "\"Белагропромбанк\" БИК BAPBBY2X\n"
+        "\n"
+        "\n"
+        "Покупатель:    ООО \"Модульная мебель\", УНП 193583169, 220065, Минск, "
+        "пр-т Мира, д.1, пом.1083, тел.: +375336164620, р/с\n"
+        "               BY49MTBK30120001093300103852 в банке ЗАО \"МТБанк\" "
+        "БИК MTBKBY22\n"
+    )
+    regions = _pdf_party_regions(text)
+    buyer = parse_party_block(regions["Покупатель:"])
+    assert buyer["name"] == 'ООО "Модульная мебель"'
+    assert buyer["unp"] == "193583169"
+    assert buyer["phone"] == "+375336164620"
+    assert buyer["address"] == "220065, Минск, пр-т Мира, д.1, пом.1083"
+
+
+def test_pdf_party_block_keeps_previous_party_data():
+    """Строки сверху — данные ДРУГОЙ стороны: их не присоединяем.
+
+    В форме «ТехЛинк» данные поставщика стоят в той же колонке, что и текст
+    покупателя, и подпись «Покупатель:» — сразу под ними. Колонка сама по
+    себе не отличает «название строки выше» от «хвоста чужого блока»:
+    разбор берёт название из блока как есть, и если оно не похоже на
+    организацию — пробует строку сверху.
+    """
+    text = (
+        "                     Поставщик:     ООО \"ТехЛинк\"\n"
+        "                                                                           "
+        "220015, г.Минск, ул.Я.Мавра, дом № 41, каб.506\n"
+        "                                                                           "
+        "УНП: 193959957, р/с №: BY19PJCB30120901411000000933\n"
+        "                                                                           "
+        "в «Приорбанк» ОАО\n"
+        "                                                                           "
+        "БИК: PJCBBY2X\n"
+        "                                                                           "
+        "Адрес банка: 220140, Республика Беларусь\n"
+        "                     Покупатель:     ООО \"Свет в доме\"\n"
+        "\n"
+        "     №      Описание товара                 Сумма НДС\n"
+    )
+    regions = _pdf_party_regions(text)
+    buyer = parse_party_block(regions["Покупатель:"])
+    assert buyer["name"] == 'ООО "Свет в доме"'
+    supplier = parse_party_block(regions["Поставщик:"])
+    assert supplier["name"] == 'ООО "ТехЛинк" 220015'
+    assert supplier["unp"] == "193959957"
+
+
+def test_looks_like_place_name():
+    """Название поселения вместо организации — это тревожный признак."""
+    assert looks_like_place_name("сельсовет")
+    assert looks_like_place_name("Молотковичский сельсовет")
+    assert not looks_like_place_name('Фермерское хозяйство "Важное"')
+    assert not looks_like_place_name('ООО "Разумова групп"')
+    assert not looks_like_place_name("Радиевский Александр Викторович")
 
 
 def test_normalize_name_drops_legal_form():
@@ -233,6 +351,37 @@ def test_preview_returns_parsed_invoice(client, manager):
     assert data["client_match"] is None
     assert len(data["items"]) == 2
     assert data["default_title"] == "Счёт № 1002 от 28.07.2026"
+
+
+def _xlsx_bytes_with_place_name():
+    """Счёт, у которого название покупателя — название поселения.
+
+    Так выглядит счёт, когда разбор взял хвост адреса вместо названия:
+    «Молотковичский сельсовет» вместо «Фермерское хозяйство "Важное"».
+    """
+    return _xlsx_bytes([
+        ["Счет на оплату № 1892 от 29.12.2026"],
+        ['Поставщик: ООО "Свет в доме", УНП 692141848, г. Минск, тел.: +375292222476'],
+        ['Покупатель: Молотковичский сельсовет, д. Домашицы, ул. Садовая, дом 9, '
+         'тел.: +375296364238'],
+        [],
+        ["Итого с НДС: 2 820,47"],
+    ])
+
+
+def test_preview_flags_place_name_buyer(client, manager):
+    """Название покупателя похоже на название поселения — предупреждение."""
+    _, headers = manager
+    response = client.post(
+        "/invoice-import/preview",
+        headers=headers,
+        files={"file": ("счет.xlsx", _xlsx_bytes_with_place_name(),
+                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
+    )
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert data["buyer_name_suspicious"] is True
+    assert any("поселения" in warning for warning in data["warnings"])
 
 
 def test_preview_requires_auth(client):

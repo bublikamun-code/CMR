@@ -691,6 +691,17 @@ def preview_invoice(
             + (f" (УНП {match.unp})" if match.unp else "")
             + " — данные клиента не перезаписываются"
         )
+        # Название в счёте может разойтись с названием в CRM (разбор дал
+        # «сельсовет» вместо «Фермерское хозяйство "Важное"», а клиент
+        # нашёлся по телефону) — об этом тоже нужно сказать.
+        if parsed.buyer.name and normalize_name(parsed.buyer.name) != normalize_name(match.name):
+            by_label = {"unp": "УНП", "name": "названию", "phone": "телефону"}.get(
+                matched_by, matched_by
+            )
+            warnings.append(
+                f"Название в счёте «{parsed.buyer.name}» отличается от названия в CRM "
+                f"«{match.name}» — клиент найден по {by_label}"
+            )
     else:
         candidates = _client_candidates(db, current_user, parsed.buyer.name)
         if candidates:
@@ -745,6 +756,7 @@ def preview_invoice(
         ],
         default_title=default_title,
         items_enabled=ITEMS_IN_DESCRIPTION_ENABLED,
+        buyer_name_suspicious=parsed.buyer_name_suspicious,
     )
 
 

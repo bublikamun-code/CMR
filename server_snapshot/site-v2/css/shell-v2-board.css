@@ -435,6 +435,15 @@
 .kb-nc-invoice-facts dd { margin: 0; font-size: var(--font-ui); font-weight: 600; }
 .kb-nc-invoice-client { display: flex; flex-direction: column; gap: 4px; font-size: var(--font-ui); }
 .kb-nc-invoice-note { margin: 0; font-size: var(--font-micro); color: var(--muted); }
+/* Предупреждения разбора счёта показываем явно: клиента с именем из
+   разбора («сельсовет» вместо «Фермерское хозяйство "Важное"») нельзя
+   создать молча — сначала человек должен подтвердить имя. */
+.kb-nc-invoice-warnings { margin: 0; padding: var(--s2) var(--s3); border-radius: var(--r-md); background: var(--warn-soft); color: var(--warn); font-size: var(--font-micro); }
+.kb-nc-invoice-warnings:empty { display: none; }
+.kb-nc-invoice-check { display: inline-flex; align-items: center; gap: var(--s2); font-size: var(--font-ui); }
+/* Чекбокс подтверждения: правило формы (width: 100%) перебивает размер —
+   задаём свой, как у чекбокса «Из баланса клиента» в диалоге оплаты. */
+#kb-new-card-dialog .kb-nc-invoice-check input { width: 24px; height: 24px; min-height: 24px; flex: 0 0 24px; margin: 0; padding: 0; accent-color: var(--warn); cursor: pointer; }
 /* Счёт в сделку (блок в карточке): та же форма, что и в окне «Новая
    сделка», но без сетки фактов — здесь важны действие и режим. */
 .kb-inv-import { margin-top: var(--s4); padding-top: var(--s4); border-top: 1px solid var(--border); }

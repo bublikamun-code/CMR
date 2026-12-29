@@ -155,6 +155,28 @@ def normalize_unp(value: Optional[str]) -> str:
     return re.sub(r"\D", "", str(value))
 
 
+# Названия поселений: клиент с таким названием — не организация.
+_PLACE_WORDS = (
+    "сельсовет", "сельскийсовет", "сельсксовет", "поселковыйсовет",
+    "агрогородок", "деревня", "деревни", "деревню",
+    "поселок", "поселка", "поселке", "село", "хутор", "городок",
+)
+
+
+def looks_like_place_name(value: Optional[str]) -> bool:
+    """Похоже ли название на название поселения, а не на организацию.
+
+    В счёте «Фермерское хозяйство "Важное"» название покупателя стояло
+    строкой выше подписи «Покупатель:», и разбор принял за название хвост
+    адреса — «Молотковичский сельсовет». Такое имя — не организация:
+    клиента с таким названием нельзя заводить молча.
+    """
+    normalized = normalize_name(value)
+    if not normalized:
+        return False
+    return any(word.lower() in _PLACE_WORDS for word in normalized.split())
+
+
 # --- Блоки «Покупатель» / «Поставщик» -------------------------------------
 
 _UNP_RE = re.compile(r"УНП\s*[:.\-]?\s*(\d{6,15})", re.IGNORECASE)
@@ -167,17 +189,29 @@ def _first_comma_outside_quotes(text: str) -> int:
 
     Название клиента может содержать запятую внутри кавычек
     («ООО "Разумова, групп"»), и резать по ней нельзя.
+
+    Кавычки бывают двух видов, и раньше они считались одним:
+      • прямые — «"»;
+      • типографские — «ёлочки» («…»).
+    Закрывающая «ёлочка» не закрывала прямую кавычку (и наоборот), из-за
+    чего запятая после названия считалась «внутри кавычек» и название
+    проглатывало адрес: «Общество с ограниченной ответственностью
+    «Свет в доме», 220140, г. Минск» → имя с адресом, адрес — None.
+    Теперь «ёлочки» — своя пара: « открывает, » закрывает.
     """
     in_quotes = False
     quote_char = ""
     for index, char in enumerate(text):
-        if char in '"«':
+        if char == "«":
+            in_quotes, quote_char = True, "«"
+        elif char == "»":
+            if quote_char == "«":
+                in_quotes, quote_char = False, ""
+        elif char == '"':
             if not in_quotes:
-                in_quotes = True
-                quote_char = char
-            elif char == quote_char:
-                in_quotes = False
-                quote_char = ""
+                in_quotes, quote_char = True, '"'
+            elif quote_char == '"':
+                in_quotes, quote_char = False, ""
         elif char == "," and not in_quotes:
             return index
     return -1
@@ -457,6 +491,9 @@ class ParsedInvoice:
     currency: str = "BYN"
     items: list = field(default_factory=list)
     warnings: list = field(default_factory=list)
+    # Название покупателя похоже на название поселения («сельсовет»)
+    # — клиента с таким именем нельзя заводить молча.
+    buyer_name_suspicious: bool = False
 
     def add_warning(self, text: str) -> None:
         if text and text not in self.warnings:
@@ -465,6 +502,24 @@ class ParsedInvoice:
 
 class InvoiceParseError(Exception):
     """Файл не похож на счёт (или не читается)."""
+
+
+def _check_buyer_name(invoice: ParsedInvoice) -> None:
+    """Название покупателя похоже на название поселения — предупредить.
+
+    Разбор может отдать названием покупателя хвост адреса («Молотковичский
+    сельсовет» вместо «Фермерское хозяйство "Важное"»). Такого клиента
+    нельзя заводить молча — интерфейс должен показать предупреждение и
+    попросить подтвердить имя.
+    """
+    name = invoice.buyer.name
+    if not name or not looks_like_place_name(name):
+        return
+    invoice.buyer_name_suspicious = True
+    invoice.add_warning(
+        f"Название покупателя «{name}» похоже на название поселения — "
+        "проверьте, что это за клиент"
+    )
 
 
 # --- PDF -------------------------------------------------------------------
@@ -484,18 +539,164 @@ _PDF_BLOCK_END_MARKERS = (
 
 def _pdf_text_blocks(text: str, label: str) -> str:
     """Текст блока «Покупатель: …» / «Поставщик: …»."""
-    low = text.lower()
-    start = low.find(label.lower())
-    if start < 0:
-        return ""
-    start += len(label)
-    tail = text[start:]
-    end = len(tail)
-    for marker in _PDF_BLOCK_END_MARKERS:
-        position = tail.lower().find(marker)
-        if position >= 0:
-            end = min(end, position)
-    return tail[:end].strip()
+    return _pdf_party_regions(text).get(label, "")
+
+
+# Подписи сторон в печатной форме 1С.
+_PARTY_LABELS = ("Поставщик:", "Покупатель:", "Заказчик:")
+# Строки, которые не могут быть частью блока стороны: заголовок документа.
+_TITLE_HINTS = ("счет на оплату", "счет-фактура", "счёт-фактура", "счет №", "счёт №")
+# Начала строк с реквизитами — они принадлежат блоку, а не его началу.
+_BANK_LINE_STARTS = (
+    "р/с", "р.с.", "р/сч", "р.с.ч", "к/с", "бик", "в банке", "в «", "в \"",
+    "адрес банка", "корреспондент", "unn", "by",
+)
+
+
+def _looks_like_bank_details(line: str) -> bool:
+    """Хвост банковских реквизитов («р/с … в банке …»), а не начало блока."""
+    text = line.strip().lower()
+    if text.startswith(_BANK_LINE_STARTS):
+        return True
+    if text.startswith("by") and len(text) > 2 and text[2].isdigit():
+        return True
+    return " в банке " in text or " бик " in text
+
+
+def _looks_like_party_name(value: Optional[str]) -> bool:
+    """Похоже ли начало блока на название организации.
+
+    Название в счёте 1С — с ОПФ («ООО "Разумова групп"»), в кавычках или
+    «Имя Фамилия»; хвост адреса («сельсовет», «д. Домашицы») под это не
+    подходит. По нему мы понимаем, что название блока стоит строкой выше.
+    """
+    head = (value or "").strip()
+    if not head:
+        return False
+    first = head.split(",")[0].strip()
+    if not first:
+        return False
+    if first[:1].isalpha() and not first[:1].isupper():
+        # Начинается со строчной буквы — это обрывок адреса или хвост фразы.
+        return False
+    low = first.lower()
+    if low.startswith(("тел", "факс", "e-mail", "email", "р/с", "р.с", "унп",
+                       "у.н.п", "банк", "в банке", "бик", "адрес", "корр",
+                       "инн", "www", "д.", "ул.", "сч", "к/с", "счет")):
+        return False
+    return first[:1].isalpha()
+
+
+def _pdf_party_regions(text: str) -> dict:
+    """Блоки сторон из шапки PDF: подпись → текст блока.
+
+    Зачем: в печатной форме 1С подпись стороны не всегда стоит в начале
+    блока, и это ломало разбор:
+
+      • подпись на первой строке блока (обычный случай);
+      • подпись на отдельной строке, блок идёт ниже (форма «Элсви»);
+      • подпись прижата к ПОСЛЕДНЕЙ строке блока, а название с УНП стоят
+        строкой выше. Так напечатан счёт «Фермерское хозяйство "Важное"»:
+        строка с подписью «Покупатель:» начиналась с хвоста адреса
+        («Молотковичский сельсовет, д. Домашицы…»), а название и УНП стояли
+        строкой выше. Разбор брал блок от подписи — и получал клиента
+        «сельсовет» вместо «Фермерское хозяйство "Важное"».
+
+    Разбор двухпроходный. Сначала блок собирается как есть — от строки с
+    подписью и дальше. Если название из него похоже на организацию, всё
+    хорошо. Если нет («сельсовет», «д. Домашицы»), значит блок начался
+    выше: пробуем добавить строки сверху (по одной, подряд, в той же
+    колонке) и смотрим, появится ли название организации. Такой порядок
+    важен: колонка сама по себе не отличает «название строкой выше» от
+    «хвоста блока предыдущей стороны» (в форме «ТехЛинк» данные поставщика
+    стоят в той же колонке, что и текст покупателя).
+    """
+    lines = text.splitlines()
+    marks = []
+    seen = set()
+    for index, line in enumerate(lines):
+        low = line.lower()
+        for label in _PARTY_LABELS:
+            if label in seen:
+                continue
+            position = low.find(label.lower())
+            if position < 0:
+                continue
+            seen.add(label)
+            marks.append({"index": index, "pos": position, "label": label})
+            break
+    if not marks:
+        return {}
+
+    # Базовые границы блока: от строки с подписью до следующей подписи или
+    # до метки конца шапки.
+    for position, mark in enumerate(marks):
+        end = len(lines)
+        if position + 1 < len(marks):
+            end = marks[position + 1]["index"]
+        for index in range(mark["index"] + 1, end):
+            low = lines[index].lower()
+            if any(marker in low for marker in _PDF_BLOCK_END_MARKERS):
+                end = index
+                break
+        mark["end"] = end
+        mark["start"] = mark["index"]
+
+    def block_text(mark, start, end):
+        """Текст блока: строки[start:end], подпись убрана, строки склеены."""
+        pieces = []
+        for index in range(start, end):
+            piece = lines[index].strip()
+            if index == mark["index"]:
+                piece = (
+                    lines[index][:mark["pos"]]
+                    + lines[index][mark["pos"] + len(mark["label"]):]
+                ).strip()
+            if piece:
+                pieces.append(piece)
+        return " ".join(pieces)
+
+    # Второй проход: если название из базового блока не похоже на
+    # организацию — пробуем начать блок строкой выше.
+    for position, mark in enumerate(marks):
+        base = block_text(mark, mark["start"], mark["end"])
+        if _looks_like_party_name(parse_party_block(base)["name"]):
+            continue
+        line = lines[mark["index"]]
+        after = line[mark["pos"] + len(mark["label"]):]
+        offset = len(after) - len(after.lstrip())
+        content_column = mark["pos"] + len(mark["label"]) + offset
+        for step in range(1, 4):
+            up = mark["index"] - step
+            if up < 0:
+                break
+            candidate = lines[up]
+            if not candidate.strip():
+                break
+            low = candidate.lower()
+            if any(label.lower() in low for label in _PARTY_LABELS):
+                break
+            if any(hint in low for hint in _TITLE_HINTS):
+                break
+            if _looks_like_bank_details(candidate):
+                break
+            first = len(candidate) - len(candidate.lstrip())
+            if abs(first - content_column) > 4:
+                break
+            extended = block_text(mark, up, mark["end"])
+            if not _looks_like_party_name(parse_party_block(extended)["name"]):
+                continue
+            mark["start"] = up
+            if position > 0:
+                # Строки сверху принадлежали предыдущей стороне — отдаём их.
+                previous = marks[position - 1]
+                previous["end"] = min(previous["end"], up)
+            break
+
+    regions = {}
+    for mark in marks:
+        regions[mark["label"]] = block_text(mark, mark["start"], mark["end"])
+    return regions
 
 
 def parse_pdf(data: bytes, file_name: str = "") -> ParsedInvoice:
@@ -549,6 +750,7 @@ def parse_pdf(data: bytes, file_name: str = "") -> ParsedInvoice:
     buyer = parse_party_block(buyer_block)
     invoice.supplier = ParsedParty(**supplier)
     invoice.buyer = ParsedParty(**buyer)
+    _check_buyer_name(invoice)
 
     invoice.total = _find_total(full_text)
     invoice.vat_total = _find_vat(full_text)
@@ -894,6 +1096,7 @@ def parse_xlsx(data: bytes, file_name: str = "") -> ParsedInvoice:
     supplier = parse_party_block(supplier_text)
     invoice.buyer = ParsedParty(**buyer)
     invoice.supplier = ParsedParty(**supplier)
+    _check_buyer_name(invoice)
 
     if number_text:
         number_match = re.search(r"№?\s*([0-9A-Za-zА-Яа-я\-/]+)", number_text)
