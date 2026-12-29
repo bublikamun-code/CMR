@@ -542,6 +542,14 @@ STATES = [
     ("финансы-документы", "#fin", [("click", '[data-fin-tab="documents"]')]),
     ("финансы-входящие", "#fin", [("click", '[data-fin-tab="incoming"]')]),
     ("финансы-контроль", "#fin", [("click", '[data-fin-tab="control"]')]),
+    # Журнал выписки — карточка-details на 460 строк: он раскрывается по
+    # клику и до этого в охвате был только пустым (поиск без результата).
+    # Раскрытый журнал и раскрытые «НДС и файлы» во входящих накладных —
+    # два самых больших блока с вложенным текстом в «Финансах».
+    ("финансы-журнал", "#fin", [("click", '[data-fin-tab="control"]'),
+                                ("click", "#fin-journal > summary")]),
+    ("финансы-входящие-детали", "#fin", [("click", '[data-fin-tab="incoming"]'),
+                                          ("click", "#fin-incoming-table details > summary")]),
     ("клиенты-сделки", "#clients", []),
     ("клиенты-оплаты", "#clients", [("click", '[data-cl-tab="payments"]')]),
     ("клиенты-накладные", "#clients", [("click", '[data-cl-tab="invoices"]')]),
@@ -555,6 +563,9 @@ STATES = [
     ("дровер-накладные", "#board", [("open-card", None), ("click", '[data-card-tab="invoices"]')]),
     ("дровер-история", "#board", [("open-card", None), ("click", '[data-card-tab="history"]')]),
     ("уведомления", "#board", [("click", "#v2-bell")]),
+    # Панель уведомлений без уведомлений: на боевых данных их есть, а пустое
+    # состояние — тоже экран.
+    ("уведомления-пусто", "#board", [("stub-notifications", None), ("click", "#v2-bell")]),
     ("глобальный-поиск", "#board", [("click", "#v2-search")]),
     # Нативные диалоги (<dialog>): раньше были вне охвата, хотя это половина
     # интерфейса — и у них своя шкала высот.
@@ -712,6 +723,16 @@ def main():
                             page.locator(".kb-card-open").first.click(timeout=8000)
                             page.wait_for_selector("#kb-dialog[open]", timeout=10000)
                             page.wait_for_timeout(1500)
+                        elif action == "stub-notifications":
+                            # Пустая панель уведомлений: на боевых данных
+                            # уведомления есть, а пустое состояние тоже нужно
+                            # мерять. Перехватываем ответ API и отдаём пустой
+                            # список — маршрут ставится до клика по колокольчику.
+                            def _stub_notifications(route):
+                                route.fulfill(status=200, content_type="application/json",
+                                              body=json.dumps({"items": [], "unread_count": 0}))
+                            page.route("**/notifications", _stub_notifications)
+                            page.wait_for_timeout(200)
                         page.wait_for_timeout(1400)
                     except Exception as exc:
                         notes.append(f"{action} {sel}: {str(exc)[:90]}")
