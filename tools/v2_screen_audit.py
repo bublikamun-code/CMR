@@ -36,6 +36,39 @@ BASE = "http://127.0.0.1:8125/v2/"
 USER = "Admin"
 PW = "stand-pass-1"
 
+# Предусловие для состояний вложенной таблицы полей кастомного объекта:
+# кнопка «Поля» есть только у строки типа объекта, а своих типов объектов
+# в боевой копии БД нет (таблица custom_object_types пуста) — клик ждал бы
+# кнопку до таймаута, а состояние молча меряло бы обычный экран админки.
+# Тип и одно поле создаются через API от сеанса аудита: по имени
+# идемпотентно, поэтому следующие прогоны (и другие стенды) переиспользуют
+# их. Включается флагом --seed: на бою такие данные лишние.
+SEED_CUSTOM_TYPE_JS = """
+async ([name, label, fieldName, fieldLabel]) => {
+  const list = await (await fetch('/custom/objects')).json();
+  const arr = Array.isArray(list) ? list : [];
+  let obj = arr.filter(t => t && t.name === name)[0];
+  if (!obj) {
+    const r = await fetch('/custom/objects', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({name: name, label: label})
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error('POST /custom/objects → ' + r.status + ' ' + JSON.stringify(j));
+    obj = j;
+  }
+  const fields = await (await fetch('/custom/objects/' + obj.id + '/fields')).json();
+  if (!(Array.isArray(fields) ? fields : []).length) {
+    const r = await fetch('/custom/objects/' + obj.id + '/fields', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({name: fieldName, label: fieldLabel, field_type: 'text'})
+    });
+    if (!r.ok) throw new Error('POST /custom/objects/' + obj.id + '/fields → ' + r.status);
+  }
+  return {id: obj.id, name: obj.name};
+}
+"""
+
 # Каталог мокапов: из него берутся имена классов, которые считаются
 # компонентами. Класс, описанный в CSS, — компонент; класс, который в CSS
 # не встречается, — служебная метка конкретной строки, и сравнивать его
@@ -721,9 +754,13 @@ STATES = [
     ("диалог-магазин-новый", "#admin", [("click", "#mgmt-store-new")]),
     ("диалог-объект-новый", "#admin", [("click", "#mgmt-co-new")]),
     # Раскрытая вложенная таблица полей кастомного объекта и форма нового
-    # поля в ней — самые узкие колонки админки.
-    ("админка-поля-объекта", "#admin", [("click", "#mgmt-co-rows button[data-co-select]")]),
-    ("диалог-поле-новый", "#admin", [("click", "#mgmt-co-rows button[data-co-select]"),
+    # поля в ней — самые узкие колонки админки. Предусловие — свой тип
+    # объекта с полем (на боевой копии БД типов нет): создаётся шагом
+    # seed-custom-type, иначе кнопки «Поля» на экране просто нет.
+    ("админка-поля-объекта", "#admin", [("seed-custom-type", None),
+                                        ("click", "#mgmt-co-rows button[data-co-select]")]),
+    ("диалог-поле-новый", "#admin", [("seed-custom-type", None),
+                                     ("click", "#mgmt-co-rows button[data-co-select]"),
                                      ("click", "#mgmt-co-field-new")]),
     ("диалог-поставщик-правка", "#suppliers", [("click", "#mgmt-supplier-rows button[data-edit]")]),
     # Плотная плитка доски — другой набор высот у карточек и колонок.
@@ -788,6 +825,10 @@ def main():
                          "при долгих прогонах: стенд на SQLite иногда падает "
                          "segfault'ом через 15–20 минут работы, и прогон одной "
                          "темы успевает до этого")
+    ap.add_argument("--seed", action="store_true",
+                    help="разрешить создавать предусловия в данных (тип "
+                         "кастомного объекта с полем для вложенной таблицы "
+                         "полей). На бою не нужно: лишние данные в проде.")
     args = ap.parse_args()
 
     out_dir = pathlib.Path(args.out)
@@ -941,6 +982,21 @@ def main():
                             # Пауза перед действием: модуль уведомлений грузится
                             # лениво, и колокольчик без неё не срабатывает.
                             page.wait_for_timeout(int(sel))
+                        elif action == "seed-custom-type":
+                            # Предусловие состояния: кнопка «Поля» в строке типа
+                            # объекта есть только когда тип в базе есть. Создаём
+                            # тип с одним полем через API от сеанса аудита и
+                            # перезагружаем страницу — список типов перечитывается
+                            # ленивым загрузчиком при показе раздела «Управление».
+                            if not args.seed:
+                                raise RuntimeError(
+                                    "нужен флаг --seed: состояние требует своего "
+                                    "типа кастомного объекта")
+                            page.evaluate(SEED_CUSTOM_TYPE_JS,
+                                          [arg or "audit_object", "Объект аудита",
+                                           "audit_field", "Поле аудита"])
+                            page.reload(wait_until="domcontentloaded")
+                            page.wait_for_timeout(2800)
                         page.wait_for_timeout(1400)
                     except Exception as exc:
                         notes.append(f"{action} {sel}: {str(exc)[:90]}")
