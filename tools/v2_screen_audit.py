@@ -67,7 +67,7 @@ AUDIT_JS = """(components) => {
 
   // 1. Элементы, вылезающие за правый край окна
   const cw = de.clientWidth;
-  for (const el of document.querySelectorAll('#shell-content *, #kb-board *, [role="dialog"] *, .drawer *')) {
+  for (const el of document.querySelectorAll('#shell-content *, #kb-board *, dialog *, [role="dialog"] *, .drawer *')) {
     const r = el.getBoundingClientRect();
     if (r.width < 1 || r.height < 1) continue;
     if (r.right > cw + 2) {
@@ -78,7 +78,7 @@ AUDIT_JS = """(components) => {
   }
 
   // 2. Обрезанный текст без подсказки
-  for (const el of document.querySelectorAll('#shell-content *, #kb-board *, [role="dialog"] *, .drawer *')) {
+  for (const el of document.querySelectorAll('#shell-content *, #kb-board *, dialog *, [role="dialog"] *, .drawer *')) {
     if (el.children.length > 2) continue;
     const cs = getComputedStyle(el);
     const clipped = cs.overflowX === 'hidden' || cs.textOverflow === 'ellipsis';
@@ -116,7 +116,7 @@ AUDIT_JS = """(components) => {
     const c = parse(getComputedStyle(document.body).backgroundColor);
     return c ? c.rgb : [255, 255, 255];
   };
-  for (const el of document.querySelectorAll('#shell-content *, #kb-board *, [role="dialog"] *, .drawer *')) {
+  for (const el of document.querySelectorAll('#shell-content *, #kb-board *, dialog *, [role="dialog"] *, .drawer *')) {
     if (!el.childNodes.length) continue;
     let text = '';
     for (const n of el.childNodes) if (n.nodeType === 3) text += n.textContent;
@@ -260,29 +260,45 @@ AUDIT_JS = """(components) => {
   return out;
 }"""
 
-# Фокус: активный элемент и «база» — как тот же элемент выглядит без фокуса.
-FOCUS_JS = """() => {
-  const label = (el) => {
-    if (!el) return '';
-    return el.id ? '#' + el.id : el.tagName.toLowerCase() +
-      (typeof el.className === 'string' && el.className.trim()
-        ? '.' + el.className.trim().split(/\\s+/).slice(0, 2).join('.') : '');
-  };
+# Фокус: база снимается ДО первого Tab, иначе у нативного поля даты
+# (внутри одного элемента несколько таб-стопов — дни, месяцы, годы) база
+# бралась бы у уже сфокусированного элемента, и кольцо выглядело бы
+# «отсутствующим».
+BASE_FOCUS_JS = """() => {
   const sig = (el) => {
-    if (!el) return null;
     const cs = getComputedStyle(el);
-    let fv = false;
-    try { fv = el.matches(':focus-visible'); } catch (e) { fv = false; }
     return {outline: cs.outlineStyle + '|' + cs.outlineWidth + '|' + cs.outlineColor,
-            shadow: cs.boxShadow, fv: fv};
+            shadow: cs.boxShadow};
   };
-  const cur = document.activeElement;
-  const prev = window.__auditPrev || null;
-  window.__auditPrev = (cur && cur !== document.body) ? cur : null;
-  const txt = (el) => (el ? ((el.getAttribute('aria-label') || el.textContent || '').trim().slice(0, 30)) : '');
+  // Если что-то уже в фокусе (например, autofocus у крестика дровера),
+  // база снялась бы уже подсвеченной.
+  if (document.activeElement && document.activeElement !== document.body) {
+    document.activeElement.blur();
+  }
+  const focusables = [...document.querySelectorAll('button, input, select, a[href], [tabindex]:not([tabindex="-1"])')]
+    .filter((el) => { const r = el.getBoundingClientRect();
+                      return r.width > 1 && r.height > 1 && !el.closest('[hidden]'); })
+    .slice(0, 30);
+  window.__auditBaseEls = focusables;
+  window.__auditBase = focusables.map(sig);
+  return focusables.length;
+}"""
+
+STEP_FOCUS_JS = """() => {
+  const el = document.activeElement;
+  if (!el || el === document.body) return null;
+  const cs = getComputedStyle(el);
+  let fv = false;
+  try { fv = el.matches(':focus-visible'); } catch (e) { fv = false; }
+  const idx = window.__auditBaseEls ? window.__auditBaseEls.indexOf(el) : -1;
   return {
-    cur: (cur && cur !== document.body) ? {sel: label(cur), text: txt(cur), sig: sig(cur)} : null,
-    prev: prev ? {sel: label(prev), text: txt(prev), sig: sig(prev)} : null,
+    sel: el.id ? '#' + el.id : el.tagName.toLowerCase() +
+      (typeof el.className === 'string' && el.className.trim()
+        ? '.' + el.className.trim().split(/\\s+/).slice(0, 2).join('.') : ''),
+    text: (el.getAttribute('aria-label') || el.textContent || '').trim().slice(0, 30),
+    outline: cs.outlineStyle + '|' + cs.outlineWidth + '|' + cs.outlineColor,
+    shadow: cs.boxShadow, fv: fv,
+    base: idx >= 0 ? window.__auditBase[idx] : null,
   };
 }"""
 
@@ -314,6 +330,19 @@ STATES = [
     ("дровер-история", "#board", [("open-card", None), ("click", '[data-card-tab="history"]')]),
     ("уведомления", "#board", [("click", "#v2-bell")]),
     ("глобальный-поиск", "#board", [("click", "#v2-search")]),
+    # Нативные диалоги (<dialog>): раньше были вне охвата, хотя это половина
+    # интерфейса — и у них своя шкала высот.
+    ("диалог-новая-сделка", "#board", [("click", "#kb-new-card")]),
+    ("диалог-виды", "#board", [("click", "#kb-filters-toggle"), ("click", "#kb-view-save")]),
+    ("диалог-подтверждение", "#board", [("hover", ".kb-card"), ("click", ".kb-card-del")]),
+    ("диалог-клиент-правка", "#clients", [("click", "#cl-rows button[data-cl-edit]")]),
+    ("диалог-приход", "#clients", [("click", '[data-cl-tab="payments"]'),
+                                   ("click", "[data-cl-pay-edit]")]),
+    ("диалог-задача", "#tasks", [("click", "#task-new")]),
+    ("диалог-событие", "#tasks", [("click", ".cal .ev")]),
+    ("диалог-моя-очередь", "#day", [("click", "#day-only-mine")]),
+    ("диалог-пользователь", "#admin", [("click", "#mgmt-user-rows button[data-edit]")]),
+    ("диалог-закупки", "#suppliers", [("click", "[data-supp-buy]")]),
 ]
 
 
@@ -321,22 +350,27 @@ def focus_check(page, limit=12):
     """Кольцо фокуса: идём вкладом и сравниваем стиль в фокусе с базой.
 
     Программный el.focus() не включает :focus-visible — кольцо проверяется
-    только настоящим нажатием Tab. База — тот же элемент после потери фокуса.
+    только настоящим нажатием Tab. База — стиль элемента ДО фокуса (снимается
+    до первого Tab: у поля даты внутри одного элемента несколько таб-стопов).
     """
     findings = []
-    focused = None
+    page.evaluate(BASE_FOCUS_JS)
+    seen = set()
     for _ in range(limit):
         page.keyboard.press("Tab")
         page.wait_for_timeout(140)
-        data = page.evaluate(FOCUS_JS)
-        prev, cur = data.get("prev"), data.get("cur")
-        if focused and prev and prev["sel"] == focused["sel"]:
-            same = (focused["sig"]["outline"] == prev["sig"]["outline"] and
-                    focused["sig"]["shadow"] == prev["sig"]["shadow"])
-            if same:
-                findings.append({"sel": focused["sel"], "text": focused["text"],
-                                 "fv": focused["sig"]["fv"]})
-        focused = cur
+        data = page.evaluate(STEP_FOCUS_JS)
+        if not data:
+            continue
+        key = data["sel"] + "|" + data["text"]
+        if key in seen:
+            continue
+        seen.add(key)
+        base = data.get("base")
+        if base is None:
+            continue
+        if data["outline"] == base["outline"] and data["shadow"] == base["shadow"]:
+            findings.append({"sel": data["sel"], "text": data["text"], "fv": data["fv"]})
     return findings
 
 
@@ -384,6 +418,11 @@ def main():
                     try:
                         if action == "click":
                             page.locator(sel).first.click(timeout=6000)
+                        elif action == "hover":
+                            # Крестик удаления на плитке виден только на ховере
+                            # (pointer-events: none до наведения) — без hover
+                            # клик по нему невозможен.
+                            page.locator(sel).first.hover(timeout=6000)
                         elif action == "scroll":
                             page.locator(sel).first.scroll_into_view_if_needed(timeout=6000)
                         elif action == "open-card":
