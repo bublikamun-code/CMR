@@ -58,8 +58,8 @@
 #kb-dialog .kb-check-row label { display: inline-flex; align-items: center; gap: var(--s2); cursor: pointer; }
 #kb-dialog .kb-check-row input { width: 24px; height: 24px; accent-color: var(--muted); }
 #kb-dialog .kb-check-row label:has(input:disabled) { opacity: .65; cursor: default; }
-#kb-dialog .kb-detail-note { background: var(--surface-2); border: 1px dashed var(--border-strong); border-radius: var(--r-md); }
-#kb-dialog .kb-detail-note p { margin-top: var(--s2); }
+#kb-dialog .kb-detail-msg { background: var(--surface-2); border: 1px dashed var(--border-strong); border-radius: var(--r-md); }
+#kb-dialog .kb-detail-msg p { margin-top: var(--s2); }
 #kb-dialog .kb-detail-docs { list-style: none; margin: 0; padding: 0; }
 #kb-dialog .kb-detail-doc { display: flex; justify-content: space-between; gap: var(--s4); padding: var(--s4) 0; border-bottom: 1px solid var(--border); }
 #kb-dialog .kb-detail-doc > div { min-width: 0; }
@@ -177,7 +177,7 @@
 #kb-dialog .kb-check-row { padding-top: 4px; }
 #kb-dialog .kb-check-row label { min-height: 32px; }
 #kb-dialog .kb-check-del { min-height: 32px; padding: 6px 12px; }
-#kb-dialog .kb-detail-note { padding: 16px; }
+#kb-dialog .kb-detail-msg { padding: 16px; }
 #kb-dialog .kb-dialog-foot { flex-shrink: 0; padding-top: var(--s3); gap: 8px; }
 #kb-dialog .kb-dialog-foot .kb-detail-hint { font-size: var(--font-micro); }
 #kb-dialog .kb-dialog-foot .btn { min-height: 38px; }

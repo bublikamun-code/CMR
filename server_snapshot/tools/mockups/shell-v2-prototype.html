@@ -658,6 +658,9 @@ td.trunc { text-overflow: ellipsis; }
        переопределяли кегль и оттенок (--fin-muted), и тот же класс на
        других экранах выглядел крупнее и темнее — один класс, два вида. */
     color: var(--muted);
+    /* Своя line-height: в дровере контекст даёт 1.55, и текст пустого
+       состояния вставал на 1.2px ниже, чем в таком же экране (1.45). */
+    line-height: 1.45;
 }
 .empty-state::before {
     content: ''; display: block; width: 28px; height: 28px;
