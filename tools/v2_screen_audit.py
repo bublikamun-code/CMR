@@ -41,6 +41,10 @@ COMPONENTS = [
     ".kb-modes button", ".v2-bell", ".btn-quiet", ".search-pill",
     ".kb-card", ".tbl td", ".tbl th", ".chip", ".fin-note", ".card-head",
     ".kb-q-row", ".mgmt-field input",
+    # Контролы, которые обязаны выглядеть одинаково везде: размер задаёт
+    # класс, а не содержимое.
+    ".icon-action", ".btn-primary", ".btn-ghost", ".avatar", ".avatar.sm",
+    ".card-title", ".kb-detail-badge", ".num", ".num-strong",
 ]
 
 # Канон высот (см. tools/mockups/README.md, «одна высота в ряду»):
@@ -405,6 +409,13 @@ STATES = [
                                                    ("click", "#cl-drawer [data-cl-new-deal]")]),
     ("диалог-поставщик", "#suppliers", [("click", "#mgmt-supplier-new")]),
     ("дровер-оплата", "#board", [("open-card", None), ("click", "#kb-pay")]),
+    # Пустые состояния: «ничего не найдено» — тоже экраны, и до сих пор они
+    # не были в охвате (искали только по заполненным спискам).
+    ("поиск-пусто", "#board", [("click", "#kb-search-toggle"),
+                               ("fill", "#kb-search", "несуществующийклиент")]),
+    ("финансы-пусто", "#fin", [("click", ".fin-search-toggle"),
+                               ("fill", "#fin-payment-search", "несуществующийклиент")]),
+    ("клиенты-пусто", "#clients", [("fill", "#cl-search", "несуществующийклиент")]),
 ]
 
 
@@ -481,10 +492,17 @@ def main():
                 page.goto(args.base + route, wait_until="domcontentloaded")
                 page.wait_for_timeout(2600)
                 notes = []
-                for action, sel in steps:
+                for step in steps:
+                    action, sel = step[0], step[1]
+                    arg = step[2] if len(step) > 2 else None
                     try:
                         if action == "click":
                             page.locator(sel).first.click(timeout=6000)
+                        elif action == "fill":
+                            # Пустое состояние: ищем несуществующее — экран
+                            # «ничего не найдено» тоже нужно мерять.
+                            page.locator(sel).first.fill(arg or "")
+                            page.wait_for_timeout(900)
                         elif action == "hover":
                             # Крестик удаления на плитке виден только на ховере
                             # (pointer-events: none до наведения) — без hover
