@@ -572,6 +572,11 @@ def main():
     ap.add_argument("--height", type=int, default=900, help="высота окна (по умолчанию 900)")
     ap.add_argument("--touch", action="store_true",
                     help="сенсорный экран: включаются правила @media (pointer: coarse)")
+    ap.add_argument("--theme", choices=("light", "dark", "both"), default="both",
+                    help="тема: обе (по умолчанию) или по одной. Отдельно полезно "
+                         "при долгих прогонах: стенд на SQLite иногда падает "
+                         "segfault'ом через 15–20 минут работы, и прогон одной "
+                         "темы успевает до этого")
     args = ap.parse_args()
 
     out_dir = pathlib.Path(args.out)
@@ -591,7 +596,8 @@ def main():
         page.wait_for_function(
             "() => document.getElementById('login-overlay')?.hidden !== false", timeout=20000)
 
-        for theme in ("light", "dark"):
+        themes = ("light", "dark") if args.theme == "both" else (args.theme,)
+        for theme in themes:
             page.evaluate("t => localStorage.setItem('kb-theme', t)", theme)
             page.reload(wait_until="domcontentloaded")
             page.wait_for_timeout(1500)
