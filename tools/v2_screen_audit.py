@@ -87,12 +87,18 @@ CLASS_IGNORE = {"num", "num-strong", "is-pointer-focus"}
 SCALE = (24, 32, 38, 44)
 SCALE_MAX = 48
 
+# Подмены ответов API: живут только внутри своего состояния. Маршрут,
+# поставленный в прошлом состоянии, иначе ломал бы следующий экран
+# (пустые уведомления оставались бы подменёнными до конца темы).
+STUB_PATTERNS = []
+
 AUDIT_JS = """({components, noHeight, significant, ignore}) => {
   const noHeightSet = new Set(noHeight || []);
   const significantSet = new Set(significant || []);
   const out = {pageOverflow: 0, overflow: [], truncated: [], cut: [], contrast: [],
                small: [], rows: [], scale: [], focus: [], components: {},
-               componentForms: {}, componentFormVariants: {}, classForms: {}};
+               componentForms: {}, componentFormVariants: {}, classForms: {},
+               failure: []};
   const de = document.documentElement;
   out.pageOverflow = de.scrollWidth - de.clientWidth;
 
@@ -483,6 +489,43 @@ AUDIT_JS = """({components, noHeight, significant, ignore}) => {
     }
     out.classForms[key] = {form: JSON.parse(best), wrapped: bestWrapped, empty: bestEmpty};
   }
+
+  // 8. СОСТОЯНИЕ СБОЯ — КОМПОНЕНТ.
+  //    Отказ («Не удалось…», «Ошибка сети») — это тоже состояние экрана,
+  //    и оно должно быть оформлено компонентом: .error-state (весь блок
+  //    не загрузился), .kb-detail-msg (микро-сообщение в дровере),
+  //    .mgmt-hint-error (строка состояния под таблицей), .kb-toast,
+  //    .kb-form-error/.kb-field-error/.kb-asm-error (ошибки полей),
+  //    .fin-note-error (мелкая строка). Голый текст без компонента —
+  //    дефект: сбой выглядит как обычная приглушённая подпись, и человек
+  //    не понимает, что данные не пришли.
+  //    Текст берётся из СОБСТВЕННЫХ узлов элемента: иначе в список
+  //    попадали бы все родители (у них «свой» текст — весь текст потомка).
+  //    Обход — по ВСЕМУ документу, а не по #shell-content: отказ показывают
+  //    и в панелях шапки (уведомления, глобальный поиск), которые живут вне
+  //    контента, и при обходе только по контенту они не попадали в отчёт.
+  out.failure = [];
+  const FAIL_RE = /(не удалось|не получилось|ошибка сети|ошибка при |произошла ошибка|сбой при |сбой загрузки)/i;
+  const FAIL_OK = ['error-state', 'kb-detail-msg', 'mgmt-hint-error', 'mgmt-mail-error',
+                   'kb-form-error', 'kb-field-error', 'kb-asm-error', 'kb-toast',
+                   'fin-note-error'];
+  const FAIL_SEL = FAIL_OK.map((c) => '.' + c).join(', ');
+  for (const el of document.querySelectorAll('body *')) {
+    if (el.closest('script, style, head, [hidden]')) continue;
+    const cs = getComputedStyle(el);
+    if (cs.display === 'none' || cs.visibility === 'hidden') continue;
+    let own = '';
+    for (const n of el.childNodes) if (n.nodeType === 3) own += n.textContent;
+    own = own.trim();
+    if (!own || own.length > 240) continue;
+    if (!FAIL_RE.test(own)) continue;
+    const cls = (el.className && typeof el.className === 'string') ? el.className.trim() : '';
+    const own_classes = cls.split(/\\s+/).filter(Boolean);
+    const ok = own_classes.some((c) => FAIL_OK.indexOf(c) >= 0) || !!el.closest(FAIL_SEL);
+    out.failure.push({sel: label(el), text: own.slice(0, 60),
+                      cls: cls || '(без класса)', ok: ok});
+    if (out.failure.length > 40) break;
+  }
   return out;
 }"""
 
@@ -617,6 +660,53 @@ STATES = [
     ("поставщики-пусто", "#suppliers", [("fill", "#mgmt-supplier-search", "несуществующийклиент")]),
     ("глобальный-поиск-пусто", "#board", [("click", "#v2-search"),
                                            ("fill", "#v2-search", "несуществующийклиент")]),
+    # ── СБОЙ: экран, который не загрузился, — тоже экран ──
+    # Подмена ответа API открывает то, что видит человек, когда сервер не
+    # отвечает. До этого такие экраны в охвате не были: на боевых данных
+    # сбоя не бывает, а на стенде его никто не вызывали.
+    # Важно: бут грузит восемь справочников через allSettled, и отказ ЛЮБОГО
+    # из них заменяет весь интерфейс глобальным экраном сбоя (данные
+    # частично не применяются намеренно). Поэтому восемь состояний «сбой
+    # каждого раздела» меряли один и тот же экран; состояние одно, а
+    # покомпонентные сбои живут в лениво загружаемых блоках — их меряем
+    # точечной подменой одного эндпоинта.
+    ("сбой-загрузка", "#board", [("stub-error", "*")]),
+    ("сбой-корзина", "#board", [("stub-error", "/kanban/trash"), ("click", "#kb-q-trash")]),
+    # Модуль уведомлений грузится лениво: колокольчик кликается не сразу
+    # после входа (вторая волна), иначе панель остаётся скрытой.
+    ("сбой-уведомления", "#board", [("stub-error", "/notifications"), ("wait", "3500"),
+                                    ("click", "#v2-bell")]),
+    # Глобальный поиск: запрос уходит по вводу (задержка 300 мс).
+    ("сбой-поиск", "#board", [("stub-error", "/search"), ("click", "#v2-search"),
+                              ("fill", "#v2-search", "клиент")]),
+    # Журнал карточки грузится при открытии вкладки — подмена ставится
+    # после открытия карточки и до клика по вкладке.
+    ("сбой-журнал", "#board", [("open-card", None), ("stub-error", "/activity"),
+                               ("click", '[data-card-tab="history"]')]),
+    # Список пользователей админки грузится самим разделом, а не бутом.
+    ("сбой-админка-пользователи", "#board", [("stub-error", "/auth/users"),
+                                             ("click", 'a.rail-item[href="#admin"]')]),
+    # ── Недостающие экраны (разведка 29.12.2026) ──
+    # Диалог «События дня»: клик по кружку события (.cal .ev) уводит в
+    # карточку сделки, а сам диалог дня открывается по кнопке с номером
+    # дня — до этого он не мерялся вообще.
+    ("диалог-день", "#tasks", [("scroll", "#shell-calendar"),
+                               ("click", "#shell-cal-grid .day[data-cal-day] .n")]),
+    # Панель результатов глобального поиска: она открывается только при
+    # непустом запросе, а прежнее состояние кликало по пустому полю.
+    ("глобальный-поиск-результаты", "#board", [("click", "#v2-search"),
+                                                ("fill", "#v2-search", "а")]),
+    # Четвёртая вкладка дровера клиента («Накладные») выпала из охвата.
+    ("клиент-карточка-накладные", "#clients", [("click", "#cl-rows tr[data-cl-id]"),
+                                               ("click", '#cl-drawer [data-cl-tab="invoices"]')]),
+    # Самый длинный текст в админских диалогах — подпись статуса.
+    ("диалог-статус-новый", "#admin", [("click", "#mgmt-status-new")]),
+    ("диалог-вебхук-новый", "#admin", [("click", "#mgmt-wh-new")]),
+    # Вложенный <details> в самой узкой колонке реестра оплат.
+    ("реестр-оплат-детали", "#fin", [("click", "#fin-payment-rows tr[data-record] details > summary")]),
+    # Поповер селекта «Магазин» в панели фильтров доски: открытая
+    # выпадашка со своим списком — отдельная поверхность.
+    ("выпадашка-магазин", "#board", [("click", "#kb-filters-toggle"), ("click", "#kb-store")]),
 ]
 
 
@@ -695,6 +785,14 @@ def main():
                 # бы не тем экраном, а прошлым. Поэтому каждое состояние
                 # начинается с чистого документа — через about:blank, иначе
                 # goto с другим хэшем документ не перезагружает.
+                # Подмены ответов API снимаются здесь: маршрут, поставленный
+                # в прошлом состоянии, ломал бы следующий экран.
+                for pat in STUB_PATTERNS:
+                    try:
+                        page.unroute(pat)
+                    except Exception:
+                        pass
+                STUB_PATTERNS.clear()
                 page.goto("about:blank")
                 page.goto(args.base + route, wait_until="domcontentloaded")
                 page.wait_for_timeout(2600)
@@ -732,7 +830,60 @@ def main():
                                 route.fulfill(status=200, content_type="application/json",
                                               body=json.dumps({"items": [], "unread_count": 0}))
                             page.route("**/notifications", _stub_notifications)
+                            STUB_PATTERNS.append("**/notifications")
                             page.wait_for_timeout(200)
+                        elif action == "stub-error":
+                            # СБОЙ API: экран, который не загрузился, — тоже
+                            # экран, и до этого в охвате его не было. Отвечаем
+                            # 500 на запросы данных, кроме запросов сессии
+                            # (/auth/login, /auth/me, /auth/logout): иначе
+                            # рассыпается сеанс, и меряется экран входа вместо
+                            # экрана раздела. Статика (css/js) идёт насквозь —
+                            # подменяются только xhr/fetch.
+                            # Аргумент — путь запроса. «*» — все запросы
+                            # данных: экран заменяется целиком, и страница
+                            # перезагружается (иначе мерялся бы удачный
+                            # экран). Точный путь — лениво загружаемый блок
+                            # (корзина, уведомления, поиск, журнал карточки):
+                            # подмена ставится ПОСЛЕ загрузки страницы, иначе
+                            # отказ уронил бы бут, а весь интерфейс показал бы
+                            # глобальный экран сбоя вместо нужного блока.
+                            path = sel or "*"
+                            # Обработчик маршрута должен принимать РОВНО один
+                            # аргумент: если у функции два параметра, Playwright
+                            # сам отдаёт (route, request) — и путь подмены
+                            # молча превращался в объект Request (ошибка «in
+                            # <string> requires string as left operand»).
+                            def _make_stub(_path):
+                                def _stub_error(route):
+                                    req = route.request
+                                    if req.resource_type not in ("xhr", "fetch"):
+                                        route.continue_()
+                                        return
+                                    if any(a in req.url for a in ("/auth/login", "/auth/me",
+                                                                 "/auth/logout")):
+                                        route.continue_()
+                                        return
+                                    if _path != "*" and _path not in req.url:
+                                        route.continue_()
+                                        return
+                                    route.fulfill(status=500, content_type="application/json",
+                                                  body=json.dumps({"detail": "Сбой при аудите"}))
+                                return _stub_error
+                            page.route("**/*", _make_stub(path))
+                            STUB_PATTERNS.append("**/*")
+                            if path == "*":
+                                page.reload(wait_until="domcontentloaded")
+                                page.wait_for_timeout(2800)
+                            else:
+                                page.wait_for_timeout(200)
+                        elif action == "reload":
+                            page.reload(wait_until="domcontentloaded")
+                            page.wait_for_timeout(2800)
+                        elif action == "wait":
+                            # Пауза перед действием: модуль уведомлений грузится
+                            # лениво, и колокольчик без неё не срабатывает.
+                            page.wait_for_timeout(int(sel))
                         page.wait_for_timeout(1400)
                     except Exception as exc:
                         notes.append(f"{action} {sel}: {str(exc)[:90]}")
@@ -766,11 +917,13 @@ def main():
                 report[key] = data
                 page.screenshot(path=str(out_dir / f"{theme}{'' if args.width == 1440 else '-' + str(args.width)}-{name}.png"))
                 data["focus"] = focus_check(page)
+                bad_fail = sum(1 for f in data.get("failure", []) if not f.get("ok"))
                 print(f"{key:34} overflow={data['pageOverflow']:>4} "
                       f"обрезка={len(data['truncated']):>3} безмноготочия={len(data['cut']):>3} "
                       f"контраст={len(data['contrast']):>3} "
                       f"мелкие={len(data['small']):>3} шкала={len(data['scale']):>3} "
-                      f"разнобой={len(data['rows']):>3} фокус={len(data['focus']):>3}"
+                      f"разнобой={len(data['rows']):>3} фокус={len(data['focus']):>3} "
+                      f"сбой={bad_fail:>3}"
                       + (f"  ! {notes[0]}" if notes else ""))
 
         ctx.close()
@@ -818,6 +971,29 @@ def main():
     for key, data in report.items():
         for c in data["contrast"]:
             print(f"  {key}: {c['sel']}  {c['ratio']} < {c['required']}  «{c['text']}»")
+
+    # --- состояние сбоя: экран, который не загрузился, — тоже экран ---
+    print("\n=== СОСТОЯНИЕ СБОЯ БЕЗ КОМПОНЕНТА ===")
+    bad = 0
+    for key, data in report.items():
+        for f in data.get("failure", []):
+            if f.get("ok"):
+                continue
+            bad += 1
+            print(f"  {key}: {f['sel']} [{f['cls']}]  «{f['text']}»")
+    if not bad:
+        print("  нет: каждый отказ оформлен компонентом состояния")
+
+    # --- состояние сбоя: одним способом или разными ---
+    print("\n=== СОСТОЯНИЕ СБОЯ: КАК ОФОРМЛЕНО (ПО ЭКРАНАМ) ===")
+    seen = {}
+    for key, data in report.items():
+        for f in data.get("failure", []):
+            seen.setdefault(f["cls"], set()).add(key)
+    if not seen:
+        print("  нет: отказов на экранах не найдено")
+    for cls, keys in sorted(seen.items(), key=lambda kv: -len(kv[1])):
+        print(f"  [{cls}]: {len(keys)} экранов: {', '.join(sorted(keys)[:8])}")
 
     print("\n=== БЕЗ КОЛЬЦА ФОКУСА ===")
     seen = {}
