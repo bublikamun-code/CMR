@@ -29,6 +29,7 @@ import models
 import routers.invoice_import_router as invoice_router
 from conftest import DEFAULT_TEST_TENANT_ID
 from services.invoice_parser import (
+    _looks_like_address_fragment,
     _pdf_party_regions,
     looks_like_place_name,
     normalize_name,
@@ -237,6 +238,58 @@ def test_pdf_party_block_keeps_previous_party_data():
     supplier = parse_party_block(regions["Поставщик:"])
     assert supplier["name"] == 'ООО "ТехЛинк" 220015'
     assert supplier["unp"] == "193959957"
+
+
+def test_pdf_party_block_takes_buyer_name_when_label_starts_with_address():
+    """Строка с подписью начинается с хвоста адреса — название строкой выше.
+
+    Боевой счёт № 1898 от 29.12.2026: подпись «Покупатель:» прижата к
+    последней строке блока, и строка подписи начинается с адреса
+    («Тарасово пр-д Тарасовский 2А (многофункциональный комплекс»).
+    Разбор отдавал этот обрывок адреса клиентом вместо «ООО "ВинГлав"».
+    """
+    text = (
+        "Счет на оплату № 1898 от 29 декабря 2026 г.\n"
+        "\n"
+        "Поставщик:     ООО \"Свет в доме\", УНП 692141848, 220140, г. Минск, "
+        "ул. Матусевича, 35, корп.1, кабинет 18., тел.: +375292222476, р/с\n"
+        "               BY36PJCB30120775981000000933 в банке ОАО \"Приорбанк\" "
+        "ЦБУ 117 БИК PJCBBY2X\n"
+        "\n"
+        "               ООО \"ВинГлав\", УНП 193590493, 223018, Республика "
+        "Беларусь, Минская область, Минский район, Ждановичский сельсовет, д.\n"
+        "Покупатель:    Тарасово пр-д Тарасовский 2А (многофункциональный "
+        "комплекс, этаж 3, (часть кабинета №5)), тел.: +375337614321, р/с\n"
+        "               BY82MTBK30120001093300129933 в банке ЗАО 'МТБАНК' "
+        "БИК MTBKBY22\n"
+        "\n"
+        "Счет на оплату является протоколом согласования цен.\n"
+    )
+    regions = _pdf_party_regions(text)
+    buyer = parse_party_block(regions["Покупатель:"])
+    assert buyer["name"] == 'ООО "ВинГлав"'
+    assert buyer["unp"] == "193590493"
+    assert buyer["phone"] == "+375337614321"
+    assert "Ждановичский сельсовет" in buyer["address"]
+    assert "Тарасово пр-д Тарасовский 2А" in buyer["address"]
+    # Поставщик не должен вобрать строку покупателя.
+    supplier = parse_party_block(regions["Поставщик:"])
+    assert supplier["name"] == 'ООО "Свет в доме"'
+    assert supplier["unp"] == "692141848"
+    assert "ВинГлав" not in (supplier["address"] or "")
+
+
+def test_looks_like_address_fragment():
+    """Обрывок адреса не должен приниматься за название организации."""
+    assert _looks_like_address_fragment(
+        "Тарасово пр-д Тарасовский 2А (многофункциональный комплекс"
+    )
+    assert _looks_like_address_fragment("сельсовет")
+    assert _looks_like_address_fragment("Минск, ул. Ленина, 5")
+    assert not _looks_like_address_fragment('ООО "ВинГлав"')
+    assert not _looks_like_address_fragment('Фермерское хозяйство "Важное"')
+    assert not _looks_like_address_fragment('ООО "Модульная мебель"')
+    assert not _looks_like_address_fragment("Радиевский Александр Викторович")
 
 
 def test_looks_like_place_name():
