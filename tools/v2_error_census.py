@@ -16,6 +16,12 @@
 изменить; без него дополнительно проверяются безопасные открытия (карточка,
 строка реестра, вкладки). Скриншоты и JSON-отчёт — в --out-dir (по умолчанию
 /tmp/crm_census).
+
+Артефакты окружения считаются отдельно от ошибок кода: на проде (nip.io,
+самоподписанный сертификат) браузер отказывается регистрировать service
+worker и пишет в консоль «An SSL certificate error occurred when fetching the
+script». К интерфейсу это отношения не имеет, но прятать нельзя — такая
+строка в отчёте и объясняет, почему офлайн-оболочка на проде не включается.
 """
 import argparse
 import json
@@ -62,6 +68,7 @@ def main() -> int:
     w, h = (int(x) for x in args.viewport.split("x"))
 
     js_errors = []      # (view, stage, text)
+    env_artifacts = []  # сообщения браузера, не связанные с кодом интерфейса
     net_failures = []   # dict: url, method, status, body
     api_calls = []      # dict: url, method, status, ms
     dom_anomalies = []  # (view, selector, text)
@@ -84,8 +91,19 @@ def main() -> int:
             js_errors.append({"view": view, "stage": stage, "text": str(e)[:500]})
 
         def on_console(m):
-            if m.type == "error":
-                js_errors.append({"view": view, "stage": stage, "text": ("console: " + m.text)[:500]})
+            if m.type != "error":
+                return
+            text = ("console: " + m.text)[:500]
+            # Артефакт окружения: браузер отказывается регистрировать service
+            # worker, если сертификат недоверенный (прод на самоподписанном —
+            # nip.io). К коду интерфейса это отношения не имеет: на http://-стенде
+            # сообщения нет, а весь остальной интерфейс работает. Считаем
+            # отдельно, чтобы «ошибок JS: 0» на проде означало ровно то же,
+            # что на стенде.
+            if "SSL certificate error occurred when fetching the script" in text:
+                env_artifacts.append({"view": view, "stage": stage, "text": text})
+                return
+            js_errors.append({"view": view, "stage": stage, "text": text})
 
         def on_response(r):
             req = r.request
@@ -325,6 +343,7 @@ def main() -> int:
         "generated": time.strftime("%Y-%m-%d %H:%M:%S"),
         "steps": steps,
         "js_errors": js_errors,
+        "env_artifacts": env_artifacts,
         "net_failures": net_failures,
         "dom_anomalies": dom_anomalies,
         "data_anomalies": data_anomalies,
@@ -350,6 +369,9 @@ def main() -> int:
     print("=" * 70)
     print(f"\n-- Ошибки JS: {len(js_errors)} (уникальных {len(uniq(js_errors, lambda e: e['text']))}) --")
     for e in uniq(js_errors, lambda e: e["text"])[:25]:
+        print(f"  [{e['view']}/{e['stage']}] {e['text'][:200]}")
+    print(f"\n-- Артефакты окружения (не ошибки кода): {len(env_artifacts)} --")
+    for e in uniq(env_artifacts, lambda e: e["text"])[:10]:
         print(f"  [{e['view']}/{e['stage']}] {e['text'][:200]}")
     print(f"\n-- Сетевые провалы: {len(net_failures)} --")
     for f_ in uniq(net_failures, lambda x: (x['method'], x['url'], x['status']))[:30]:
