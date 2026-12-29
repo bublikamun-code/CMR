@@ -69,6 +69,24 @@ async ([name, label, fieldName, fieldLabel]) => {
 }
 """
 
+# Предусловие для диалога правки вебхука: кнопка «Изменить» есть только у
+# строки вебхука, а вебхуков в боевой копии БД нет (таблица webhooks пуста) —
+# клик ждал бы кнопку до таймаута. Создаём вебхук через API сеанса аудита
+# (window.V2Api несёт токен), по URL — идемпотентно.
+SEED_WEBHOOK_JS = """
+async ([url]) => {
+  const list = await window.V2Api.api('/webhooks/');
+  const arr = Array.isArray(list) ? list : [];
+  const hit = arr.filter(w => w && w.url === url)[0];
+  if (hit) return {id: hit.id, created: false};
+  const events = await window.V2Api.api('/webhooks/events').catch(() => []);
+  const ev = (Array.isArray(events) && events.length) ? [events[0]] : ['deal.created'];
+  const created = await window.V2Api.api('/webhooks/',
+    {method: 'POST', body: {url: url, events: ev}});
+  return {id: created.id, created: true};
+}
+"""
+
 # Каталог мокапов: из него берутся имена классов, которые считаются
 # компонентами. Класс, описанный в CSS, — компонент; класс, который в CSS
 # не встречается, — служебная метка конкретной строки, и сравнивать его
@@ -780,7 +798,64 @@ STATES = [
                                              ("click", "[data-row-unwriteoff]")]),
     ("диалог-удалить-навсегда", "#board", [("click", "#kb-q-trash"),
                                            ("click", "[data-trash-purge]")]),
+    # ── Недостающие поверхности (заход 15) ──
+    # Диалоги ПРАВКИ: в охвате были только диалоги создания («+ Новый …»).
+    # Форма правки — другой набор полей, другие подписи и другое отношение
+    # к серверу (правка идёт PATCH, создание — POST), а в списках админки
+    # это самая частая операция.
+    ("диалог-пользователь-правка", "#admin", [("click", "#mgmt-user-rows button[data-edit]")]),
+    ("диалог-магазин-правка", "#admin", [("click", "#mgmt-store-rows button[data-edit]")]),
+    ("диалог-статус-правка", "#admin", [("click", "#mgmt-status-rows button[data-edit]")]),
+    ("диалог-вебхук-правка", "#admin", [("seed-webhook", None),
+                                         ("click", "#mgmt-wh-rows button[data-wh-edit]")]),
+    ("диалог-объект-правка", "#admin", [("seed-custom-type", None),
+                                         ("click", "#mgmt-co-rows button[data-co-edit]")]),
+    ("диалог-поле-правка", "#admin", [("seed-custom-type", None),
+                                      ("click", "#mgmt-co-rows button[data-co-select]"),
+                                      ("click", "#mgmt-co-field-rows button[data-co-field-edit]")]),
+    # Отказ формы смены пароля: строка ошибки под полями — отдельное состояние
+    # (неверный текущий пароль; верный пароль здесь означал бы смену учётки).
+    ("админка-пароль-ошибка", "#admin", [("fill", "#mgmt-pass-old", "неверный-пароль"),
+                                          ("fill", "#mgmt-pass-new", "stand-pass-2"),
+                                          ("fill", "#mgmt-pass-new2", "stand-pass-2"),
+                                          ("click", "#mgmt-pass-form button[type=submit]"),
+                                          ("wait", 1500)]),
+    # «Закупки» у поставщика — отдельный диалог, не карточка сделки.
+    ("диалог-закупки-поставщика", "#suppliers", [("click", "#mgmt-supplier-rows button[data-supp-buy]")]),
+    # Остальные выпадашки фильтров доски: «Тип оплаты» и «Вид». Список
+    # сохранённых видов на боевой копии пуст — это тоже поверхность.
+    ("выпадашка-тип-оплаты", "#board", [("click", "#kb-filters-toggle"),
+                                         ("click", "#kb-pay-select-trigger")]),
+    ("выпадашка-вид", "#board", [("click", "#kb-filters-toggle"),
+                                  ("click", "#kb-view-select-trigger")]),
+    # «Только мои» в пульте дня — фильтр очереди.
+    ("пульт-дня-только-мои", "#day", [("click", "#day-only-mine")]),
 ]
+
+# ── Ролевые состояния: взгляд менеджера (заход 15) ──────────────────────
+# Аудит всегда заходил админом, поэтому «взгляд менеджера» не мерялся ни
+# разу, а роль меняет интерфейс: в админке менеджеру остаётся плашка роли
+# и три карточки только для чтения (профиль, магазины, статусы сделок), у
+# таблиц исчезает колонка «Действия», а часть действий в карточке сделки
+# скрыта. Это те же экраны в другом состоянии — и они своя поверхность.
+ROLE_STATES = [
+    ("менеджер-доска", "#board", []),
+    ("менеджер-пульт-дня", "#day", []),
+    ("менеджер-задачи", "#tasks", []),
+    ("менеджер-финансы", "#fin", []),
+    ("менеджер-клиенты", "#clients", []),
+    ("менеджер-поставщики", "#suppliers", []),
+    ("менеджер-админка", "#admin", []),
+    ("менеджер-уведомления", "#board", [("wait", 3500), ("click", "#v2-bell")]),
+    ("менеджер-диалог-сделки", "#board", [("click", "#kb-new-card")]),
+    ("менеджер-карточка", "#board", [("open-card", None)]),
+]
+
+# Учётки по ролям: админ для основного прогона, менеджер для ролевого.
+ROLE_USERS = {
+    "admin": ("Admin", "stand-pass-1"),
+    "manager": ("AuditManager", "AuditPass15!23"),
+}
 
 
 def focus_check(page, limit=12):
@@ -829,11 +904,24 @@ def main():
                     help="разрешить создавать предусловия в данных (тип "
                          "кастомного объекта с полем для вложенной таблицы "
                          "полей). На бою не нужно: лишние данные в проде.")
+    ap.add_argument("--role", choices=("admin", "manager"), default="admin",
+                    help="роль, под которой меряем: admin — основной набор "
+                         "состояний, manager — ролевые состояния (взгляд "
+                         "менеджера)")
+    ap.add_argument("--user", help="логин (по умолчанию — по роли)")
+    ap.add_argument("--pass", dest="pw", help="пароль (по умолчанию — по роли)")
     args = ap.parse_args()
 
     out_dir = pathlib.Path(args.out)
     out_dir.mkdir(parents=True, exist_ok=True)
     report = {}
+
+    # Роль определяет и набор состояний, и учётку. Ролевой прогон меряет
+    # «взгляд менеджера»: те же экраны, но с другой видимостью разделов.
+    states = ROLE_STATES if args.role == "manager" else STATES
+    default_user, default_pw = ROLE_USERS[args.role]
+    user = args.user or default_user
+    pw = args.pw or default_pw
 
     with sync_playwright() as p:
         browser = p.chromium.launch()
@@ -842,8 +930,8 @@ def main():
         page = ctx.new_page()
         page.goto(args.base, wait_until="domcontentloaded")
         page.wait_for_selector("#login-username", state="visible", timeout=20000)
-        page.fill("#login-username", USER)
-        page.fill("#login-password", PW)
+        page.fill("#login-username", user)
+        page.fill("#login-password", pw)
         page.click("#login-submit")
         page.wait_for_function(
             "() => document.getElementById('login-overlay')?.hidden !== false", timeout=20000)
@@ -853,7 +941,7 @@ def main():
             page.evaluate("t => localStorage.setItem('kb-theme', t)", theme)
             page.reload(wait_until="domcontentloaded")
             page.wait_for_timeout(1500)
-            for name, route, steps in STATES:
+            for name, route, steps in states:
                 if args.only and args.only not in name:
                     continue
                 key = f"{theme}/{name}"
@@ -995,6 +1083,21 @@ def main():
                             page.evaluate(SEED_CUSTOM_TYPE_JS,
                                           [arg or "audit_object", "Объект аудита",
                                            "audit_field", "Поле аудита"])
+                            page.reload(wait_until="domcontentloaded")
+                            page.wait_for_timeout(2800)
+                        elif action == "seed-webhook":
+                            # Предусловие состояния: кнопка «Изменить» есть
+                            # только у строки вебхука, а вебхуков в боевой
+                            # копии БД нет. Создаём вебхук через API сеанса
+                            # (window.V2Api несёт токен) и перезагружаем
+                            # страницу — список вебхуков перечитывает ленивый
+                            # загрузчик при показе раздела «Управление».
+                            if not args.seed:
+                                raise RuntimeError(
+                                    "нужен флаг --seed: состояние требует своего "
+                                    "вебхука")
+                            page.evaluate(SEED_WEBHOOK_JS,
+                                          [arg or "https://example.com/audit-hook"])
                             page.reload(wait_until="domcontentloaded")
                             page.wait_for_timeout(2800)
                         page.wait_for_timeout(1400)
