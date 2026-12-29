@@ -580,6 +580,53 @@ AUDIT_JS = """({components, noHeight, significant, ignore}) => {
   return out;
 }"""
 
+# Недосмотренное содержимое: что в состоянии осталось за нижней границей
+# кадра. Аудит меряет кадр, и всё, что ниже линии сгиба, в измерение не
+# попадает молча — так недосмотрели блок «Письма отправителя» (top=1028 при
+# высоте окна 900) и нижние блоки вкладок карточки сделки.
+#
+# Отсев: длинные списки (доска с 481 карточкой, таймлайн выписок) в список
+# не попадают — их прокрутка это объём данных, а не отдельная поверхность.
+# Отсев по двум признакам: контейнер прокручивается более чем вдвое
+# (список, а не блок) либо длиннее 1500px.
+FOLD_JS = """() => {
+  const vh = window.innerHeight;
+  const out = [];
+  const cands = new Set();
+  document.querySelectorAll('*').forEach(el => {
+    const st = getComputedStyle(el);
+    if (st.display === 'none' || st.visibility === 'hidden') return;
+    const r = el.getBoundingClientRect();
+    if (r.width < 40 || r.height < 20) return;
+    if (st.overflowY === 'visible' && st.overflowX === 'visible') return;
+    cands.add(el);
+  });
+  cands.forEach(el => {
+    const hidden = el.scrollHeight - el.clientHeight;
+    if (hidden <= 24) return;
+    if (el.scrollHeight > 1500) return;
+    if (el.scrollHeight > el.clientHeight * 2) return;   // список данных
+    // Прокрутка самой страницы и её содержимого — это длинный список
+    // (доска «Список»/«Архив»), а не скрытая поверхность.
+    if (el === document.body || el.tagName === 'MAIN') return;
+    const cls = (typeof el.className === 'string' ? el.className : '');
+    if (cls.indexOf('kb-cards') >= 0 || cls.indexOf('kb-card-title') >= 0) return;
+    const r = el.getBoundingClientRect();
+    const atBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 8;
+    const belowViewport = r.bottom > vh + 4 || r.top + el.clientHeight > vh + 4;
+    if (!belowViewport && atBottom) return;
+    out.push({
+      sel: el.tagName.toLowerCase()
+        + (el.id ? '#' + el.id : '')
+        + (cls ? '.' + cls.trim().split(/\\s+/).slice(0, 2).join('.') : ''),
+      hidden_px: hidden,
+      client_h: el.clientHeight,
+      scroll_h: el.scrollHeight
+    });
+  });
+  return out;
+}"""
+
 # Фокус: база снимается ДО первого Tab, иначе у нативного поля даты
 # (внутри одного элемента несколько таб-стопов — дни, месяцы, годы) база
 # бралась бы у уже сфокусированного элемента, и кольцо выглядело бы
@@ -830,31 +877,198 @@ STATES = [
                                   ("click", "#kb-view-select-trigger")]),
     # «Только мои» в пульте дня — фильтр очереди.
     ("пульт-дня-только-мои", "#day", [("click", "#day-only-mine")]),
+    # ── Недостающая поверхность (заход 15, продолжение) ──
+    # Блок «Письма отправителя» в карточке сделки стоит НИЖЕ линии сгиба
+    # диалога (проба: top=1028 при высоте окна 900) — состояние «карточка»
+    # меряла верх вкладки «История», а сам блок не видел ни один прогон.
+    # Прокрутка к блоку делает его измеримым: у админа и менеджера там
+    # «Других писем от … нет.» с кнопкой «Обновить», у роли documents —
+    # «Недоступно для вашей роли.» (ветка shell-v2-board.js:2818).
+    ("карточка-письма-отправителя", "#board", [("open-card", None),
+                                                ("click", '[data-card-tab="history"]'),
+                                                ("scroll", "#kb-email-related")]),
+    # ── Ниж линии сгиба: содержимое, которое не попадало в кадр ──
+    # Инвентаризация пробой (заход 15) показала: вкладки карточки сделки
+    # и панель результатов поиска длиннее экрана, и мерялся только верх.
+    # Вкладка «История» — половина (469px из 947) не измерялась вовсе,
+    # вместе с блоком «Выписки по сделке».
+    ("дровер-обзор-низ", "#board", [("open-card", None),
+                                    ("click", '[data-card-tab="overview"]'),
+                                    ("scroll-end", ".kb-detail-content")]),
+    ("дровер-закупка-низ", "#board", [("open-card", None),
+                                      ("click", '[data-card-tab="procurement"]'),
+                                      ("scroll-end", ".kb-detail-content")]),
+    ("дровер-история-низ", "#board", [("open-card", None),
+                                      ("click", '[data-card-tab="history"]'),
+                                      ("scroll-end", ".kb-detail-content")]),
+    ("глобальный-поиск-результаты-низ", "#board", [("click", "#v2-search"),
+                                                    ("fill", "#v2-search", "а"),
+                                                    ("scroll-end", "#v2-search-panel")]),
+    # Три состояния, у которых низ длиннее кадра: диалог календаря,
+    # самая длинная админская форма (правка вебхука) и вкладка «История»
+    # при отказе загрузки.
+    ("диалог-день-низ", "#tasks", [("cal-day", None),
+                                    ("scroll-end", "dialog.cal-day-dialog")]),
+    ("диалог-вебхук-правка-низ", "#admin", [("seed-webhook", None),
+                                             ("click", "#mgmt-wh-rows button[data-wh-edit]"),
+                                             ("scroll-end", "dialog#mgmt-ext-dialog")]),
+    # Форма СОЗДАНИЯ вебхука — самая длинная форма админки, её низ длиннее
+    # кадра (нашлось детектором ниже линии сгиба).
+    ("диалог-вебхук-новый-низ", "#admin", [("click", "#mgmt-wh-new"),
+                                            ("scroll-end", "dialog#mgmt-ext-dialog")]),
+    ("сбой-журнал-низ", "#board", [("open-card", None), ("stub-error", "/activity"),
+                                   ("click", '[data-card-tab="history"]'),
+                                   ("scroll-end", ".kb-detail-content")]),
 ]
 
-# ── Ролевые состояния: взгляд менеджера (заход 15) ──────────────────────
+# ── Ролевые состояния (заход 15) ─────────────────────────────────────────
 # Аудит всегда заходил админом, поэтому «взгляд менеджера» не мерялся ни
 # разу, а роль меняет интерфейс: в админке менеджеру остаётся плашка роли
 # и три карточки только для чтения (профиль, магазины, статусы сделок), у
 # таблиц исчезает колонка «Действия», а часть действий в карточке сделки
 # скрыта. Это те же экраны в другом состоянии — и они своя поверхность.
-ROLE_STATES = [
-    ("менеджер-доска", "#board", []),
-    ("менеджер-пульт-дня", "#day", []),
-    ("менеджер-задачи", "#tasks", []),
-    ("менеджер-финансы", "#fin", []),
-    ("менеджер-клиенты", "#clients", []),
-    ("менеджер-поставщики", "#suppliers", []),
-    ("менеджер-админка", "#admin", []),
-    ("менеджер-уведомления", "#board", [("wait", 3500), ("click", "#v2-bell")]),
-    ("менеджер-диалог-сделки", "#board", [("click", "#kb-new-card")]),
-    ("менеджер-карточка", "#board", [("open-card", None)]),
-]
+#
+# Роль — ось наравне с шириной и темой: у каждой роли свой набор состояний.
+#   manager   — взгляд операционного сотрудника;
+#   documents — те же разделы плюс собственная ветка карточки: блок
+#               «Письма отправителя» закрыт гейтом почтового роутера
+#               (shell-v2-board.js:2818), вместо списка — «Недоступно для
+#               вашей роли.»;
+#   subadmin  — администратор без прав владельца: карточку «Пользователи»
+#               он видит, но строку владельца править не может — вместо
+#               кнопки «Изменить» стоит пояснение (shell-v2-management.js:889).
+ROLE_STATES = {
+    "manager": [
+        ("менеджер-доска", "#board", []),
+        ("менеджер-пульт-дня", "#day", []),
+        ("менеджер-задачи", "#tasks", []),
+        ("менеджер-финансы", "#fin", []),
+        ("менеджер-клиенты", "#clients", []),
+        ("менеджер-поставщики", "#suppliers", []),
+        ("менеджер-админка", "#admin", []),
+        ("менеджер-уведомления", "#board", [("wait", 3500), ("click", "#v2-bell")]),
+        ("менеджер-диалог-сделки", "#board", [("click", "#kb-new-card")]),
+        ("менеджер-карточка-обзор", "#board", [("open-card", None)]),
+        # Блок писем отправителя — ниже линии сгиба, нужен отдельный замер.
+        ("менеджер-карточка-письма", "#board", [("open-card", None),
+                                                ("click", '[data-card-tab="history"]'),
+                                                ("scroll", "#kb-email-related")]),
+        # Ниж линии сгиба вкладок карточки и панели поиска: содержимое,
+        # которое в кадр не попадает (инвентаризация захода 15).
+        ("менеджер-карточка-обзор-низ", "#board", [("open-card", None),
+                                                 ("click", '[data-card-tab="overview"]'),
+                                                 ("scroll-end", ".kb-detail-content")]),
+        ("менеджер-карточка-закупка-низ", "#board", [("open-card", None),
+                                                   ("click", '[data-card-tab="procurement"]'),
+                                                   ("scroll-end", ".kb-detail-content")]),
+        ("менеджер-карточка-история-низ", "#board", [("open-card", None),
+                                                   ("click", '[data-card-tab="history"]'),
+                                                   ("scroll-end", ".kb-detail-content")]),
+        ("менеджер-поиск-низ", "#board", [("click", "#v2-search"),
+                                          ("fill", "#v2-search", "а"),
+                                          ("scroll-end", "#v2-search-panel")]),
+    ],
+    "documents": [
+        ("документы-доска", "#board", []),
+        ("документы-пульт-дня", "#day", []),
+        ("документы-задачи", "#tasks", []),
+        ("документы-финансы", "#fin", []),
+        ("документы-клиенты", "#clients", []),
+        ("документы-поставщики", "#suppliers", []),
+        ("документы-админка", "#admin", []),
+        ("документы-уведомления", "#board", [("wait", 3500), ("click", "#v2-bell")]),
+        ("документы-диалог-сделки", "#board", [("click", "#kb-new-card")]),
+        ("документы-карточка-обзор", "#board", [("open-card", None)]),
+        # Вкладка «История» — единственное место, где живёт блок писем
+        # отправителя. Под ролью documents он закрыт гейтом роутера, и
+        # список писем не грузится вовсе. Блок стоит ниже линии сгиба
+        # диалога, поэтому без прокрутки он не попадает в измерение.
+        ("документы-карточка-почта", "#board", [("open-card", None),
+                                                 ("click", '[data-card-tab="history"]'),
+                                                 ("scroll", "#kb-email-related")]),
+        ("документы-реестр-документов", "#fin", [("click", '[data-fin-tab="documents"]')]),
+        # Ниж линии сгиба вкладок карточки и панели поиска.
+        ("документы-карточка-обзор-низ", "#board", [("open-card", None),
+                                                  ("click", '[data-card-tab="overview"]'),
+                                                  ("scroll-end", ".kb-detail-content")]),
+        ("документы-карточка-закупка-низ", "#board", [("open-card", None),
+                                                    ("click", '[data-card-tab="procurement"]'),
+                                                    ("scroll-end", ".kb-detail-content")]),
+        ("документы-карточка-история-низ", "#board", [("open-card", None),
+                                                    ("click", '[data-card-tab="history"]'),
+                                                    ("scroll-end", ".kb-detail-content")]),
+        ("документы-поиск-низ", "#board", [("click", "#v2-search"),
+                                           ("fill", "#v2-search", "а"),
+                                           ("scroll-end", "#v2-search-panel")]),
+    ],
+    # Склад — вторая не-админская роль системы. Фронт для неё отдельной
+    # ветки не имеет (единственная ролевая развилка — блок писем у
+    # documents), поэтому набор экранов тот же, что у менеджера; но
+    # «взгляд склада» нельзя считать измеренным, пока он не пройден.
+    "warehouse": [
+        ("склад-доска", "#board", []),
+        ("склад-пульт-дня", "#day", []),
+        ("склад-задачи", "#tasks", []),
+        ("склад-финансы", "#fin", []),
+        ("склад-клиенты", "#clients", []),
+        ("склад-поставщики", "#suppliers", []),
+        ("склад-админка", "#admin", []),
+        ("склад-уведомления", "#board", [("wait", 3500), ("click", "#v2-bell")]),
+        ("склад-диалог-сделки", "#board", [("click", "#kb-new-card")]),
+        ("склад-карточка-обзор", "#board", [("open-card", None)]),
+        # Блок писем отправителя — ниже линии сгиба, нужен отдельный замер.
+        ("склад-карточка-письма", "#board", [("open-card", None),
+                                              ("click", '[data-card-tab="history"]'),
+                                              ("scroll", "#kb-email-related")]),
+        # Ниж линии сгиба вкладок карточки и панели поиска.
+        ("склад-карточка-обзор-низ", "#board", [("open-card", None),
+                                              ("click", '[data-card-tab="overview"]'),
+                                              ("scroll-end", ".kb-detail-content")]),
+        ("склад-карточка-закупка-низ", "#board", [("open-card", None),
+                                                ("click", '[data-card-tab="procurement"]'),
+                                                ("scroll-end", ".kb-detail-content")]),
+        ("склад-карточка-история-низ", "#board", [("open-card", None),
+                                                ("click", '[data-card-tab="history"]'),
+                                                ("scroll-end", ".kb-detail-content")]),
+        ("склад-поиск-низ", "#board", [("click", "#v2-search"),
+                                       ("fill", "#v2-search", "а"),
+                                       ("scroll-end", "#v2-search-panel")]),
+    ],
+    "subadmin": [
+        ("админ-владелец-строка", "#admin", []),
+        # «Изменить» есть у всех строк, кроме строк владельцев (суперадминов):
+        # клик по первой такой кнопке — обычный пользователь, а не владелец.
+        ("админ-пользователь-правка", "#admin", [("click-nth", "#mgmt-user-rows button[data-edit]", 0)]),
+        ("админ-магазин-правка", "#admin", [("click", "#mgmt-store-rows button[data-edit]")]),
+        ("админ-карточка-обзор", "#board", [("open-card", None)]),
+        ("админ-доска", "#board", []),
+        # Блок писем отправителя — ниже линии сгиба, нужен отдельный замер.
+        ("админ-карточка-письма", "#board", [("open-card", None),
+                                              ("click", '[data-card-tab="history"]'),
+                                              ("scroll", "#kb-email-related")]),
+        # Ниж линии сгиба вкладок карточки и панели поиска.
+        ("админ-карточка-обзор-низ", "#board", [("open-card", None),
+                                              ("click", '[data-card-tab="overview"]'),
+                                              ("scroll-end", ".kb-detail-content")]),
+        ("админ-карточка-закупка-низ", "#board", [("open-card", None),
+                                                ("click", '[data-card-tab="procurement"]'),
+                                                ("scroll-end", ".kb-detail-content")]),
+        ("админ-карточка-история-низ", "#board", [("open-card", None),
+                                                ("click", '[data-card-tab="history"]'),
+                                                ("scroll-end", ".kb-detail-content")]),
+        ("админ-поиск-низ", "#board", [("click", "#v2-search"),
+                                       ("fill", "#v2-search", "а"),
+                                       ("scroll-end", "#v2-search-panel")]),
+    ],
+}
 
-# Учётки по ролям: админ для основного прогона, менеджер для ролевого.
+# Учётки по ролям: админ для основного прогона, ролевые — для своей оси.
 ROLE_USERS = {
     "admin": ("Admin", "stand-pass-1"),
     "manager": ("AuditManager", "AuditPass15!23"),
+    "documents": ("AuditDocs", "AuditDocsPass15!23"),
+    "warehouse": ("AuditWarehouse", "AuditWarehousePass15!23"),
+    "subadmin": ("AuditAdmin", "AuditAdminPass15!23"),
 }
 
 
@@ -904,10 +1118,14 @@ def main():
                     help="разрешить создавать предусловия в данных (тип "
                          "кастомного объекта с полем для вложенной таблицы "
                          "полей). На бою не нужно: лишние данные в проде.")
-    ap.add_argument("--role", choices=("admin", "manager"), default="admin",
+    ap.add_argument("--role", choices=("admin", "manager", "warehouse",
+                                       "documents", "subadmin"),
+                    default="admin",
                     help="роль, под которой меряем: admin — основной набор "
-                         "состояний, manager — ролевые состояния (взгляд "
-                         "менеджера)")
+                         "состояний (92), manager и warehouse — взгляд "
+                         "операционного сотрудника, documents — тот же набор "
+                         "разделов плюс закрытый блок писем отправителя, "
+                         "subadmin — администратор без прав владельца")
     ap.add_argument("--user", help="логин (по умолчанию — по роли)")
     ap.add_argument("--pass", dest="pw", help="пароль (по умолчанию — по роли)")
     args = ap.parse_args()
@@ -917,8 +1135,8 @@ def main():
     report = {}
 
     # Роль определяет и набор состояний, и учётку. Ролевой прогон меряет
-    # «взгляд менеджера»: те же экраны, но с другой видимостью разделов.
-    states = ROLE_STATES if args.role == "manager" else STATES
+    # «взгляд другой роли»: те же экраны, но с другой видимостью разделов.
+    states = STATES if args.role == "admin" else ROLE_STATES[args.role]
     default_user, default_pw = ROLE_USERS[args.role]
     user = args.user or default_user
     pw = args.pw or default_pw
@@ -968,6 +1186,11 @@ def main():
                     try:
                         if action == "click":
                             page.locator(sel).first.click(timeout=6000)
+                        elif action == "click-nth":
+                            # Клик по N-му совпадению: у .first нет выбора,
+                            # когда в списке первая строка принадлежит
+                            # владельцу (у неё нет кнопки «Изменить»).
+                            page.locator(sel).nth(int(arg or 0)).click(timeout=6000)
                         elif action == "fill":
                             # Пустое состояние: ищем несуществующее — экран
                             # «ничего не найдено» тоже нужно мерять.
@@ -980,6 +1203,16 @@ def main():
                             page.locator(sel).first.hover(timeout=6000)
                         elif action == "scroll":
                             page.locator(sel).first.scroll_into_view_if_needed(timeout=6000)
+                        elif action == "scroll-end":
+                            # Прокрутка контейнера до конца: содержимое ниже
+                            # линии сгиба — отдельная поверхность, а без
+                            # прокрутки она не измеряется вовсе (так недосмотрели
+                            # нижние блоки вкладок карточки сделки и панель
+                            # результатов поиска).
+                            page.evaluate(
+                                "(sel) => { const el = document.querySelector(sel);"
+                                " if (el) el.scrollTop = el.scrollHeight; }", sel)
+                            page.wait_for_timeout(400)
                         elif action == "open-card":
                             # Клик по самой плитке (.kb-card) не открывает карточку:
                             # обработчик ловит [data-card-open] — кнопку «Открыть».
@@ -1130,6 +1363,12 @@ def main():
                                                  "significant": sorted(component_classes()),
                                                  "ignore": sorted(CLASS_IGNORE)})
                 data["notes"] = notes
+                # Недосмотренное содержимое: состояние, измеренное не полностью.
+                # Это не дефект, а честная метрика полноты охвата.
+                try:
+                    data["belowFold"] = page.evaluate(FOLD_JS)
+                except Exception:
+                    data["belowFold"] = []
                 # Скриншот снимается СРАЗУ после замера и ДО табуляции:
                 # он должен показывать ровно то, что измерено. Раньше перед
                 # скриншотом страница возвращалась наверх (scrollTo 0,0), и
@@ -1311,6 +1550,22 @@ def main():
                       f"pad={d['pad']}  ← {len(keys)} экранов: {', '.join(keys[:6])}")
     if not found:
         print("  нет: у всех наборов классов вид совпадает")
+
+    # --- полнота охвата: что осталось за нижней границей кадра ---
+    print("\n=== НЕДОСМОТРЕНО НИЖЕ ЛИНИИ СГИБА ===")
+    folds = 0
+    for key, data in report.items():
+        items = data.get("belowFold") or []
+        if not items:
+            continue
+        folds += 1
+        for item in items:
+            print(f"  {key}: {item['sel']} — скрыто {item['hidden_px']}px "
+                  f"(кадр {item['client_h']} / всё {item['scroll_h']})")
+    if not folds:
+        print("  нет: каждое состояние измерено целиком")
+    else:
+        print(f"  состояний с недосмотренным содержимым: {folds}")
 
     print(f"\nотчёт: {out_dir / 'audit.json'}  ({len(report)} состояний)")
     return 0
