@@ -1146,7 +1146,7 @@
                     '<span class="kb-views-sum">' + esc(viewSummary(v)) + '</span></div>' +
                     '<button type="button" class="btn btn-ghost btn-sm" data-view-del="' + esc(v.id) + '">Удалить</button>' +
                     '</div>';
-            }).join('') : '<p class="kb-note">Пока нет сохранённых видов.</p>') +
+            }).join('') : '<p class="empty-state">Пока нет сохранённых видов.</p>') +
             '</div></form>';
         dlg.querySelector('[data-views-cancel]').addEventListener('click', function () { dlg.close(); });
         dlg.querySelector('#kb-views-form').addEventListener('submit', function (e) {
@@ -1790,7 +1790,7 @@
             ? '<table class="kb-list-table">' + LIST_HEAD + '<tbody>' +
               rows.map(function (c) { return listRowHTML(c, todayNum); }).join('') +
               '</tbody></table>'
-            : '<p class="kb-note">Сделок нет.</p>';
+            : '<p class="empty-state">Сделок нет.</p>';
         var pager = '';
         if (total > LIST_PAGE_SIZE) {
             pager = '<div class="kb-list-pager">' +
@@ -2484,7 +2484,7 @@
             }
         }
         return '<section id="kb-panel-overview" role="tabpanel" aria-labelledby="kb-tab-overview" tabindex="0">' + window.KBPayment.render(c) +
-            '<div class="kb-overview-head"><h3 class="kb-detail-section-title">О сделке</h3><button type="button" id="kb-hide-filled" aria-pressed="false" aria-controls="kb-overview-fields">Скрыть заполненные поля</button></div><div class="kb-deal-fields" id="kb-overview-fields">' + info + '</div><p class="kb-detail-empty" id="kb-overview-empty" role="status" hidden>Все поля заполнены. Нажмите «Показать все поля», чтобы изменить их.</p></section>' +
+            '<div class="kb-overview-head"><h3 class="kb-detail-section-title">О сделке</h3><button type="button" id="kb-hide-filled" aria-pressed="false" aria-controls="kb-overview-fields">Скрыть заполненные поля</button></div><div class="kb-deal-fields" id="kb-overview-fields">' + info + '</div><p class="kb-detail-note" id="kb-overview-empty" role="status" hidden>Все поля заполнены. Нажмите «Показать все поля», чтобы изменить их.</p></section>' +
             '<section id="kb-panel-procurement" role="tabpanel" aria-labelledby="kb-tab-procurement" tabindex="0" hidden>' +
             '<h3 class="kb-detail-section-title">Закупка у поставщиков <span>Заказано ' + cl.ordered + ' · Получено ' + cl.received + ' (из ' + cl.total + ')</span></h3>' +
             '<p class="kb-detail-hint">Файл до 25 МБ</p>' +
@@ -2492,7 +2492,7 @@
             '<input id="kb-add-supplier" class="kb-add-supplier" placeholder="Поставщик (выберите или впишите)" aria-label="Поставщик — новый пункт закупки">' +
             '<input id="kb-add-amount" class="kb-add-amount" inputmode="decimal" placeholder="Сумма, BYN" aria-label="Сумма, BYN — новый пункт закупки">' +
             '<button type="button" class="btn btn-primary btn-sm" id="kb-add-check">Добавить</button></div>' +
-            (checks || '<p class="kb-detail-empty">Закупка не требуется.</p>') +
+            (checks || '<p class="kb-detail-note">Закупка не требуется.</p>') +
             // Счёт в ЭТУ сделку (фидбек владельца, 28.12.2026): карточка уже
             // есть — бывает заведена из письма, — и счёт из 1С прикрепляется
             // к ней. Файл разбирает сервер: он же кладёт в базу всё, что
@@ -2528,7 +2528,7 @@
                     '<span class="grow trunc" title="' + esc(attName) + '">' + esc(attName) + '</span></button>' +
                     '<button type="button" class="btn btn-ghost btn-sm kb-att-del" data-att-del="' + esc(a.id) + '" data-att-del-name="' + esc(attName) + '" title="Удалить вложение: ' + esc(attName) + '" aria-label="Удалить вложение ' + esc(attName) + '">✕</button>' +
                     '</div>';
-            }).join('') : '<p class="kb-detail-empty">Вложений нет.</p>') +
+            }).join('') : '<p class="empty-state">Вложений нет.</p>') +
             '</div>' +
             '<div class="kb-att-upload">' +
             '<label class="kb-att-upload-btn"><input type="file" id="kb-att-upload-input" multiple accept=".pdf,.jpg,.jpeg,.png,.gif,.webp,.doc,.docx,.xls,.xlsx,.csv,.txt" hidden>Загрузить файлы</label>' +
@@ -2537,7 +2537,7 @@
             '</section>' +
             '<section id="kb-panel-invoices" role="tabpanel" aria-labelledby="kb-tab-invoices" tabindex="0" hidden>' +
             '<h3 class="kb-detail-section-title">Выписанные накладные <span>' + (c.docs.length + (groupEntry ? 1 : 0)) + '</span></h3>' +
-            (groupEntry + groupOpen + docs ? '<ul class="kb-detail-docs">' + groupEntry + groupOpen + docs + '</ul>' : '<div class="kb-detail-empty"><b>Накладных пока нет</b><p>ТН выписываются на этапе «' + esc(writeoffStageName()) + '» — кнопка «Выписать накладную» появляется в карточке на этом этапе.</p></div>') +
+            (groupEntry + groupOpen + docs ? '<ul class="kb-detail-docs">' + groupEntry + groupOpen + docs + '</ul>' : '<p class="empty-state"><span class="t">Накладных пока нет</span><span class="d">ТН выписываются на этапе «' + esc(writeoffStageName()) + '» — кнопка «Выписать накладную» появляется в карточке на этом этапе.</span></p>') +
             groupJoin +
             '<p class="kb-detail-hint">Выписанные ТН доступны в «Финансы → Документы». Оплата учитывается отдельно.</p></section>' +
             '<section id="kb-panel-history" role="tabpanel" aria-labelledby="kb-tab-history" tabindex="0" hidden>' +
@@ -2548,7 +2548,7 @@
                   '<button type="button" class="btn btn-primary btn-sm" id="kb-comment-send">Отправить</button>' +
                   '</div>'
                 : '') +
-            '<h3 class="kb-detail-section-title">История сделки</h3><div id="kb-history-real"><p class="kb-detail-empty">Журнал загружается…</p></div>' +
+            '<h3 class="kb-detail-section-title">История сделки</h3><div id="kb-history-real"><p class="kb-detail-note">Журнал загружается…</p></div>' +
             '<h3 class="kb-detail-section-title">Письма отправителя</h3><div id="kb-email-related">' + emailsBoxHTML(c) + '</div>' +
             '<h3 class="kb-detail-section-title">Выписки по сделке</h3><ol class="kb-detail-history">' + history +
             '<li><span class="kb-detail-event-dot" aria-hidden="true"></span><div><b>Текущий этап: ' + esc(currentStage) + '</b><p>Состояние карточки сейчас; время перехода не записывается.</p></div></li></ol></section>';
@@ -2735,7 +2735,7 @@
     // карточки заново, поэтому после перечитывания данных кэш сам пустеет.
     // Состояния различимы: идёт запрос (плейсхолдер), писем нет / не указан
     // адрес отправителя (подсказка), ошибка (сообщение + «Повторить»).
-    var EMAILS_LOADING_HTML = '<p class="kb-detail-empty">Загрузка…</p>';
+    var EMAILS_LOADING_HTML = '<p class="kb-detail-note">Загрузка…</p>';
     // Чем заполнить блок при сборке вкладки: кэшем или честным «Загрузка…».
     function emailsBoxHTML(c) {
         return c.emailsHtml || EMAILS_LOADING_HTML;
@@ -2756,7 +2756,7 @@
     function emailsNoSenderHTML() {
         var hasField = Boolean(senderEmailControl());
         var note = hasField ? ' Почтовый адрес задаётся в поле «Почта отправителя» во вкладке «Обзор».' : '';
-        return '<p class="kb-detail-empty">У сделки не указан почтовый адрес отправителя — сравнивать письма не с чем.' + note + '</p>' +
+        return '<p class="kb-detail-note">У сделки не указан почтовый адрес отправителя — сравнивать письма не с чем.' + note + '</p>' +
             (hasField ? '<button type="button" class="btn btn-ghost btn-sm" data-emails-goto-sender>Перейти к полю почты</button>' : '');
     }
     function emailsListHTML(related) {
@@ -2771,7 +2771,7 @@
         }).join('') + '</ul>' + emailsReloadHTML();
     }
     function emailsEmptyHTML(sender) {
-        return '<p class="kb-detail-empty">Других писем от ' + esc(String(sender)) + ' нет.</p>' + emailsReloadHTML();
+        return '<p class="empty-state">Других писем от ' + esc(String(sender)) + ' нет.</p>' + emailsReloadHTML();
     }
     // Кэш живёт до перечитывания данных, поэтому у пользователя должен остаться
     // способ перечитать список по своей воле, а не только после отказа.
@@ -2789,7 +2789,7 @@
     function emailsErrorHTML(reason) {
         // Отказ — тоже состояние, и оно переживает перестройки дровера: молча
         // повторять запрос при каждом переключении вкладок значит долбить сервер.
-        return '<p class="kb-detail-empty">Не удалось загрузить письма: ' + esc(reason) + '</p>' +
+        return '<p class="kb-detail-note">Не удалось загрузить письма: ' + esc(reason) + '</p>' +
             '<button type="button" class="btn btn-ghost btn-sm" data-emails-retry>Повторить</button>';
     }
     function loadRelatedEmails(c, force) {
@@ -2801,7 +2801,7 @@
             if (c.emailsHtml) { box.innerHTML = c.emailsHtml; return; }    // кэш на карточку
         }
         if (!window.V2Api || !window.V2Api.token()) {
-            box.innerHTML = '<p class="kb-detail-empty">Доступно при подключении к CRM.</p>';
+            box.innerHTML = '<p class="kb-detail-note">Доступно при подключении к CRM.</p>';
             return;
         }
         // Единственная роль, которой почтовый роутер закрыт: у /email-parser
@@ -2809,7 +2809,7 @@
         // (email_parser_router.py:100) — под documents запрос вернул бы 403.
         var role = window.V2Api.currentRole ? window.V2Api.currentRole() : null;
         if (role === 'documents') {
-            box.innerHTML = '<p class="kb-detail-empty">Недоступно для вашей роли.</p>';
+            box.innerHTML = '<p class="kb-detail-note">Недоступно для вашей роли.</p>';
             return;
         }
         // Адрес отдаёт загрузчик (sender_email в маппинге карточки), поэтому
@@ -3095,7 +3095,7 @@
         var box = document.getElementById('kb-history-real');
         if (!box) return;
         if (!window.KBData.loadCardActivity) {
-            box.innerHTML = '<p class="kb-detail-empty">Журнал доступен при подключении к CRM.</p>';
+            box.innerHTML = '<p class="kb-detail-note">Журнал доступен при подключении к CRM.</p>';
             return;
         }
         if (c.historyLoaded) { box.innerHTML = c.historyHtml; return; }
@@ -3104,7 +3104,7 @@
         window.KBData.loadCardActivity(Number(c.id)).then(function (items) {
             var historyHtml;
             if (!items || !items.length) {
-                historyHtml = '<p class="kb-detail-empty">Журнал пуст.</p>';
+                historyHtml = '<p class="empty-state">Журнал пуст.</p>';
             } else {
                 var rows = items.map(function (e) {
                     var d = new Date(e.created_at);
@@ -3132,7 +3132,7 @@
             c._historyLoading = false;
             var target = document.getElementById('kb-history-real');
             if (dialog.open && activeCard === c && target) {
-                target.innerHTML = '<p class="kb-detail-empty">Не удалось загрузить журнал. Попробуйте открыть карточку снова.</p>';
+                target.innerHTML = '<p class="kb-detail-note">Не удалось загрузить журнал. Попробуйте открыть карточку снова.</p>';
             }
         });
     }

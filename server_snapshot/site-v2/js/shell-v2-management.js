@@ -1270,7 +1270,10 @@ const MGMT_DICT = (() => {
         if (!panel) return;
         panel.innerHTML = headHtml(notifUnread > 0) + (notifItems.length
             ? notifItems.map(renderItem).join('')
-            : '<div class="v2-notif-item"><p class="kb-detail-hint">Уведомлений нет.</p></div>');
+            // Пустое состояние — компонент .empty-state, как на всех других
+            // экранах (канон от 29.12): иконка + текст. Мелкая подпись
+            // .kb-detail-hint была единственным «нет данных» вне компонента.
+            : '<div class="v2-notif-item"><p class="empty-state">Уведомлений нет.</p></div>');
     }
     function closePanel(restoreFocus) {
         const panel = $('v2-notif-panel');

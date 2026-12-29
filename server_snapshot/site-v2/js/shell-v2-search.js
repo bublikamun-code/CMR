@@ -169,8 +169,12 @@
             panel.innerHTML = '';
             panel.hidden = true;
             emptyBox.hidden = false;
-            emptyBox.innerHTML = '<p class="v2-search-empty">' +
-                (data === null ? 'Не удалось выполнить поиск' : 'Ничего не найдено') + '</p>';
+            // Пустое состояние — компонент .empty-state, как на всех других
+            // экранах (канон от 29.12): иконка + текст. Неудачный запрос —
+            // не «нет данных», а сообщение об ошибке, и остаётся подсказкой.
+            emptyBox.innerHTML = data === null
+                ? '<p class="v2-search-empty">Не удалось выполнить поиск</p>'
+                : '<p class="empty-state">Ничего не найдено</p>';
             // Списка (aria-controls) нет — комбобокс свернут, сообщение
             // объявляет сама живая область emptyBox.
             input.setAttribute('aria-expanded', 'false');
