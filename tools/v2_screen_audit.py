@@ -279,20 +279,30 @@ AUDIT_JS = """(components) => {
   // 5. Кольцо фокуса — считается отдельно, вкладом с клавиатуры.
   out.focus = [];
 
-  // 6. Сигнатуры одноимённых компонентов
+  // 6. Сигнатуры одноимённых компонентов.
+  //    Берётся ТИПИЧНЫЙ вид компонента на экране, а не первый попавшийся:
+  //    активная вкладка или подсвеченная строка — исключение, а не правило,
+  //    и по ней два экрана выглядели бы «разными» без причины.
   for (const sel of components) {
-    const el = document.querySelector(sel);
-    if (!el) continue;
-    const r = el.getBoundingClientRect();
-    if (r.width < 1 || r.height < 1) continue;
-    const cs = getComputedStyle(el);
-    out.components[sel] = {
-      h: Math.round(r.height), w: Math.round(r.width),
-      radius: cs.borderRadius, font: cs.fontSize + '/' + cs.fontWeight,
-      border: cs.borderTopWidth + ' ' + cs.borderTopStyle + ' ' + cs.borderTopColor,
-      bg: cs.backgroundColor, color: cs.color,
-      pad: cs.paddingTop + ' ' + cs.paddingRight + ' ' + cs.paddingBottom + ' ' + cs.paddingLeft,
-    };
+    const counts = new Map();
+    for (const el of document.querySelectorAll(sel)) {
+      const r = el.getBoundingClientRect();
+      if (r.width < 1 || r.height < 1) continue;
+      const cs = getComputedStyle(el);
+      const sig = JSON.stringify({
+        h: Math.round(r.height), w: Math.round(r.width),
+        radius: cs.borderRadius, font: cs.fontSize + '/' + cs.fontWeight,
+        border: cs.borderTopWidth + ' ' + cs.borderTopStyle + ' ' + cs.borderTopColor,
+        bg: cs.backgroundColor, color: cs.color,
+        pad: cs.paddingTop + ' ' + cs.paddingRight + ' ' + cs.paddingBottom + ' ' + cs.paddingLeft,
+      });
+      counts.set(sig, (counts.get(sig) || 0) + 1);
+    }
+    let best = null, bestN = -1;
+    for (const [sig, n] of counts) {
+      if (n > bestN) { best = sig; bestN = n; }
+    }
+    if (best) out.components[sel] = JSON.parse(best);
   }
   return out;
 }"""
@@ -380,6 +390,21 @@ STATES = [
     ("диалог-моя-очередь", "#day", [("click", "#day-only-mine")]),
     ("диалог-пользователь", "#admin", [("click", "#mgmt-user-rows button[data-edit]")]),
     ("диалог-закупки", "#suppliers", [("click", "[data-supp-buy]")]),
+    # Экраны, которые остались вне охвата: карточка клиента (Клиент 360)
+    # со своими вкладками и форма выписки накладной (она живёт в дровере
+    # сделки, которая на списании, — из обычной карточки её не видно).
+    ("клиент-карточка", "#clients", [("click", "#cl-rows tr[data-cl-id]")]),
+    ("клиент-карточка-оплаты", "#clients", [("click", "#cl-rows tr[data-cl-id]"),
+                                             ("click", '#cl-drawer [data-cl-tab="payments"]')]),
+    ("клиент-карточка-задачи", "#clients", [("click", "#cl-rows tr[data-cl-id]"),
+                                             ("click", '#cl-drawer [data-cl-tab="tasks"]')]),
+    ("выписка-накладной", "#board", [("click", "#kb-q-pending"),
+                                     ("click", ".kb-q-row[data-card]"),
+                                     ("click", "#kb-issue")]),
+    ("клиент-карточка-новая-сделка", "#clients", [("click", "#cl-rows tr[data-cl-id]"),
+                                                   ("click", "#cl-drawer [data-cl-new-deal]")]),
+    ("диалог-поставщик", "#suppliers", [("click", "#mgmt-supplier-new")]),
+    ("дровер-оплата", "#board", [("open-card", None), ("click", "#kb-pay")]),
 ]
 
 
