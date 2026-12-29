@@ -216,9 +216,13 @@ SCALE_MAX = 48
 # (пустые уведомления оставались бы подменёнными до конца темы).
 STUB_PATTERNS = []
 
-AUDIT_JS = """({components, noHeight, significant, ignore}) => {
+AUDIT_JS = """({components, noHeight, significant, ignore, skipScale}) => {
   const noHeightSet = new Set(noHeight || []);
   const significantSet = new Set(significant || []);
+  // Печатный лист — документ, а не экран приложения: тач-таргет, высота
+  // контрола и разнобой в строке к нему не относятся (в документе строки
+  // разной высоты — норма). Контраст, обрезка и переполнение — относятся.
+  const skipInteractive = !!skipScale;
   const out = {pageOverflow: 0, overflow: [], truncated: [], cut: [], contrast: [],
                small: [], rows: [], scale: [], focus: [], components: {},
                componentForms: {}, componentFormVariants: {}, classForms: {},
@@ -421,7 +425,7 @@ AUDIT_JS = """({components, noHeight, significant, ignore}) => {
   }
 
   // 4a. Мелкие контролы: тач-таргет 24×24 (канон владельца).
-  for (const c of controls) {
+  for (const c of (skipInteractive ? [] : controls)) {
     if (c.overlay) continue;
     if (c.w < 24 || c.h < 24) {
       out.small.push({sel: c.sel, w: Math.round(c.w), h: Math.round(c.h), text: c.text});
@@ -433,7 +437,7 @@ AUDIT_JS = """({components, noHeight, significant, ignore}) => {
   //     семейство (карточка целиком, строка очереди), они не в счёт.
   //     Элементы с переносом текста — тоже не в счёт: их высоту задаёт
   //     длина текста, а не размер контрола.
-  for (const c of controls) {
+  for (const c of (skipInteractive ? [] : controls)) {
     if (c.overlay) continue;
     if (c.wrapped) continue;
     const h = Math.round(c.h);
@@ -475,7 +479,7 @@ AUDIT_JS = """({components, noHeight, significant, ignore}) => {
     if (!item || item === el) return 0;
     return item.getBoundingClientRect().height;
   };
-  const cands = controls.filter((c) => !c.overlay && !c.wrapped && c.h <= 48);
+  const cands = skipInteractive ? [] : controls.filter((c) => !c.overlay && !c.wrapped && c.h <= 48);
   cands.sort((a, b) => a.cy - b.cy);
   const bands = [];
   for (const c of cands) {
@@ -1068,6 +1072,31 @@ STATES = [
                                                ("click", "input[data-group-pick]"),
                                                ("click-nth", "input[data-group-pick]", 1),
                                                ("click", "#kb-group-issue")]),
+    # ── Поверхности, найденные инвентаризацией захода 17 ──────────────────
+    # Инвентаризация открывателей (tools/v2_surface_inventory.py) нашла
+    # шесть поверхностей, которых не видел ни один прогон: три диалога
+    # подтверждения разрушительных действий, вкладку «Сделки» карточки
+    # клиента, печатный лист клиента и отметку задачи выполненной.
+    # Кнопку подтверждения НЕ нажимаем: действие необратимо, а меряется
+    # сам диалог.
+    ("диалог-удалить-клиента", "#clients",
+     [("click", "#cl-rows button[data-cl-delete]")]),
+    ("админка-пользователь-отключить", "#admin",
+     [("click", "#mgmt-user-rows button[data-user-toggle]")]),
+    ("админка-пользователь-удалить", "#admin",
+     [("click", "#mgmt-user-rows button[data-user-del]")]),
+    ("клиент-карточка-сделки", "#clients",
+     [("click", "#cl-rows tr[data-cl-id]"),
+      ("click", '#cl-drawer [data-cl-tab="deals"]')]),
+    # Печатный лист клиента — своя разметка (#v2-print-area → .pr-sheet) со
+    # своей таблицей; window.print() в headless ничего не делает, но лист
+    # остаётся на экране и меряется как обычный экран.
+    ("клиент-карточка-печать", "#clients",
+     [("print-sheet", None),
+      ("click", "#cl-rows tr[data-cl-id]"),
+      ("click", "#cl-drawer [data-cl-print]")]),
+    ("задача-отметить", "#tasks",
+     [("click", "#tasks-list [data-task-toggle]")]),
 ]
 
 # Поверхности, найденные инвентаризацией захода 16 и НЕ измеряемые:
@@ -1339,6 +1368,10 @@ def main():
                 page.goto(args.base + route, wait_until="domcontentloaded")
                 page.wait_for_timeout(2600)
                 notes = []
+                # Печатная среда включается шагом print-sheet и держится до
+                # конца состояния: следующее состояние меряется как экран.
+                page.emulate_media(media="screen")
+                skip_scale = False
                 # Значения между шагами одного состояния (id сделки, который
                 # вернул засев). Обнуляем на каждое состояние: «seeded» должен
                 # ссылаться на засев ЭТОГО состояния, а не прошлого.
@@ -1347,7 +1380,17 @@ def main():
                     action, sel = step[0], step[1]
                     arg = step[2] if len(step) > 2 else None
                     try:
-                        if action == "click":
+                        if action == "print-sheet":
+                            # Печатный лист клиента. window.print() в headless
+                            # не показывает диалог, но вызывает afterprint — а
+                            # обработчик после печати чистит лист (для живой
+                            # печати это правильно). Заглушаем печать и
+                            # включаем печатную медиа-среду: лист виден и
+                            # меряется тем же, что уйдёт на бумагу.
+                            page.evaluate("() => { window.print = function(){}; }")
+                            page.emulate_media(media="print")
+                            skip_scale = True
+                        elif action == "click":
                             page.locator(sel).first.click(timeout=6000)
                         elif action == "click-nth":
                             # Клик по N-му совпадению: у .first нет выбора,
@@ -1565,7 +1608,8 @@ def main():
                 data = page.evaluate(AUDIT_JS, {"components": COMPONENTS,
                                                  "noHeight": sorted(COMPONENTS_NO_HEIGHT),
                                                  "significant": sorted(component_classes()),
-                                                 "ignore": sorted(CLASS_IGNORE)})
+                                                 "ignore": sorted(CLASS_IGNORE),
+                                                 "skipScale": skip_scale})
                 data["notes"] = notes
                 # Недосмотренное содержимое: состояние, измеренное не полностью.
                 # Это не дефект, а честная метрика полноты охвата.
