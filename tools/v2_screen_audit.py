@@ -28,12 +28,29 @@
 import argparse
 import json
 import pathlib
+import re
 
 from playwright.sync_api import sync_playwright
 
 BASE = "http://127.0.0.1:8125/v2/"
 USER = "Admin"
 PW = "stand-pass-1"
+
+# Каталог мокапов: из него берутся имена классов, которые считаются
+# компонентами. Класс, описанный в CSS, — компонент; класс, который в CSS
+# не встречается, — служебная метка конкретной строки, и сравнивать его
+# между экранами бессмысленно.
+MOCKUPS = pathlib.Path(__file__).resolve().parent.parent / "server_snapshot" / "tools" / "mockups"
+
+
+def component_classes():
+    """Имена классов, описанных в CSS мокапов."""
+    names = set()
+    for path in sorted(MOCKUPS.glob("*.css")):
+        text = path.read_text(encoding="utf-8")
+        for m in re.finditer(r"\.([A-Za-z_][\w-]*)", text):
+            names.add(m.group(1))
+    return names
 
 # Компоненты, чей вид сравнивается между экранами.
 COMPONENTS = [
@@ -47,6 +64,20 @@ COMPONENTS = [
     ".card-title", ".kb-detail-badge", ".num", ".num-strong",
 ]
 
+# Компоненты, у которых высота задаётся СОДЕРЖИМЫМ, а не классом: текстовая
+# строка может перенестись, ячейка — содержать два блока, карточка — любое
+# число строк. Их высота плавает на любом экране, и сравнивать её нельзя:
+# сравнение превратилось бы в шум. Остальное (шрифт, рамка, заливка, отступы)
+# у них как раз и должно совпадать.
+COMPONENTS_NO_HEIGHT = {
+    ".num", ".num-strong", ".card-title", ".fin-note", ".card-head",
+    ".tbl td", ".kb-card",
+}
+
+# Классы, которые не компоненты: `.num` — моноширинный шрифт (а не блок),
+# `.is-pointer-focus` — состояние фокуса. В сравнении видов они только шумят.
+CLASS_IGNORE = {"num", "num-strong", "is-pointer-focus"}
+
 # Канон высот (см. tools/mockups/README.md, «одна высота в ряду»):
 # 24 — неинтерактивные метки и чекбоксы; 32 — ряд (кнопки, иконки, поиск,
 # триггеры селектов); 38 — поле формы и кнопка вне ряда (диалоги, дровер);
@@ -56,9 +87,12 @@ COMPONENTS = [
 SCALE = (24, 32, 38, 44)
 SCALE_MAX = 48
 
-AUDIT_JS = """(components) => {
+AUDIT_JS = """({components, noHeight, significant, ignore}) => {
+  const noHeightSet = new Set(noHeight || []);
+  const significantSet = new Set(significant || []);
   const out = {pageOverflow: 0, overflow: [], truncated: [], contrast: [],
-               small: [], rows: [], scale: [], focus: [], components: {}};
+               small: [], rows: [], scale: [], focus: [], components: {},
+               componentForms: {}, componentFormVariants: {}, classForms: {}};
   const de = document.documentElement;
   out.pageOverflow = de.scrollWidth - de.clientWidth;
 
@@ -169,12 +203,20 @@ AUDIT_JS = """(components) => {
   const lineCount = (el) => {
     const range = document.createRange();
     let lines = 0;
-    for (const n of el.childNodes) {
-      if (n.nodeType === 3 && n.textContent.trim()) {
-        range.selectNodeContents(n);
-        const rects = range.getClientRects();
-        for (const rc of rects) if (rc.height > 1) lines++;
-      }
+    // Считаем строки по ВСЕМУ содержимому элемента, включая вложенные
+    // теги: заголовок секции в дровере («Закупка у поставщиков» + пояснение
+    // в <span>) переносится на две строки, а текст лежит внутри span — по
+    // прямым текстовым узлам перенос был не виден, и элемент считался
+    // однострочным.
+    range.selectNodeContents(el);
+    const rects = range.getClientRects();
+    const seen = new Set();
+    for (const rc of rects) {
+      if (rc.height <= 1) continue;
+      const key = Math.round(rc.top) + ':' + Math.round(rc.left);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      lines++;
     }
     return lines;
   };
@@ -289,24 +331,98 @@ AUDIT_JS = """(components) => {
   //    и по ней два экрана выглядели бы «разными» без причины.
   for (const sel of components) {
     const counts = new Map();
+    const forms = new Map();
     for (const el of document.querySelectorAll(sel)) {
       const r = el.getBoundingClientRect();
       if (r.width < 1 || r.height < 1) continue;
       const cs = getComputedStyle(el);
-      const sig = JSON.stringify({
-        h: Math.round(r.height), w: Math.round(r.width),
+      const shape = {
+        h: noHeightSet.has(sel) ? 0 : Math.round(r.height),
         radius: cs.borderRadius, font: cs.fontSize + '/' + cs.fontWeight,
         border: cs.borderTopWidth + ' ' + cs.borderTopStyle + ' ' + cs.borderTopColor,
         bg: cs.backgroundColor, color: cs.color,
         pad: cs.paddingTop + ' ' + cs.paddingRight + ' ' + cs.paddingBottom + ' ' + cs.paddingLeft,
-      });
+      };
+      const sig = JSON.stringify(Object.assign({w: Math.round(r.width)}, shape));
       counts.set(sig, (counts.get(sig) || 0) + 1);
+      // ФОРМА — то же самое, но без ширины: ширина зависит от подписи
+      // («Открыть» и «Сохранить» — разная ширина, один компонент), и с ней
+      // сравнение всегда шумит. Форма — это высота, шрифт, радиус, рамка,
+      // заливка и отступы: то, что должно совпадать у одного класса на
+      // всех экранах.
+      const formSig = JSON.stringify(shape);
+      forms.set(formSig, (forms.get(formSig) || 0) + 1);
     }
     let best = null, bestN = -1;
     for (const [sig, n] of counts) {
       if (n > bestN) { best = sig; bestN = n; }
     }
     if (best) out.components[sel] = JSON.parse(best);
+    let bestForm = null, bestFormN = -1;
+    for (const [sig, n] of forms) {
+      if (n > bestFormN) { bestForm = sig; bestFormN = n; }
+    }
+    if (bestForm) {
+      out.componentForms[sel] = JSON.parse(bestForm);
+      out.componentFormVariants[sel] = forms.size;
+    }
+  }
+
+  // 7. ОДИН НАБОР КЛАССОВ — ОДИН ВИД.
+  //    Сравнивать элементы по «совпадению с селектором» бессмысленно:
+  //    селектор `.btn` ловит и `.btn btn-sm`, и `.btn btn-ghost`, и вкладки
+  //    «Финансов» — а это разные по смыслу элементы, и они всегда будут
+  //    «разными». Сравнивать надо элементы с ОДИНАКОВЫМ набором классов
+  //    (`.btn btn-sm` против `.btn btn-sm` на другом экране) — тогда видно
+  //    настоящий разнобой: один и тот же класс выглядит по-разному.
+  //    Ключ — отсортированный набор классов, значение — доминирующая форма.
+  const keyForms = {};
+  const ignoreSet = new Set(ignore || []);
+  for (const el of document.querySelectorAll(
+        '#shell-content *, #kb-board *, dialog *, [role="dialog"] *, .drawer *')) {
+    const raw = (el.className && typeof el.className === 'string') ? el.className.trim() : '';
+    if (!raw) continue;
+    const classes = raw.split(/\\s+/).filter(Boolean);
+    if (!classes.some((c) => significantSet.has(c))) continue;
+    if (classes.length > 4) continue;
+    // Служебные классы — не компоненты: `.num` означает моноширинный шрифт
+    // (а не блок), `.is-pointer-focus` — состояние фокуса.
+    if (classes.every((c) => ignoreSet.has(c))) continue;
+    const r = el.getBoundingClientRect();
+    if (r.width < 1 || r.height < 1) continue;
+    const cs = getComputedStyle(el);
+    const shape = {
+      h: Math.round(r.height),
+      radius: cs.borderRadius, font: cs.fontSize + '/' + cs.fontWeight,
+        lh: cs.lineHeight,
+      border: cs.borderTopWidth + ' ' + cs.borderTopStyle + ' ' + cs.borderTopColor,
+      bg: cs.backgroundColor, color: cs.color,
+      pad: cs.paddingTop + ' ' + cs.paddingRight + ' ' + cs.paddingBottom + ' ' + cs.paddingLeft,
+    };
+    const key = classes.slice().sort().join(' ');
+    const sig = JSON.stringify(shape);
+    const bucket = keyForms[key] || (keyForms[key] = {});
+    if (!bucket[sig]) bucket[sig] = {n: 0, wrapped: false, empty: false};
+    bucket[sig].n += 1;
+    // Перенос текста: высоту такого элемента задаёт длина текста, а не
+    // компонент. Итоговая строка в реестре («Итого видимых: … · Сумма …»)
+    // переносится на две строки, а в соседней вкладке та же строка — на
+    // одну: это разный объём текста, а не разный вид компонента.
+    if (lineCount(el) > 1) bucket[sig].wrapped = true;
+    // Пустой элемент (абзац-итог, который заполняется скриптом) — это
+    // тоже не вид компонента: у него нет текста, и высота равна одному
+    // пустому отступу.
+    if (!(el.textContent || '').trim()) bucket[sig].empty = true;
+  }
+  for (const key of Object.keys(keyForms)) {
+    const bucket = keyForms[key];
+    let best = null, bestN = -1, bestWrapped = false, bestEmpty = false;
+    for (const [sig, info] of Object.entries(bucket)) {
+      if (info.n > bestN) {
+        best = sig; bestN = info.n; bestWrapped = info.wrapped; bestEmpty = info.empty;
+      }
+    }
+    out.classForms[key] = {form: JSON.parse(best), wrapped: bestWrapped, empty: bestEmpty};
   }
   return out;
 }"""
@@ -519,12 +635,21 @@ def main():
                         page.wait_for_timeout(1400)
                     except Exception as exc:
                         notes.append(f"{action} {sel}: {str(exc)[:90]}")
-                data = page.evaluate(AUDIT_JS, COMPONENTS)
+                data = page.evaluate(AUDIT_JS, {"components": COMPONENTS,
+                                                 "noHeight": sorted(COMPONENTS_NO_HEIGHT),
+                                                 "significant": sorted(component_classes()),
+                                                 "ignore": sorted(CLASS_IGNORE)})
                 data["notes"] = notes
-                data["focus"] = focus_check(page)
-                page.evaluate("() => window.scrollTo(0, 0)")
+                # Скриншот снимается СРАЗУ после замера и ДО табуляции:
+                # он должен показывать ровно то, что измерено. Раньше перед
+                # скриншотом страница возвращалась наверх (scrollTo 0,0), и
+                # состояние «задачи-календарь» — единственное, которое
+                # прокручивается к нужному месту, — попадало в отчёт снимком
+                # верха страницы: календаря на нём не было вовсе, и находки
+                # по нему нельзя было ни увидеть, ни перепроверить.
                 report[key] = data
                 page.screenshot(path=str(out_dir / f"{theme}{'' if args.width == 1440 else '-' + str(args.width)}-{name}.png"))
+                data["focus"] = focus_check(page)
                 print(f"{key:34} overflow={data['pageOverflow']:>4} "
                       f"обрезка={len(data['truncated']):>3} контраст={len(data['contrast']):>3} "
                       f"мелкие={len(data['small']):>3} шкала={len(data['scale']):>3} "
@@ -597,6 +722,73 @@ def main():
             for sig, keys in variants.items():
                 d = json.loads(sig)
                 print(f"      h={d['h']} w={d['w']} {d['font']} radius={d['radius']}  ← {len(keys)} экранов: {', '.join(keys[:6])}")
+
+    # --- одноимённые компоненты: ФОРМА (без ширины) должна совпадать ----
+    # Ширина зависит от подписи, а высота, шрифт, радиус, рамка и отступы —
+    # нет. Один класс — один вид: если у компонента на двух экранах разная
+    # высота или разные отступы, это разнобой, и найти его в общем списке
+    # вариантов (где шумит ширина) невозможно.
+    print("\n=== ОДИН КЛАСС — РАЗНАЯ ФОРМА (высота/шрифт/отступы) ===")
+    found = 0
+    for theme in ("light", "dark"):
+        forms = {}
+        for key, data in report.items():
+            if not key.startswith(theme + "/"):
+                continue
+            for sel, sig in (data.get("componentForms") or {}).items():
+                forms.setdefault(sel, {}).setdefault(
+                    json.dumps(sig, ensure_ascii=False, sort_keys=True), []).append(key)
+        for sel, variants in sorted(forms.items()):
+            if len(variants) < 2:
+                continue
+            found += 1
+            print(f"  [{theme}] {sel}: {len(variants)} форм")
+            for sig, keys in variants.items():
+                d = json.loads(sig)
+                print(f"      h={d['h']} {d['font']} radius={d['radius']} "
+                      f"pad={d['pad']}  ← {len(keys)} экранов: {', '.join(keys[:8])}")
+    if not found:
+        print("  нет: у всех одноимённых компонентов форма совпадает")
+
+    # --- ОДИН НАБОР КЛАССОВ — ОДИН ВИД -----------------------------------
+    # Сравниваются элементы с одинаковым набором классов (`.btn btn-sm` на
+    # одном экране против `.btn btn-sm` на другом). Так видно настоящий
+    # разнобой; сравнение по «совпадению с селектором» давало шум: селектор
+    # `.btn` ловит и `.btn-sm`, и вкладки «Финансов», и они всегда разные.
+    print("\n=== ОДИН НАБОР КЛАССОВ — РАЗНЫЙ ВИД НА ЭКРАНАХ ===")
+    found = 0
+    for theme in ("light", "dark"):
+        by_key = {}
+        for key, data in report.items():
+            if not key.startswith(theme + "/"):
+                continue
+            for cls_key, entry in (data.get("classForms") or {}).items():
+                by_key.setdefault(cls_key, {})[key] = entry
+        for cls_key, screens in sorted(by_key.items()):
+            if len(screens) < 2:
+                continue
+            # Высота элемента, чья высота задаётся содержимым (контейнер,
+            # таблица, строка списка), плавает и ничего не говорит о виде
+            # компонента. Сравнивать её можно, только если она у всех
+            # вариантов в шкале (≤48px) — тогда это контрол или метка, —
+            # и ни на одном экране текст не переносится.
+            max_h = max(s["form"].get("h", 0) for s in screens.values())
+            if max_h > 48 or any(s.get("wrapped") or s.get("empty") for s in screens.values()):
+                screens = {k: {"form": dict(s["form"], h=0), "wrapped": s.get("wrapped"),
+                               "empty": s.get("empty")} for k, s in screens.items()}
+            sigs = {}
+            for key, entry in screens.items():
+                sigs.setdefault(json.dumps(entry["form"], ensure_ascii=False, sort_keys=True), []).append(key)
+            if len(sigs) < 2:
+                continue
+            found += 1
+            print(f"  [{theme}] .{cls_key}")
+            for sig, keys in sigs.items():
+                d = json.loads(sig)
+                print(f"      h={d['h']} {d['font']} lh={d.get('lh', '?')} radius={d['radius']} "
+                      f"pad={d['pad']}  ← {len(keys)} экранов: {', '.join(keys[:6])}")
+    if not found:
+        print("  нет: у всех наборов классов вид совпадает")
 
     print(f"\nотчёт: {out_dir / 'audit.json'}  ({len(report)} состояний)")
     return 0
