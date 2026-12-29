@@ -950,14 +950,22 @@ const MGMT_DICT = (() => {
                     money(p.paid_amount) + ' BYN · остаток: <b>' + money(p.unpaid_amount) + ' BYN</b></p>' +
                     (p.count
                         ? '<table class="tbl"><thead><tr><th>Сделка</th><th>Стадия</th><th>Сумма, BYN</th><th>Оплата</th></tr></thead><tbody>' + rows + '</tbody></table>'
-                        : '<p class="mgmt-note">Закупок с этим поставщиком пока нет: он ни разу не выбран в чек-листе сделки.</p>') +
+                        // Пустое состояние — тот же компонент .empty-state, что
+                        // на всех остальных экранах (канон 29.12): раньше
+                        // «нет закупок» и «не удалось загрузить» были одной
+                        // строкой .mgmt-note, и отказ отличался от пустоты
+                        // только словами.
+                        : '<p class="empty-state">Закупок с этим поставщиком пока нет: он ни разу не выбран в чек-листе сделки.</p>') +
                     '<div class="mgmt-actions"><button type="button" class="btn btn-ghost" data-buy-cancel>Закрыть</button></div>';
             })
             .catch(err => {
                 const msg = humanErrorText(err, 'ошибка');
                 buyDialog.innerHTML =
                     '<h2 id="mgmt-buy-title">Закупки</h2>' +
-                    '<p class="mgmt-note" role="alert">Не удалось загрузить: ' + esc(msg) + '</p>' +
+                    '<div class="error-state" role="alert">' +
+                    '<span class="t">Не удалось загрузить закупки</span>' +
+                    '<span class="d">' + esc(msg) + '</span>' +
+                    '</div>' +
                     '<div class="mgmt-actions"><button type="button" class="btn btn-ghost" data-buy-cancel>Закрыть</button></div>';
             });
     }
@@ -1105,10 +1113,13 @@ const MGMT_DICT = (() => {
                 : 'Синхронизаций ещё не было';
         } catch (e) {
             // B1 fix: показываем состояние ошибки в карточке почты, а не просто сворачиваем.
+            // Отказ в строке — тот же класс, что у других строк состояния
+            // админки (.mgmt-hint + .mgmt-hint-error): свой .mgmt-mail-error
+            // выглядел иначе, хотя это тот же смысл (канон 29.12).
             const body = $('mgmt-email-body');
             if (body) {
                 body.hidden = false;
-                const hint = body.querySelector('[data-mail-error]') || (() => { const p = document.createElement('p'); p.className = 'mgmt-mail-error'; p.setAttribute('data-mail-error', ''); body.prepend(p); return p; })();
+                const hint = body.querySelector('[data-mail-error]') || (() => { const p = document.createElement('p'); p.className = 'mgmt-hint mgmt-hint-error'; p.setAttribute('data-mail-error', ''); body.prepend(p); return p; })();
                 hint.textContent = 'Не удалось загрузить настройки' + (e && e.message ? ': ' + e.message : '') + '. Попробуйте обновить страницу.';
             }
         }
@@ -1300,7 +1311,15 @@ const MGMT_DICT = (() => {
             setBellBadge(notifUnread);
             if (!panel.hidden) renderPanel();   // панель могли закрыть, пока шёл запрос
         } catch (e) {
-            if (!panel.hidden) panel.innerHTML = headHtml(false) + '<div class="v2-notif-item"><p class="kb-detail-hint">Не удалось загрузить уведомления.</p></div>';
+            // Отказ — экранное состояние: компонент .error-state (канон
+            // 29.12). Раньше здесь стояла строка .kb-detail-hint — та же
+            // мелкая подсказка, что и «Загрузка…», и отказ не отличался от
+            // ожидания: человек не понимал, придут ли уведомления вообще.
+            if (!panel.hidden) panel.innerHTML = headHtml(false) +
+                '<div class="error-state">' +
+                '<span class="t">Не удалось загрузить уведомления</span>' +
+                '<span class="d">Попробуйте обновить страницу.</span>' +
+                '</div>';
         }
     }
     async function readAll(button) {

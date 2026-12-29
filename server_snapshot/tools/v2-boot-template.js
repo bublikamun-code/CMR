@@ -1533,11 +1533,18 @@
         const host = document.getElementById('shell-content');
         if (!host) return;
         host.innerHTML = '<section class="card" role="alert">' +
-            '<h2>Не удалось загрузить данные CRM' + esc(status) + '</h2>' +
-            '<p>' + esc(detail) + '</p>' +
-            '<p class="fin-note">Демо-данные вместо боевых не показываются намеренно: ' +
-            'работа с ними выглядела бы как настоящие сделки и суммы.</p>' +
+            // Состояние сбоя — компонент .error-state (канон 29.12): иконка
+            // сбоя, заголовок, причина и действие. Раньше здесь был голый
+            // <h2> без класса и <p> рядом — весь интерфейс при отказе
+            // выглядел как одна строка из учебника, а отказ ничем не
+            // отличался от обычного текста.
+            '<div class="error-state">' +
+            '<span class="t">Не удалось загрузить данные CRM' + esc(status) + '</span>' +
+            '<span class="d">' + esc(detail) + '</span>' +
+            '<span class="d">Демо-данные вместо боевых не показываются намеренно: ' +
+            'работа с ними выглядела бы как настоящие сделки и суммы.</span>' +
             '<button type="button" class="btn btn-primary" id="v2-retry">Повторить</button>' +
+            '</div>' +
             '</section>';
         const retry = document.getElementById('v2-retry');
         if (retry) retry.addEventListener('click', function () { start(); });

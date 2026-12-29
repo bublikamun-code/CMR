@@ -1611,15 +1611,22 @@
                     // (:221) доступен любой аутентифицированной роли.
                     '<button type="button" class="btn btn-ghost btn-sm" data-trash-restore="' + c.id + '">Восстановить</button>' +
                     '<button type="button" class="btn btn-ghost btn-sm" data-trash-purge="' + c.id + '" data-admin-only>Удалить навсегда</button></div></div>';
-            }).join('') : '<p class="kb-note">Корзина пуста.</p>');
+            }).join('') : '<p class="empty-state">Корзина пуста.</p>');
             applyRoleMarks(body);
         }).catch(function (err) {
             // Причина сбоя и возможность повторить: раньше было только
             // «Не удалось загрузить корзину» — человек не понимал, что
             // делать, и не мог повторить (U-10).
-            var reason = err && (err.detail || err.message) ? ': ' + (err.detail || err.message) : '';
-            body.innerHTML = '<p class="kb-note">Не удалось загрузить корзину' + esc(reason) + '</p>' +
-                '<p><button type="button" class="btn btn-ghost btn-sm" data-trash-retry>Повторить</button></p>';
+            // Отказ — экранное состояние, и оформляется он компонентом
+            // .error-state (канон 29.12): иконка сбоя, заголовок, причина и
+            // действие. Раньше здесь был .kb-note — обычная приглушённая
+            // строка, в которой отказ не отличался от подписи.
+            var reason = (err && (err.detail || err.message)) ? (err.detail || err.message) : 'Ответ сервера не получен';
+            body.innerHTML = '<div class="error-state">' +
+                '<span class="t">Не удалось загрузить корзину</span>' +
+                '<span class="d">' + esc(reason) + '</span>' +
+                '<button type="button" class="btn btn-ghost btn-sm" data-trash-retry>Повторить</button>' +
+                '</div>';
             var retry = body.querySelector('[data-trash-retry]');
             if (retry) retry.addEventListener('click', function () { renderTrash(); });
         });

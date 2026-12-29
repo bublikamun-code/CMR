@@ -154,6 +154,9 @@
     /* Иконка пустого состояния — общая для всех «нет данных» (см. .empty-state
        и .kb-no-results): маска рисует глиф, цвет задаёт background-color. */
     --empty-ico: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'><path d='M3 8h18v11H3z'/><path d='M6.2 8L8 4.5h8L17.8 8'/><path d='M9.5 12.5h5'/></svg>");
+    /* Иконка состояния сбоя — та же маска, другой глиф (треугольник с «!»):
+       треугольник читается как « attention», а не как «нет данных». */
+    --error-ico: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'><path d='M12 4.2 21.2 19.8H2.8z'/><path d='M12 10v4.4'/><path d='M12 17.2h.01'/></svg>");
     --sh-1: 0 1px 2px rgba(27, 42, 36, .05);
     --sh-2: 0 10px 28px -16px rgba(27, 42, 36, .28);
     --ease: cubic-bezier(.23, 1, .32, 1);
@@ -649,8 +652,12 @@ td.trunc { text-overflow: ellipsis; }
    пояснительной подписью, .kb-empty — микро-табличкой в колонке (это
    другое по смыслу, и мелкий кегль тут правильный).
    Иконка нарисована CSS-маской, поэтому компонент принимает обычный
-   текст: JS может писать в него textContent, не ломая разметку. */
-.empty-state {
+   текст: JS может писать в него textContent, не ломая разметку.
+   СОСТОЯНИЕ СБОЯ — .error-state (29.12.2026, ночь): то же семейство, та
+   же сетка, но иконка сбоя и красный акцент. Отказ показывался восемью
+   способами, и главный из них — карточка с голым <h2> на весь интерфейс
+   (boot) — не был похож ни на что. */
+.empty-state, .error-state {
     display: flex; flex-direction: column; align-items: center; gap: var(--s2);
     padding: var(--s8) var(--s4); text-align: center;
     /* Один компонент на весь интерфейс — значит, один вид везде: и в
@@ -668,11 +675,21 @@ td.trunc { text-overflow: ellipsis; }
     -webkit-mask: var(--empty-ico) no-repeat center / contain;
     mask: var(--empty-ico) no-repeat center / contain;
 }
+.error-state::before {
+    content: ''; display: block; width: 28px; height: 28px;
+    background-color: var(--danger);
+    -webkit-mask: var(--error-ico) no-repeat center / contain;
+    mask: var(--error-ico) no-repeat center / contain;
+}
 /* Пустой текст — иконки быть не должно (так пишут «Долгов нет» и т.п.). */
-.empty-state:empty::before { display: none; }
-.empty-state[hidden] { display: none !important; }
-.empty-state .t { font-weight: 700; color: var(--text); }
-.empty-state .d { font-size: var(--font-ui); color: var(--muted); max-width: 42ch; }
+.empty-state:empty::before, .error-state:empty::before { display: none; }
+.empty-state[hidden], .error-state[hidden] { display: none !important; }
+.empty-state .t, .error-state .t { font-weight: 700; color: var(--text); }
+.empty-state .d, .error-state .d { font-size: var(--font-ui); color: var(--muted); max-width: 42ch; }
+/* Отказ в строке — не экранный компонент, а мелкая строка: та же
+   пояснительная подпись .fin-note, но красная. Своё семейство «ошибка
+   в строке», чтобы подпись об отказе не выглядела как обычный текст. */
+.fin-note-error { color: var(--danger); font-weight: 600; }
 
 /* ============ ЗАДАЧИ: ПЛОТНАЯ СТРОКА ============ */
 .trow { display: flex; align-items: center; gap: var(--s3); padding: var(--s2) 0; border-top: 1px solid var(--border); }

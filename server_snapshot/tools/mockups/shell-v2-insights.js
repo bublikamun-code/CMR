@@ -1836,7 +1836,14 @@
             var errorMessage = 'Не удалось загрузить баланс' + (err && err.message ? ': ' + err.message : '');
             updateCashLine(drawer, clientId, null, errorMessage);
             var el = block.querySelector('[data-cl-balance]');
-            if (el) el.textContent = errorMessage;
+            // Отказ в строке — строка получает класс .fin-note-error: раньше
+            // сообщение об отказе было такой же приглушённой подписью, как и
+            // обычный баланс, и отличалось от него только словами (канон
+            // 29.12 — «состояние сбоя»).
+            if (el) {
+                el.textContent = errorMessage;
+                el.classList.add('fin-note-error');
+            }
         });
     }
     var drawerEl = document.getElementById('cl-drawer');
