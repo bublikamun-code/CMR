@@ -281,8 +281,12 @@ input, select, textarea { font: inherit; }
        по-разному в разных разделах (35px у поиска клиентов, 38px у поиска
        поставщиков), и обе были выше соседних кнопок на 3–6px. */
     height: 32px; padding: 0 var(--s2) 0 var(--s4);
-    color: var(--muted); font-size: var(--font-ui);
+    /* Текст, который ввёл человек, — основной (--text): в «Поставщиках» он
+       был основным, а в «Клиентах» приглушённым, и одно и то же поле
+       выглядело по-разному. Приглушённым остаётся подсказка (placeholder). */
+    color: var(--text); font-size: var(--font-ui);
 }
+.search-pill::placeholder { color: var(--muted); opacity: .8; }
 /* .search-pill — это <input type="search">, его рамка обязана набирать 3:1
    (WCAG 1.4.11). Ховер — обычное затемнение границы до --muted (5.61:1),
    а не --border-strong: тот на --surface даёт 2.09:1. */
@@ -350,8 +354,9 @@ html[data-v2-route="admin"] #view-admin { display: flex !important; }
    носят подсказки в админке (почта, смена пароля) и пустые состояния панели
    уведомлений, а правило в shell-v2-card.css ограничено #kb-dialog — там
    они попадали в браузерный дефолт для <p> и теряли сетку (16px вместо
-   --s3) и цвет текста. Диалоговое правило оставлено как есть: внутри
-   модалки подсказка светлее намеренно. */
+   --s3) и цвет текста. Цвет у подсказки везде один — приглушённый: в дровере
+   он был основным, и одна и та же подсказка читалась то тише, то громче
+   (один класс — один вид). */
 .kb-detail-hint { margin: var(--s3) 0 0; font-size: var(--font-ui); color: var(--muted); line-height: 1.45; }
 .card-head .right { margin-left: auto; display: flex; align-items: center; gap: var(--s2); }
 
@@ -396,6 +401,10 @@ html[data-theme="dark"] .chip-icon { background: var(--surface-3); color: var(--
     display: inline-flex; align-items: center; gap: var(--s2);
     height: 38px; padding: 0 16px; border-radius: var(--r-pill);
     font-size: var(--font-ui); font-weight: 700; white-space: nowrap;
+    /* Своя line-height: без неё кнопка наследует число от контекста, и в
+       дровере (line-height 1.55) текст вставал на 1.2px ниже, чем в таком
+       же диалоге (1.45). Один класс — один вид. */
+    line-height: 1.45;
 }
 .btn-primary { background: var(--accent); color: var(--accent-ink); }
 /* Микродвижение как в CRM Call: кнопка приподнимается на ховере, а не
@@ -637,6 +646,11 @@ td.trunc { text-overflow: ellipsis; }
 .empty-state {
     display: flex; flex-direction: column; align-items: center; gap: var(--s2);
     padding: var(--s8) var(--s4); text-align: center;
+    /* Один компонент на весь интерфейс — значит, один вид везде: и в
+       «Финансах», и в «Клиентах», и в «Поставщиках». Раньше «Финансы»
+       переопределяли кегль и оттенок (--fin-muted), и тот же класс на
+       других экранах выглядел крупнее и темнее — один класс, два вида. */
+    color: var(--muted);
 }
 .empty-state::before {
     content: ''; display: block; width: 28px; height: 28px;
@@ -914,9 +928,6 @@ html[data-theme="dark"] #view-fin { --fin-muted: #b1b8b1; color-scheme: dark; }
 #view-fin .fin-search-clear:hover { color: var(--text); background: var(--surface-3); }
 #view-fin button[aria-pressed="true"]:not([data-fin-tab]) { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
 #view-fin .fin-note { color: var(--fin-muted); font-size: var(--font-ui); margin-top: var(--s3); max-width: 85ch; }
-/* Пустое состояние «Финансов» — тот же компонент .empty-state, но текст
-   приглушённый, как у прочих подписей раздела. */
-#view-fin .empty-state { color: var(--fin-muted); font-size: var(--font-ui); }
 #view-fin .fin-table { min-width: 1140px; }
 #view-fin .fin-table-compact { min-width: 780px; }
 #view-fin #fin-payment-table,
@@ -988,18 +999,21 @@ html[data-theme="dark"] #view-fin { --fin-muted: #b1b8b1; color-scheme: dark; }
 #view-fin .fin-control-subhead { margin-top: var(--s6); }
 #view-fin summary { cursor: pointer; padding: 8px 0; font-weight: 700; }
 #view-fin details p { margin: 8px 0; }
-#view-fin .fin-table details { min-width: 150px; max-width: 290px; }
-#view-fin #fin-payment-table details,
-#view-fin #fin-incoming-table details {
+/* Раскрываемый блок внутри строки таблицы: текст переносится. Ячейка
+   (.tbl td) однострочная — nowrap + hidden, — и многоточие на обрезе
+   показывается только для её собственного текста. Вложенные абзацы
+   резались по границе ячейки и читались как обрывок фразы («…журнал здесь
+   только для просмотра»). Приём один на все таблицы финансов: раньше он
+   был только у реестра оплат и входящих накладных, а в журнале выписки
+   те же пояснения обрывались на полуслове. */
+#view-fin .fin-table details {
     width: 100%; min-width: 0; max-width: 100%;
     white-space: normal; overflow-wrap: anywhere;
 }
-#view-fin #fin-payment-table details :is(summary, p, small, li, button),
-#view-fin #fin-incoming-table details :is(summary, p, small, li, button) {
+#view-fin .fin-table details :is(summary, p, small, li, button) {
     white-space: normal; overflow-wrap: anywhere;
 }
-#view-fin #fin-payment-table details ul,
-#view-fin #fin-incoming-table details ul { max-width: 100%; }
+#view-fin .fin-table details ul { max-width: 100%; }
 #view-fin .fin-status { display: inline-block; padding: 4px 8px; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r-sm); white-space: nowrap; }
 
 /* ============ ИКОНКИ И УТИЛИТЫ ============ */
@@ -1429,7 +1443,7 @@ svg.i-sm { width: 14px; height: 14px; flex: 0 0 auto; }
               <tbody id="fin-incoming-rows"></tbody>
             </table>
           </div>
-          <p id="fin-incoming-empty" class="empty-state" role="status" aria-live="polite" hidden>Ничего не найдено. Измените поиск.</p>
+          <p id="fin-incoming-empty" class="empty-state" role="status" aria-live="polite" hidden>Входящих накладных от поставщиков нет.</p>
         </div>
 
         <!-- Вкладка «Контроль» (паритет с прежним фронтом): дебиторка по
@@ -1520,7 +1534,13 @@ svg.i-sm { width: 14px; height: 14px; flex: 0 0 auto; }
               <tbody id="cl-rows"></tbody>
             </table>
             </div>
-            <p class="fin-note">Клик по строке — карточка клиента справа. Карандаш — редактировать, крестик — удалить (только администратор).</p>
+            <!-- Пустое состояние — тот же компонент .empty-state, что в
+                 «Финансах» и «Поставщиках». Раньше в реестре клиентов его не
+                 было вовсе: пустой поиск оставлял молчаливую таблицу, а под
+                 таблицей висела подсказка «клик по строке», которой кликать
+                 было не по чему. -->
+            <p id="cl-empty" class="empty-state" hidden>Ничего не найдено. Измените поиск или добавьте клиента.</p>
+            <p id="cl-hint" class="fin-note">Клик по строке — карточка клиента справа. Карандаш — редактировать, крестик — удалить (только администратор).</p>
           </div>
 
           <!-- aria-live перенесён на строку баланса (#cl-cash-line): дровер
@@ -1572,7 +1592,7 @@ svg.i-sm { width: 14px; height: 14px; flex: 0 0 auto; }
             </div>
           </div>
           <div class="cal" id="shell-cal-grid"></div>
-          <p class="fin-note" id="cal-note" hidden>В этом месяце событий нет. Здесь появляются сроки сделок, даты оплат и сроки задач.</p>
+          <p class="empty-state" id="cal-note" hidden>В этом месяце событий нет. Здесь появляются сроки сделок, даты оплат и сроки задач.</p>
           <div class="cal-legend">
             <span class="cal-legend-item"><span class="pill accent cal-legend-dot"></span>Сделка</span>
             <span class="cal-legend-item"><span class="pill ok cal-legend-dot"></span>Оплата</span>
@@ -1599,7 +1619,7 @@ svg.i-sm { width: 14px; height: 14px; flex: 0 0 auto; }
               <tbody id="mgmt-supplier-rows"></tbody>
             </table>
           </div>
-          <p id="mgmt-supplier-empty" class="fin-note" hidden>Не найдено. Измените поиск или добавьте поставщика.</p>
+          <p id="mgmt-supplier-empty" class="empty-state" hidden>Ничего не найдено. Измените поиск или добавьте поставщика.</p>
         </div>
       </section>
 
@@ -1989,7 +2009,13 @@ svg.i-sm { width: 14px; height: 14px; flex: 0 0 auto; }
     const incPanel = $('#fin-incoming');
     const incCheck = (r, field, title, numId) => `<label class="fin-check" for="fin-inc-${field}-${r.id}"><input type="checkbox" id="fin-inc-${field}-${r.id}" data-inc-id="${numId}" data-inc-field="${field}" aria-label="${esc(title + ' — ' + r.supplier + ', ' + r.number)}" title="${title}"${r[INC_FIELD_PROP[field]] ? ' checked' : ''}></label>`;
     const incRows = $('#fin-incoming-rows');
-    if (incRows && !incoming.length) incRows.closest('table').insertAdjacentHTML('afterend', '<p class="fin-note">Входящих накладных от поставщиков нет.</p>');
+    // Пустое состояние вкладки — тот же .empty-state, что в «Реестре оплат»
+    // и «Документах». Раньше здесь стояла отдельная мелкая подпись «Входящих
+    // накладных от поставщиков нет.», а рядом с ней показывалось и пустое
+    // состояние «Ничего не найдено. Измените поиск.» — два сообщения об
+    // одном и том же пустом экране. Текст пустого состояния зависит от
+    // причины (см. updateIncoming): накладных нет вовсе или их не нашёл
+    // поиск.
     // Строки входящих строит reconcileIncomingSource() — при первом открытии
     // вкладки «Входящие накладные» (см. finTabState выше).
     // --- Входящие: ленивые фото через общий FIFO-планировщик --------------
@@ -2465,6 +2491,11 @@ svg.i-sm { width: 14px; height: 14px; flex: 0 0 auto; }
         if (open) open.textContent = r.client;
         const cardSmall = row.cells[0].querySelector('small');
         if (cardSmall) cardSmall.textContent = r.card;
+        // Подсказка в ячейке: на узком экране длинное имя клиента обрезается,
+        // и без подсказки полного имени не узнать. Обновляем её вместе с
+        // содержимым ячейки, иначе она останется от прежней сделки.
+        row.cells[0].setAttribute('title', r.client + ' · ' + r.card);
+        row.cells[4].setAttribute('title', r.tn ? r.tn.number + ' · ' + r.tn.date : 'Не оформлена');
         row.cells[1].textContent = money(r.amount);
         row.cells[2].textContent = 'Оплачено ' + money(r.paid);
         const debt = document.createElement('small');
@@ -2474,6 +2505,7 @@ svg.i-sm { width: 14px; height: 14px; flex: 0 0 auto; }
         const estimate = document.createElement('small');
         estimate.textContent = r.estimate;
         row.cells[3].appendChild(estimate);
+        row.cells[3].setAttribute('title', r.store + ' · ' + r.estimate);
         row.cells[4].textContent = '';
         if (r.tn) {
             row.cells[4].textContent = r.tn.number;
@@ -2494,19 +2526,19 @@ svg.i-sm { width: 14px; height: 14px; flex: 0 0 auto; }
     }
     function paymentRowHtml(r) {
         return `<tr data-record="${r.id}"${r.cardId ? ` data-card="${r.cardId}"` : ''}>
-            <td>${dateEditButton(r)}<br>${cardOpen(r.cardId, r.client, r.card)}<small>${esc(r.card)}</small></td>
+            <td title="${esc(r.client + ' · ' + r.card)}">${dateEditButton(r)}<br>${cardOpen(r.cardId, r.client, r.card)}<small>${esc(r.card)}</small></td>
             <td class="num">${money(r.amount)}</td><td class="num fin-debt">Оплачено ${money(r.paid)}<small>Долг ${money(r.amount - r.paid)}</small></td>
-            <td>${esc(r.store)}<small>${esc(r.estimate)}</small></td><td>${tnText(r)}</td>
+            <td title="${esc(r.store + ' · ' + r.estimate)}">${esc(r.store)}<small>${esc(r.estimate)}</small></td><td title="${esc(r.tn ? r.tn.number + ' · ' + r.tn.date : 'Не оформлена')}">${tnText(r)}</td>
             <td>${checkbox(r, 'calculated', 'Просчёт')}</td><td>${checkbox(r, 'posted', 'Списано')}</td>
             <td><details><summary>Реквизиты и примечание</summary><p>${printLine(r)}</p><p>${authorityLine(r)}</p><textarea class="fin-note-edit" data-record="${r.id}" rows="3" aria-label="Примечание к оплате" placeholder="Примечание (сохраняется автоматически)">${esc(r.note || '')}</textarea></details></td>
         </tr>`;
     }
     function documentRowHtml(r, kanban) {
         if (kanban) return `<tr data-kanban data-record="${r.id}"${r.cardId ? ` data-card="${r.cardId}"` : ''}>
-            <td>${cardOpen(r.cardId, r.client, r.card)}<small>${esc(r.card)}</small></td><td>${esc(r.tn.number)}<small>${esc(r.tn.date)}</small></td>
+            <td title="${esc(r.client + ' · ' + r.card)}">${cardOpen(r.cardId, r.client, r.card)}<small>${esc(r.card)}</small></td><td title="${esc(r.tn.number + ' · ' + r.tn.date)}">${esc(r.tn.number)}<small>${esc(r.tn.date)}</small></td>
             <td class="num">${money(docAmountOf(r))}</td><td>${checkbox(r, 'tnHere', 'ТН у нас')}</td><td>Не оформлен</td><td></td></tr>`;
         return `<tr data-record="${r.id}"${r.cardId ? ` data-card="${r.cardId}"` : ''}>
-            <td>${cardOpen(r.cardId, r.client, r.card)}<small>${esc(r.card)}</small></td><td>${tnText(r)}<small>Счёт ${esc(r.tn.bill)}</small></td>
+            <td title="${esc(r.client + ' · ' + r.card)}">${cardOpen(r.cardId, r.client, r.card)}<small>${esc(r.card)}</small></td><td title="${esc(r.tn.number + ' · ' + r.tn.date)}">${tnText(r)}<small>Счёт ${esc(r.tn.bill)}</small></td>
             <td class="num">${money(docAmountOf(r))}</td><td>${checkbox(r, 'tnHere', 'ТН у нас')}</td><td>${checkbox(r, 'billHere', 'Счет у нас')}</td><td>${printCell(r)}</td></tr>`;
     }
     function patchDocumentRow(row, r, kanban) {
@@ -2515,6 +2547,10 @@ svg.i-sm { width: 14px; height: 14px; flex: 0 0 auto; }
         if (open) open.textContent = r.client;
         const firstSmall = row.cells[0].querySelector('small');
         if (firstSmall) firstSmall.textContent = row.hasAttribute('data-group') ? r.card + ': ' + r.cardsText : r.card;
+        // Подсказка в ячейке — как в реестре оплат: длинное имя клиента на
+        // узком экране обрезается, и полного имени иначе не узнать.
+        row.cells[0].setAttribute('title', r.client + ' · ' + r.card);
+        row.cells[1].setAttribute('title', r.tn.number + ' · ' + r.tn.date);
         row.cells[1].textContent = r.tn.number;
         const tnDate = document.createElement('small');
         tnDate.textContent = r.tn.date;
@@ -2639,7 +2675,7 @@ svg.i-sm { width: 14px; height: 14px; flex: 0 0 auto; }
         const excelItem = r.excelPath ? `<li data-excel><button type="button" class="fin-inc-excel" data-action="inc-excel" data-nak-id="${numId}" title="Скачать Excel для ${esc(r.number)}">📊 Excel</button></li>` : '';
         const filesHtml = photos.length || r.excelPath ? `<ul class="fin-inc-files">${photoItems}${excelItem}</ul>` : '<p class="fin-note fin-note-compact">Файлов нет</p>';
         return `<tr data-inc-key="${esc(r.id)}" data-search="${esc([r.supplier, r.number, r.date, r.store, money(r.amount)].join(' '))}">
-            <td><b>${esc(r.supplier)}</b></td><td>${esc(r.number)}<small>${r.date}</small></td><td>${esc(r.store)}</td><td class="num">${money(r.amount)}</td>
+            <td title="${esc(r.supplier)}"><b>${esc(r.supplier)}</b></td><td>${esc(r.number)}<small>${r.date}</small></td><td>${esc(r.store)}</td><td class="num">${money(r.amount)}</td>
             <td>${incCheck(r, 'verified', 'Проверена', numId)}</td><td>${incCheck(r, 'arrived', 'Пришла', numId)}</td><td>${incCheck(r, 'paid', 'Оплачена', numId)}</td>
             <td><details><summary>НДС и файлы</summary><p>Без НДС: ${money(r.amount - r.vat)} BYN.</p><p>НДС 20%: ${money(r.vat)} BYN, включён в сумму.</p>${filesHtml}</details></td></tr>`;
     }
@@ -3180,7 +3216,7 @@ svg.i-sm { width: 14px; height: 14px; flex: 0 0 auto; }
         const shown = rows ? rows.slice(0, DEBT_LIMIT) : [];
         const sum = (list) => money(list.reduce((acc, x) => acc + x.debt, 0));
         body.innerHTML = shown.map(({ c, debt, days }) => `<tr${c.id ? ` data-card="${esc(c.id)}"` : ''}>
-            <td>${cardOpen(c.id, c.client || 'Без клиента', c.id + ' · ' + c.title)}<small>${esc(c.id + ' · ' + c.title)}</small></td>
+            <td title="${esc((c.client || 'Без клиента') + ' · ' + c.id + ' · ' + c.title)}">${cardOpen(c.id, c.client || 'Без клиента', c.id + ' · ' + c.title)}<small>${esc(c.id + ' · ' + c.title)}</small></td>
             <td>${esc(storeLabel(c.store))}</td><td><span class="fin-status">${esc(statusName(c.stage))}</span></td>
             <td class="num">${money(c.amount || 0)}</td><td class="num">${money(c.paidAmount || 0)}</td>
             <td class="num fin-debt-strong">${money(debt)}</td>
@@ -3247,8 +3283,11 @@ svg.i-sm { width: 14px; height: 14px; flex: 0 0 auto; }
                 const badge = bal > 0
                     ? '<span class="pill ok">переплата</span>'
                     : '<span class="pill danger">недоплата</span>';
+                // Длинное имя клиента в узкой колонке обрезается многоточием —
+                // полное имя нужно в подсказке, иначе его не узнать.
+                const clientName = r.name || ('Клиент #' + r.client_id);
                 return '<tr>'
-                    + '<td>' + esc(r.name || ('Клиент #' + r.client_id)) + '</td>'
+                    + '<td title="' + esc(clientName) + '">' + esc(clientName) + '</td>'
                     + '<td class="num">' + money(kop(r.cash)) + '</td>'
                     + '<td class="num">' + money(kop(r.deals_total)) + '</td>'
                     + '<td class="num">' + money(kop(r.paid_on_cards)) + '</td>'
@@ -3610,7 +3649,10 @@ svg.i-sm { width: 14px; height: 14px; flex: 0 0 auto; }
             tr.hidden = !!q && !normalize(tr.dataset.search || '').includes(q);
             if (!tr.hidden) visibleCount += 1;
         });
-        $('#fin-incoming-empty').hidden = !q || visibleCount !== 0;
+        $('#fin-incoming-empty').textContent = q
+            ? 'Ничего не найдено. Измените поиск.'
+            : 'Входящих накладных от поставщиков нет.';
+        $('#fin-incoming-empty').hidden = visibleCount !== 0;
         refreshIncPhotoObservation();
     }
     $('#fin-incoming-search').addEventListener('input', updateIncoming);

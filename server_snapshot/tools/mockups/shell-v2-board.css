@@ -6,7 +6,10 @@
 #view-board { min-width: 0; }
 
 .kb-root { display: flex; flex-direction: column; gap: var(--s3); min-width: 0; }
-.kb-note { color: var(--muted); font-size: var(--font-ui); max-width: 78ch; }
+/* Заметка — строка-пояснение. Своя line-height: без неё текст тянул ритм
+   контейнера, и в дровере (1.55) строка вставала на 1.3px ниже, чем в
+   таком же диалоге (1.45). */
+.kb-note { color: var(--muted); font-size: var(--font-ui); max-width: 78ch; line-height: 1.45; }
 .kb-note b { color: var(--text); }
 
 /* ---------- Тулбар: поиск, магазин, плотность ---------- */
@@ -214,7 +217,11 @@
 .kb-card-meta { display: flex; flex-wrap: wrap; gap: 4px var(--s2); margin-top: var(--s1); color: var(--muted); }
 .kb-card-meta .num { white-space: nowrap; }
 .kb-card-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: var(--s1); }
-.kb-card-chips .pill { padding: 1px 8px; }
+/* Ужатый чип в карточке сделки — отдельный класс, а не переопределение
+   `.pill` внутри доски: один класс — один вид. Колонка доски на телефоне
+   210–240px, общий отступ 3px 10px туда не помещается. Высота у обоих
+   одна — 24px, отличаются только горизонтальные поля. */
+.pill-sm { padding: 1px 8px; }
 /* Клиент на плитке сделки — рядом с магазином, но своим тоном: магазин
    остаётся шалфейным (--surface-3, приглушённый текст), клиент — зелёный
    тинт (--surface-2) с основным текстом, чтобы его было видно сразу.
@@ -414,7 +421,7 @@
 .kb-dialog::backdrop { background: var(--backdrop); }
 .kb-dialog h2 { font-size: var(--font-h1); letter-spacing: -.3px; }
 .kb-form { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s3); margin-top: var(--s4); }
-.kb-form .kb-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.kb-form .kb-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; line-height: 1.45; }
 .kb-form .kb-field.wide { grid-column: 1 / -1; }
 .kb-form label { font-size: var(--font-ui); font-weight: 600; }
 .kb-form input {
@@ -430,8 +437,8 @@
    нет) его название. Отдельный блок под полями формы — счёт приходит
    из 1С и заполняет форму, а не заменяет её. */
 .kb-nc-invoice { margin-top: var(--s4); padding-top: var(--s4); border-top: 1px solid var(--border); }
-.kb-nc-invoice-head { display: flex; align-items: center; gap: var(--s2); flex-wrap: wrap; }
-.kb-nc-invoice-title { font-size: var(--font-ui); font-weight: 700; color: var(--muted); }
+.kb-nc-invoice-head { display: flex; align-items: center; gap: var(--s2); flex-wrap: wrap; line-height: 1.45; }
+.kb-nc-invoice-title { font-size: var(--font-ui); font-weight: 700; color: var(--muted); line-height: 1.45; }
 .kb-nc-invoice-file { font-size: var(--font-micro); color: var(--muted); max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .kb-nc-invoice-body { margin-top: var(--s3); display: grid; gap: var(--s2); }
 .kb-nc-invoice-facts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s2); margin: 0; }

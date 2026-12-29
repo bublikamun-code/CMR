@@ -525,20 +525,20 @@
         // чипа обрезается многоточием; полное имя — в подсказке (title).
         // Пустой клиент (карточка без клиента) чипа не даёт — пустой тайтл
         // «Клиент: » только шумит.
-        var chips = '<span class="pill">' + esc(KBData.storeName(c.store)) + '</span>' +
-            (c.client ? '<span class="pill kb-chip-client" title="' + esc('Клиент: ' + c.client) + '"><span class="kb-chip-text">' + esc(shortClientName(c.client)) + '</span></span>' : '') +
-            '<span class="pill kb-chip-user"' + offUserAttrs(c.manager) + '><span class="avatar sm">' + esc(c.manager.initials || '··') + '</span>' + esc(userNameOff(c.manager)) + '</span>';
+        var chips = '<span class="pill pill-sm">' + esc(KBData.storeName(c.store)) + '</span>' +
+            (c.client ? '<span class="pill pill-sm kb-chip-client" title="' + esc('Клиент: ' + c.client) + '"><span class="kb-chip-text">' + esc(shortClientName(c.client)) + '</span></span>' : '') +
+            '<span class="pill pill-sm kb-chip-user"' + offUserAttrs(c.manager) + '><span class="avatar sm">' + esc(c.manager.initials || '··') + '</span>' + esc(userNameOff(c.manager)) + '</span>';
         chips += counterHTML('ordered', 'Заказано', cl.ordered) + counterHTML('received', 'Получено', cl.received);
         // Статус оплаты — из CRM (payment_status); признак полной оплаты —
         // по серверным полям (paidAmount/amount), не по хардкоду строки.
         var fullyPaid = c.paidAmount >= c.amount && c.amount > 0;
         var payStatus = c.payment_status || (fullyPaid ? 'Оплачен' : (c.paidAmount > 0 ? 'Частично' : 'Не оплачен'));
-        if (payStatus === 'Оплачен' || fullyPaid) chips += '<span class="pill ok">оплачено полностью</span>';
-        else if (payStatus === 'Отсрочка') chips += '<span class="pill warn">отсрочка' + (c.paidAmount > 0 ? ' · ' + money(c.paidAmount) : '') + '</span>';
-        else if (c.paidAmount > 0) chips += '<span class="pill ok">оплачено ' + money(c.paidAmount) + '</span>';
+        if (payStatus === 'Оплачен' || fullyPaid) chips += '<span class="pill pill-sm ok">оплачено полностью</span>';
+        else if (payStatus === 'Отсрочка') chips += '<span class="pill pill-sm warn">отсрочка' + (c.paidAmount > 0 ? ' · ' + money(c.paidAmount) : '') + '</span>';
+        else if (c.paidAmount > 0) chips += '<span class="pill pill-sm ok">оплачено ' + money(c.paidAmount) + '</span>';
         var remKop = cardRemaining(c);
         var issuedKop = cardIssued(c);
-        if (remKop !== null && issuedKop > 0 && remKop > 0) chips += '<span class="pill warn">остаток ' + moneyOrDash(remKop) + '</span>';
+        if (remKop !== null && issuedKop > 0 && remKop > 0) chips += '<span class="pill pill-sm warn">остаток ' + moneyOrDash(remKop) + '</span>';
         return '<div class="kb-card" draggable="true" data-card="' + esc(c.id) + '">' +
             '<button type="button" class="kb-card-open" data-card-open="' + esc(c.id) + '" aria-label="Открыть сделку ' + esc(c.title) + '" aria-haspopup="dialog">' +
                 '<span class="kb-card-title" title="' + esc(c.title) + '">' + esc(c.title) + '</span>' +
@@ -1663,7 +1663,7 @@
         // Предпросмотр мокапа (file://, ?demo=1) сервера не имеет — действия
         // очереди там не строим вовсе, а не показываем мёртвые кнопки.
         var crm = Boolean(window.V2Api && window.V2Api.token());
-        queueBody.innerHTML = '<p class="kb-note">Поиск и магазин общие с доской. Найдено: ' + list.length + '</p>' + toolbar + list.map(function(c) {
+        queueBody.innerHTML = '<p class="kb-note kb-note-bar">Поиск и магазин общие с доской. Найдено: ' + list.length + '</p>' + toolbar + list.map(function(c) {
             return '<div class="kb-q-row" role="button" tabindex="0" data-card="' + esc(c.id) + '" aria-haspopup="dialog" aria-label="Открыть ' + esc(c.id + ' · ' + c.title) + '">' +
                 (pending ? '<input type="checkbox" class="kb-q-pick" data-group-pick="' + esc(c.id) + '" aria-label="Выбрать ' + esc(c.id) + ' для действий очереди"' + (groupPick.indexOf(c.id) >= 0 ? ' checked' : '') + '>' : '') +
                 '<div><b>' + esc(c.id + ' · ' + c.title) + '</b><div>' + esc(KBData.storeName(c.store)) + ' · К выписке ' + moneyOrDash(cardRemaining(c)) + ' BYN</div></div>' +

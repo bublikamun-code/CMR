@@ -134,7 +134,9 @@ body:has(#view-board.active) .content { flex: 1; min-height: 0; padding-bottom: 
 .kb-store-menu { position: relative; }
 #kb-store { display: flex; gap: var(--s2); align-items: center; min-height: 38px; padding: 0 var(--s3); border-radius: var(--r-md); background: var(--surface); }
 .kb-queue { flex: 1; min-height: 0; padding: 0; overflow: auto; overscroll-behavior: contain; background: var(--surface); }
-#kb-queue-body > .kb-note { position: sticky; top: 0; z-index: 1; max-width: none; padding: 12px 16px; background: var(--surface); border-bottom: 1px solid var(--border); }
+/* Липкая полоса над очередью выписки — отдельный класс: у `.kb-note` свой
+   вид (строка), а здесь полоса с отступами и рамкой. */
+#kb-queue-body > .kb-note-bar { position: sticky; top: 0; z-index: 1; max-width: none; padding: 12px 16px; background: var(--surface); border-bottom: 1px solid var(--border); }
 .kb-q-row { padding: 12px 16px; }
 .kb-q-row { gap: 16px; }
 .kb-q-row > div:first-child { min-width: 0; overflow-wrap: anywhere; }

@@ -49,7 +49,7 @@
 #kb-dialog .kb-detail-note { margin-top: var(--s6); padding: var(--s4); border-radius: var(--r-md); background: var(--surface-2); border-left: 3px solid var(--border-strong); }
 #kb-dialog .kb-detail-note h3 { font-size: var(--font-ui); margin: 0 0 var(--s2); }
 #kb-dialog .kb-detail-note p { white-space: pre-wrap; }
-#kb-dialog .kb-detail-hint { margin: var(--s3) 0 0; font-size: var(--font-ui); color: var(--text); opacity: .8; }
+#kb-dialog .kb-detail-hint { margin: var(--s3) 0 0; font-size: var(--font-ui); color: var(--muted); }
 
 /* Пункт закупки в дровере: граница структурная — на --border (1.55:1)
    соседние пункты не читались как отдельные записи. */

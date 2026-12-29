@@ -274,8 +274,12 @@ input, select, textarea { font: inherit; }
        по-разному в разных разделах (35px у поиска клиентов, 38px у поиска
        поставщиков), и обе были выше соседних кнопок на 3–6px. */
     height: 32px; padding: 0 var(--s2) 0 var(--s4);
-    color: var(--muted); font-size: var(--font-ui);
+    /* Текст, который ввёл человек, — основной (--text): в «Поставщиках» он
+       был основным, а в «Клиентах» приглушённым, и одно и то же поле
+       выглядело по-разному. Приглушённым остаётся подсказка (placeholder). */
+    color: var(--text); font-size: var(--font-ui);
 }
+.search-pill::placeholder { color: var(--muted); opacity: .8; }
 /* .search-pill — это <input type="search">, его рамка обязана набирать 3:1
    (WCAG 1.4.11). Ховер — обычное затемнение границы до --muted (5.61:1),
    а не --border-strong: тот на --surface даёт 2.09:1. */
@@ -343,8 +347,9 @@ html[data-v2-route="admin"] #view-admin { display: flex !important; }
    носят подсказки в админке (почта, смена пароля) и пустые состояния панели
    уведомлений, а правило в shell-v2-card.css ограничено #kb-dialog — там
    они попадали в браузерный дефолт для <p> и теряли сетку (16px вместо
-   --s3) и цвет текста. Диалоговое правило оставлено как есть: внутри
-   модалки подсказка светлее намеренно. */
+   --s3) и цвет текста. Цвет у подсказки везде один — приглушённый: в дровере
+   он был основным, и одна и та же подсказка читалась то тише, то громче
+   (один класс — один вид). */
 .kb-detail-hint { margin: var(--s3) 0 0; font-size: var(--font-ui); color: var(--muted); line-height: 1.45; }
 .card-head .right { margin-left: auto; display: flex; align-items: center; gap: var(--s2); }
 
@@ -389,6 +394,10 @@ html[data-theme="dark"] .chip-icon { background: var(--surface-3); color: var(--
     display: inline-flex; align-items: center; gap: var(--s2);
     height: 38px; padding: 0 16px; border-radius: var(--r-pill);
     font-size: var(--font-ui); font-weight: 700; white-space: nowrap;
+    /* Своя line-height: без неё кнопка наследует число от контекста, и в
+       дровере (line-height 1.55) текст вставал на 1.2px ниже, чем в таком
+       же диалоге (1.45). Один класс — один вид. */
+    line-height: 1.45;
 }
 .btn-primary { background: var(--accent); color: var(--accent-ink); }
 /* Микродвижение как в CRM Call: кнопка приподнимается на ховере, а не
@@ -630,6 +639,11 @@ td.trunc { text-overflow: ellipsis; }
 .empty-state {
     display: flex; flex-direction: column; align-items: center; gap: var(--s2);
     padding: var(--s8) var(--s4); text-align: center;
+    /* Один компонент на весь интерфейс — значит, один вид везде: и в
+       «Финансах», и в «Клиентах», и в «Поставщиках». Раньше «Финансы»
+       переопределяли кегль и оттенок (--fin-muted), и тот же класс на
+       других экранах выглядел крупнее и темнее — один класс, два вида. */
+    color: var(--muted);
 }
 .empty-state::before {
     content: ''; display: block; width: 28px; height: 28px;
@@ -907,9 +921,6 @@ html[data-theme="dark"] #view-fin { --fin-muted: #b1b8b1; color-scheme: dark; }
 #view-fin .fin-search-clear:hover { color: var(--text); background: var(--surface-3); }
 #view-fin button[aria-pressed="true"]:not([data-fin-tab]) { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
 #view-fin .fin-note { color: var(--fin-muted); font-size: var(--font-ui); margin-top: var(--s3); max-width: 85ch; }
-/* Пустое состояние «Финансов» — тот же компонент .empty-state, но текст
-   приглушённый, как у прочих подписей раздела. */
-#view-fin .empty-state { color: var(--fin-muted); font-size: var(--font-ui); }
 #view-fin .fin-table { min-width: 1140px; }
 #view-fin .fin-table-compact { min-width: 780px; }
 #view-fin #fin-payment-table,
@@ -981,18 +992,21 @@ html[data-theme="dark"] #view-fin { --fin-muted: #b1b8b1; color-scheme: dark; }
 #view-fin .fin-control-subhead { margin-top: var(--s6); }
 #view-fin summary { cursor: pointer; padding: 8px 0; font-weight: 700; }
 #view-fin details p { margin: 8px 0; }
-#view-fin .fin-table details { min-width: 150px; max-width: 290px; }
-#view-fin #fin-payment-table details,
-#view-fin #fin-incoming-table details {
+/* Раскрываемый блок внутри строки таблицы: текст переносится. Ячейка
+   (.tbl td) однострочная — nowrap + hidden, — и многоточие на обрезе
+   показывается только для её собственного текста. Вложенные абзацы
+   резались по границе ячейки и читались как обрывок фразы («…журнал здесь
+   только для просмотра»). Приём один на все таблицы финансов: раньше он
+   был только у реестра оплат и входящих накладных, а в журнале выписки
+   те же пояснения обрывались на полуслове. */
+#view-fin .fin-table details {
     width: 100%; min-width: 0; max-width: 100%;
     white-space: normal; overflow-wrap: anywhere;
 }
-#view-fin #fin-payment-table details :is(summary, p, small, li, button),
-#view-fin #fin-incoming-table details :is(summary, p, small, li, button) {
+#view-fin .fin-table details :is(summary, p, small, li, button) {
     white-space: normal; overflow-wrap: anywhere;
 }
-#view-fin #fin-payment-table details ul,
-#view-fin #fin-incoming-table details ul { max-width: 100%; }
+#view-fin .fin-table details ul { max-width: 100%; }
 #view-fin .fin-status { display: inline-block; padding: 4px 8px; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r-sm); white-space: nowrap; }
 
 /* ============ ИКОНКИ И УТИЛИТЫ ============ */

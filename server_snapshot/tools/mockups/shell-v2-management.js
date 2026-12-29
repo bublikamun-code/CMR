@@ -332,7 +332,7 @@ const MGMT_DICT = (() => {
             .filter(r => Object.values(r).join(' ').toLocaleLowerCase('ru').includes(query));
         // «Погашение» строки отключённой записи — общее для пользователей и
         // статусов (is_active === false), css: [data-mgmt] tr.mgmt-off td.
-        $('mgmt-'+kind+'-rows').innerHTML = rows.map(r => '<tr data-id="'+esc(r.id)+'"'+(isUserOff(r) ? ' class="mgmt-off"' : '')+'>'+cells(kind,r).map(v=>'<td>'+esc(v ?? '—')+'</td>').join('')+
+        $('mgmt-'+kind+'-rows').innerHTML = rows.map(r => '<tr data-id="'+esc(r.id)+'"'+(isUserOff(r) ? ' class="mgmt-off"' : '')+'>'+cells(kind,r).map(v=>'<td title="'+esc(v ?? '—')+'">'+esc(v ?? '—')+'</td>').join('')+
             (kind === 'user' ? userAccessCell(r) : '')+
             (kind === 'status' ? statusStateCell(r) : '')+
             // «Изменить» — действие администратора в справочниках из ADMIN_MARKS
@@ -939,8 +939,8 @@ const MGMT_DICT = (() => {
             .then(p => {
                 const rows = (p.items || []).map(it =>
                     '<tr>' +
-                    '<td>' + esc(it.card_title || '—') + '</td>' +
-                    '<td>' + esc(it.card_status || '—') + '</td>' +
+                    '<td title="' + esc(it.card_title || '—') + '">' + esc(it.card_title || '—') + '</td>' +
+                    '<td title="' + esc(it.card_status || '—') + '">' + esc(it.card_status || '—') + '</td>' +
                     '<td class="num">' + money(it.amount) + '</td>' +
                     '<td>' + (it.is_paid ? 'оплачено' : '<b>не оплачено</b>') + '</td>' +
                     '</tr>').join('');

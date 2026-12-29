@@ -5,16 +5,16 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Свет в доме · CRM v2</title>
-<script src="js/v2/head.js?v=ef9574b156"></script>
-<link rel="stylesheet" href="css/shell-v2-base.css?v=ef9574b156">
-<link rel="stylesheet" href="css/shell-v2-board.css?v=ef9574b156">
-<link rel="stylesheet" href="css/shell-v2-controls.css?v=ef9574b156">
-<link rel="stylesheet" href="css/shell-v2-card.css?v=ef9574b156">
-<link rel="stylesheet" href="css/shell-v2-navigation.css?v=ef9574b156">
-<link rel="stylesheet" href="css/shell-v2-select.css?v=ef9574b156">
-<link rel="stylesheet" href="css/shell-v2-payment.css?v=ef9574b156">
-<link rel="stylesheet" href="css/shell-v2-procurement.css?v=ef9574b156">
-<link rel="stylesheet" href="css/shell-v2-search.css?v=ef9574b156">
+<script src="js/v2/head.js?v=b7c92bff68"></script>
+<link rel="stylesheet" href="css/shell-v2-base.css?v=b7c92bff68">
+<link rel="stylesheet" href="css/shell-v2-board.css?v=b7c92bff68">
+<link rel="stylesheet" href="css/shell-v2-controls.css?v=b7c92bff68">
+<link rel="stylesheet" href="css/shell-v2-card.css?v=b7c92bff68">
+<link rel="stylesheet" href="css/shell-v2-navigation.css?v=b7c92bff68">
+<link rel="stylesheet" href="css/shell-v2-select.css?v=b7c92bff68">
+<link rel="stylesheet" href="css/shell-v2-payment.css?v=b7c92bff68">
+<link rel="stylesheet" href="css/shell-v2-procurement.css?v=b7c92bff68">
+<link rel="stylesheet" href="css/shell-v2-search.css?v=b7c92bff68">
 <!-- Предзагрузка модулей второй волны. Сборщик вырезает из прототипа все
      подключения вида script src="./shell-v2-*" — их подключает загрузчик сам
      (APP_SCRIPTS), и без preload браузер узнаёт о 169 КБ модулей только
@@ -41,9 +41,9 @@
      Здесь они срабатывали при разборе index.html — то есть ~106 КБ gzip кода
      приложения уезжали человеку на экране входа, который мог и не войти.
      Расстановка приоритетов сохранена целиком, изменился момент списания. -->
-<script src="js/v2/api.js?v=ef9574b156" defer></script>
-<script src="js/v2/boot.js?v=ef9574b156" defer></script>
-<link rel="stylesheet" href="css/shell-v2-management.css?v=ef9574b156">
+<script src="js/v2/api.js?v=b7c92bff68" defer></script>
+<script src="js/v2/boot.js?v=b7c92bff68" defer></script>
+<link rel="stylesheet" href="css/shell-v2-management.css?v=b7c92bff68">
 </head>
 <body>
 <a class="shell-skip" href="#shell-content">К содержимому</a>
@@ -409,7 +409,7 @@
               <tbody id="fin-incoming-rows"></tbody>
             </table>
           </div>
-          <p id="fin-incoming-empty" class="empty-state" role="status" aria-live="polite" hidden>Ничего не найдено. Измените поиск.</p>
+          <p id="fin-incoming-empty" class="empty-state" role="status" aria-live="polite" hidden>Входящих накладных от поставщиков нет.</p>
         </div>
 
         <!-- Вкладка «Контроль» (паритет с прежним фронтом): дебиторка по
@@ -500,7 +500,13 @@
               <tbody id="cl-rows"></tbody>
             </table>
             </div>
-            <p class="fin-note">Клик по строке — карточка клиента справа. Карандаш — редактировать, крестик — удалить (только администратор).</p>
+            <!-- Пустое состояние — тот же компонент .empty-state, что в
+                 «Финансах» и «Поставщиках». Раньше в реестре клиентов его не
+                 было вовсе: пустой поиск оставлял молчаливую таблицу, а под
+                 таблицей висела подсказка «клик по строке», которой кликать
+                 было не по чему. -->
+            <p id="cl-empty" class="empty-state" hidden>Ничего не найдено. Измените поиск или добавьте клиента.</p>
+            <p id="cl-hint" class="fin-note">Клик по строке — карточка клиента справа. Карандаш — редактировать, крестик — удалить (только администратор).</p>
           </div>
 
           <!-- aria-live перенесён на строку баланса (#cl-cash-line): дровер
@@ -552,7 +558,7 @@
             </div>
           </div>
           <div class="cal" id="shell-cal-grid"></div>
-          <p class="fin-note" id="cal-note" hidden>В этом месяце событий нет. Здесь появляются сроки сделок, даты оплат и сроки задач.</p>
+          <p class="empty-state" id="cal-note" hidden>В этом месяце событий нет. Здесь появляются сроки сделок, даты оплат и сроки задач.</p>
           <div class="cal-legend">
             <span class="cal-legend-item"><span class="pill accent cal-legend-dot"></span>Сделка</span>
             <span class="cal-legend-item"><span class="pill ok cal-legend-dot"></span>Оплата</span>
@@ -579,7 +585,7 @@
               <tbody id="mgmt-supplier-rows"></tbody>
             </table>
           </div>
-          <p id="mgmt-supplier-empty" class="fin-note" hidden>Не найдено. Измените поиск или добавьте поставщика.</p>
+          <p id="mgmt-supplier-empty" class="empty-state" hidden>Ничего не найдено. Измените поиск или добавьте поставщика.</p>
         </div>
       </section>
 

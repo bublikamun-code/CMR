@@ -11,7 +11,7 @@
    `font: inherit`, и поле наследовало кегль родителя (13px): одно и то же
    поле поиска было на кегль больше в «Поставщиках» и «Админке», чем в
    «Клиентах» и в шапке. */
-[data-mgmt] .search-pill { min-height: 32px; background: var(--surface); color: var(--text); border: 1px solid var(--border-input); font: inherit; font-size: var(--font-ui); }
+[data-mgmt] .search-pill { min-height: 32px; background: var(--surface); border: 1px solid var(--border-input); font: inherit; font-size: var(--font-ui); }
 /* Скрытие по роли (пункт 9): атрибут hidden на кнопках и ячейках таблицы
    перебивают авторские display (.btn — inline-flex), поэтому здесь свой
    guard; в собранном site-v2 он дублирует общий

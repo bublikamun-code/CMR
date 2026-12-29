@@ -218,7 +218,13 @@
     const incPanel = $('#fin-incoming');
     const incCheck = (r, field, title, numId) => `<label class="fin-check" for="fin-inc-${field}-${r.id}"><input type="checkbox" id="fin-inc-${field}-${r.id}" data-inc-id="${numId}" data-inc-field="${field}" aria-label="${esc(title + ' — ' + r.supplier + ', ' + r.number)}" title="${title}"${r[INC_FIELD_PROP[field]] ? ' checked' : ''}></label>`;
     const incRows = $('#fin-incoming-rows');
-    if (incRows && !incoming.length) incRows.closest('table').insertAdjacentHTML('afterend', '<p class="fin-note">Входящих накладных от поставщиков нет.</p>');
+    // Пустое состояние вкладки — тот же .empty-state, что в «Реестре оплат»
+    // и «Документах». Раньше здесь стояла отдельная мелкая подпись «Входящих
+    // накладных от поставщиков нет.», а рядом с ней показывалось и пустое
+    // состояние «Ничего не найдено. Измените поиск.» — два сообщения об
+    // одном и том же пустом экране. Текст пустого состояния зависит от
+    // причины (см. updateIncoming): накладных нет вовсе или их не нашёл
+    // поиск.
     // Строки входящих строит reconcileIncomingSource() — при первом открытии
     // вкладки «Входящие накладные» (см. finTabState выше).
     // --- Входящие: ленивые фото через общий FIFO-планировщик --------------
@@ -694,6 +700,11 @@
         if (open) open.textContent = r.client;
         const cardSmall = row.cells[0].querySelector('small');
         if (cardSmall) cardSmall.textContent = r.card;
+        // Подсказка в ячейке: на узком экране длинное имя клиента обрезается,
+        // и без подсказки полного имени не узнать. Обновляем её вместе с
+        // содержимым ячейки, иначе она останется от прежней сделки.
+        row.cells[0].setAttribute('title', r.client + ' · ' + r.card);
+        row.cells[4].setAttribute('title', r.tn ? r.tn.number + ' · ' + r.tn.date : 'Не оформлена');
         row.cells[1].textContent = money(r.amount);
         row.cells[2].textContent = 'Оплачено ' + money(r.paid);
         const debt = document.createElement('small');
@@ -703,6 +714,7 @@
         const estimate = document.createElement('small');
         estimate.textContent = r.estimate;
         row.cells[3].appendChild(estimate);
+        row.cells[3].setAttribute('title', r.store + ' · ' + r.estimate);
         row.cells[4].textContent = '';
         if (r.tn) {
             row.cells[4].textContent = r.tn.number;
@@ -723,19 +735,19 @@
     }
     function paymentRowHtml(r) {
         return `<tr data-record="${r.id}"${r.cardId ? ` data-card="${r.cardId}"` : ''}>
-            <td>${dateEditButton(r)}<br>${cardOpen(r.cardId, r.client, r.card)}<small>${esc(r.card)}</small></td>
+            <td title="${esc(r.client + ' · ' + r.card)}">${dateEditButton(r)}<br>${cardOpen(r.cardId, r.client, r.card)}<small>${esc(r.card)}</small></td>
             <td class="num">${money(r.amount)}</td><td class="num fin-debt">Оплачено ${money(r.paid)}<small>Долг ${money(r.amount - r.paid)}</small></td>
-            <td>${esc(r.store)}<small>${esc(r.estimate)}</small></td><td>${tnText(r)}</td>
+            <td title="${esc(r.store + ' · ' + r.estimate)}">${esc(r.store)}<small>${esc(r.estimate)}</small></td><td title="${esc(r.tn ? r.tn.number + ' · ' + r.tn.date : 'Не оформлена')}">${tnText(r)}</td>
             <td>${checkbox(r, 'calculated', 'Просчёт')}</td><td>${checkbox(r, 'posted', 'Списано')}</td>
             <td><details><summary>Реквизиты и примечание</summary><p>${printLine(r)}</p><p>${authorityLine(r)}</p><textarea class="fin-note-edit" data-record="${r.id}" rows="3" aria-label="Примечание к оплате" placeholder="Примечание (сохраняется автоматически)">${esc(r.note || '')}</textarea></details></td>
         </tr>`;
     }
     function documentRowHtml(r, kanban) {
         if (kanban) return `<tr data-kanban data-record="${r.id}"${r.cardId ? ` data-card="${r.cardId}"` : ''}>
-            <td>${cardOpen(r.cardId, r.client, r.card)}<small>${esc(r.card)}</small></td><td>${esc(r.tn.number)}<small>${esc(r.tn.date)}</small></td>
+            <td title="${esc(r.client + ' · ' + r.card)}">${cardOpen(r.cardId, r.client, r.card)}<small>${esc(r.card)}</small></td><td title="${esc(r.tn.number + ' · ' + r.tn.date)}">${esc(r.tn.number)}<small>${esc(r.tn.date)}</small></td>
             <td class="num">${money(docAmountOf(r))}</td><td>${checkbox(r, 'tnHere', 'ТН у нас')}</td><td>Не оформлен</td><td></td></tr>`;
         return `<tr data-record="${r.id}"${r.cardId ? ` data-card="${r.cardId}"` : ''}>
-            <td>${cardOpen(r.cardId, r.client, r.card)}<small>${esc(r.card)}</small></td><td>${tnText(r)}<small>Счёт ${esc(r.tn.bill)}</small></td>
+            <td title="${esc(r.client + ' · ' + r.card)}">${cardOpen(r.cardId, r.client, r.card)}<small>${esc(r.card)}</small></td><td title="${esc(r.tn.number + ' · ' + r.tn.date)}">${tnText(r)}<small>Счёт ${esc(r.tn.bill)}</small></td>
             <td class="num">${money(docAmountOf(r))}</td><td>${checkbox(r, 'tnHere', 'ТН у нас')}</td><td>${checkbox(r, 'billHere', 'Счет у нас')}</td><td>${printCell(r)}</td></tr>`;
     }
     function patchDocumentRow(row, r, kanban) {
@@ -744,6 +756,10 @@
         if (open) open.textContent = r.client;
         const firstSmall = row.cells[0].querySelector('small');
         if (firstSmall) firstSmall.textContent = row.hasAttribute('data-group') ? r.card + ': ' + r.cardsText : r.card;
+        // Подсказка в ячейке — как в реестре оплат: длинное имя клиента на
+        // узком экране обрезается, и полного имени иначе не узнать.
+        row.cells[0].setAttribute('title', r.client + ' · ' + r.card);
+        row.cells[1].setAttribute('title', r.tn.number + ' · ' + r.tn.date);
         row.cells[1].textContent = r.tn.number;
         const tnDate = document.createElement('small');
         tnDate.textContent = r.tn.date;
@@ -868,7 +884,7 @@
         const excelItem = r.excelPath ? `<li data-excel><button type="button" class="fin-inc-excel" data-action="inc-excel" data-nak-id="${numId}" title="Скачать Excel для ${esc(r.number)}">📊 Excel</button></li>` : '';
         const filesHtml = photos.length || r.excelPath ? `<ul class="fin-inc-files">${photoItems}${excelItem}</ul>` : '<p class="fin-note fin-note-compact">Файлов нет</p>';
         return `<tr data-inc-key="${esc(r.id)}" data-search="${esc([r.supplier, r.number, r.date, r.store, money(r.amount)].join(' '))}">
-            <td><b>${esc(r.supplier)}</b></td><td>${esc(r.number)}<small>${r.date}</small></td><td>${esc(r.store)}</td><td class="num">${money(r.amount)}</td>
+            <td title="${esc(r.supplier)}"><b>${esc(r.supplier)}</b></td><td>${esc(r.number)}<small>${r.date}</small></td><td>${esc(r.store)}</td><td class="num">${money(r.amount)}</td>
             <td>${incCheck(r, 'verified', 'Проверена', numId)}</td><td>${incCheck(r, 'arrived', 'Пришла', numId)}</td><td>${incCheck(r, 'paid', 'Оплачена', numId)}</td>
             <td><details><summary>НДС и файлы</summary><p>Без НДС: ${money(r.amount - r.vat)} BYN.</p><p>НДС 20%: ${money(r.vat)} BYN, включён в сумму.</p>${filesHtml}</details></td></tr>`;
     }
@@ -1409,7 +1425,7 @@
         const shown = rows ? rows.slice(0, DEBT_LIMIT) : [];
         const sum = (list) => money(list.reduce((acc, x) => acc + x.debt, 0));
         body.innerHTML = shown.map(({ c, debt, days }) => `<tr${c.id ? ` data-card="${esc(c.id)}"` : ''}>
-            <td>${cardOpen(c.id, c.client || 'Без клиента', c.id + ' · ' + c.title)}<small>${esc(c.id + ' · ' + c.title)}</small></td>
+            <td title="${esc((c.client || 'Без клиента') + ' · ' + c.id + ' · ' + c.title)}">${cardOpen(c.id, c.client || 'Без клиента', c.id + ' · ' + c.title)}<small>${esc(c.id + ' · ' + c.title)}</small></td>
             <td>${esc(storeLabel(c.store))}</td><td><span class="fin-status">${esc(statusName(c.stage))}</span></td>
             <td class="num">${money(c.amount || 0)}</td><td class="num">${money(c.paidAmount || 0)}</td>
             <td class="num fin-debt-strong">${money(debt)}</td>
@@ -1476,8 +1492,11 @@
                 const badge = bal > 0
                     ? '<span class="pill ok">переплата</span>'
                     : '<span class="pill danger">недоплата</span>';
+                // Длинное имя клиента в узкой колонке обрезается многоточием —
+                // полное имя нужно в подсказке, иначе его не узнать.
+                const clientName = r.name || ('Клиент #' + r.client_id);
                 return '<tr>'
-                    + '<td>' + esc(r.name || ('Клиент #' + r.client_id)) + '</td>'
+                    + '<td title="' + esc(clientName) + '">' + esc(clientName) + '</td>'
                     + '<td class="num">' + money(kop(r.cash)) + '</td>'
                     + '<td class="num">' + money(kop(r.deals_total)) + '</td>'
                     + '<td class="num">' + money(kop(r.paid_on_cards)) + '</td>'
@@ -1839,7 +1858,10 @@
             tr.hidden = !!q && !normalize(tr.dataset.search || '').includes(q);
             if (!tr.hidden) visibleCount += 1;
         });
-        $('#fin-incoming-empty').hidden = !q || visibleCount !== 0;
+        $('#fin-incoming-empty').textContent = q
+            ? 'Ничего не найдено. Измените поиск.'
+            : 'Входящих накладных от поставщиков нет.';
+        $('#fin-incoming-empty').hidden = visibleCount !== 0;
         refreshIncPhotoObservation();
     }
     $('#fin-incoming-search').addEventListener('input', updateIncoming);

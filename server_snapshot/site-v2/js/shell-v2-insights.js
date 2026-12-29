@@ -286,7 +286,7 @@
         if (topEl) topEl.innerHTML = top.map(function (pair) {
             var client = D.clientById(pair[0]);
             return '<div class="stat-line"><span class="trunc" title="' + esc(client ? client.name : pair[0]) + '">' + esc(client ? client.name : pair[0]) + '</span><b class="num">' + money(pair[1]) + '</b></div>';
-        }).join('') || '<p class="fin-note">Активных сделок нет.</p>';
+        }).join('') || '<p class="empty-state">Активных сделок нет.</p>';
 
         // Дедлайны недели по ответственным
         var perUser = new Map();
@@ -299,7 +299,7 @@
         var deadlinesEl = document.getElementById('day-deadlines');
         if (deadlinesEl) deadlinesEl.innerHTML = D.users.filter(function (u) { return perUser.get(u); }).map(function (u) {
             return '<div class="stat-line"' + offRowAttrs(u) + '><span class="row"><span class="avatar sm neutral">' + esc(u.initials || '··') + '</span> ' + esc(userName(u)) + offNote(u) + '</span><b class="num">' + perUser.get(u) + '</b></div>';
-        }).join('') || '<p class="fin-note">Сделок с дедлайном на этой неделе нет.</p>';
+        }).join('') || '<p class="empty-state">Сделок с дедлайном на этой неделе нет.</p>';
 
         // Ближайшие отгрузки: готовые сборки по сроку
         var shipmentsEl = document.getElementById('day-shipments');
@@ -319,7 +319,7 @@
                     '<div class="sub">' + esc(D.storeName(c.store)) + ' · срок ' + deadlineText(c) + '</div></span>' +
                     '<span class="pill">Сборка</span>' +
                     '<span class="num num-strong">' + money(c.amount) + '</span></div>';
-            }).join('') || '<p class="fin-note">Карточек в сборке сейчас нет.</p>';
+            }).join('') || '<p class="empty-state">Карточек в сборке сейчас нет.</p>';
         }
 
         // Воронка по магазинам (тёмная карточка): активные сделки и их суммы
@@ -396,8 +396,8 @@
         if (taskFilter === 'overdue') groups = [groups[0]];
         list.innerHTML = groups.map(function (g) { return taskGroup(g[0], g[1], g[2]); }).join('') ||
             (taskFilter === 'overdue'
-                ? '<p class="fin-note">Просроченных задач нет. Включите «Все», чтобы увидеть остальные.</p>'
-                : '<p class="fin-note">Задач нет.</p>');
+                ? '<p class="empty-state">Просроченных задач нет. Включите «Все», чтобы увидеть остальные.</p>'
+                : '<p class="empty-state">Задач нет.</p>');
         var progress = document.getElementById('tasks-progress');
         if (progress) progress.textContent = 'выполнено ' + done.length + ' из ' + tasks.length;
 
@@ -406,7 +406,7 @@
         var byAssignee = D.users.filter(function (u) { return perUser.get(u.id); }).map(function (u) {
             return '<div class="stat-line"' + offRowAttrs(u) + '><span class="row"><span class="avatar sm neutral">' + esc(u.initials || '··') + '</span> ' +
                 esc(userName(u)) + offNote(u) + '</span><b class="num">' + perUser.get(u.id) + '</b></div>';
-        }).join('') || '<p class="fin-note">Открытых задач нет.</p>';
+        }).join('') || '<p class="empty-state">Открытых задач нет.</p>';
         var summary = document.getElementById('tasks-summary');
         if (summary) summary.innerHTML =
             '<div class="group-hd group-hd-tight">По исполнителям</div>' + byAssignee +
@@ -505,7 +505,9 @@
             // элементе действия (A1). Роль row у <tr> неявная, tabindex="0"
             // и обработчик Enter/Space на строке — на месте.
             return '<tr tabindex="0" data-cl-id="' + esc(c.id) + '">' +
-                '<td><div class="who"><span class="avatar sm neutral">' + esc(initialsOf(c.name)) + '</span><b>' + esc(c.name) + '</b></div></td>' +
+                // Название клиента — с подсказкой: на узком экране длинное имя
+                // обрезается по краю ячейки, и без подсказки его не узнать.
+                '<td title="' + esc(c.name) + '"><div class="who"><span class="avatar sm neutral">' + esc(initialsOf(c.name)) + '</span><b>' + esc(c.name) + '</b></div></td>' +
                 '<td class="unp">' + esc(c.unp || '—') + '</td>' +
                 '<td class="trunc" title="' + esc(formatContacts(c.contact_person) || '') + '">' + esc(formatContacts(c.contact_person) || '—') + '</td>' +
                 '<td class="trunc" title="' + esc(c.address || '') + '">' + esc(c.address || '—') + '</td>' +
@@ -525,6 +527,13 @@
         applyRoleMarks(tbody);
         var count = document.getElementById('cl-count');
         if (count) count.textContent = String(rows.length);
+        // Пустое состояние — компонент .empty-state, как в «Финансах» и
+        // «Поставщиках». Подсказка «клик по строке» к пустой таблице
+        // отношения не имеет, поэтому в пустом реестре она скрыта.
+        var clEmpty = document.getElementById('cl-empty');
+        var clHint = document.getElementById('cl-hint');
+        if (clEmpty) clEmpty.hidden = rows.length > 0;
+        if (clHint) clHint.hidden = rows.length === 0;
         if (!rows.some(function (c) { return c.id === selectedClient; })) {
             selectedClient = rows.length ? rows[0].id : null;
         }
@@ -549,7 +558,7 @@
         var client = selectedClient ? D.clientById(selectedClient) : null;
         // renderDrawer только выбирает клиента; баланс загружает onDrawerChange ниже.
         if (!client) {
-            drawer.innerHTML = '<div class="drawer-body"><p class="fin-note">Клиент не выбран.</p></div>';
+            drawer.innerHTML = '<div class="drawer-body"><p class="empty-state">Клиент не выбран.</p></div>';
             return;
         }
         var deals = clientDeals(client.id);
@@ -563,7 +572,7 @@
                 '<span class="pill' + (c.stage === 'writeoff' ? ' warn' : '') + '">' + esc(statusName(c.stage)) + '</span>' +
                 '<span class="num num-strong">' + money(c.amount) + '</span>' +
                 '<button class="btn btn-ghost btn-sm" data-open-card="' + esc(c.id) + '">Открыть</button></div>';
-        }).join('') || '<p class="fin-note">Сделок по клиенту пока нет.</p>';
+        }).join('') || '<p class="empty-state">Сделок по клиенту пока нет.</p>';
         var overdueHtml = overdue.map(function (c) {
             return '<div class="trow"><span class="grow"><span class="t">Оплата · просрочена с ' + esc(c.deadline) + '</span>' +
                 '<div class="sub">' + esc(D.storeName(c.store)) + ' · ' + esc(c.id) + '</div></span>' +
@@ -588,7 +597,7 @@
             return '<div class="trow"><span class="grow"><span class="t">' + esc(c.id) + ' · ' + esc(c.title) + '</span>' +
                 '<div class="sub">оплачено ' + money(c.paidAmount) + ' · долг ' + money(rest) + ' BYN</div></span>' + pill +
                 '<span class="num num-strong">' + money(c.amount) + '</span></div>';
-        }).join('') || '<p class="fin-note">Оплат по сделкам клиента пока нет.</p>';
+        }).join('') || '<p class="empty-state">Оплат по сделкам клиента пока нет.</p>';
         var invoicesHtml = '';
         deals.forEach(function (c) {
             c.docs.forEach(function (d) {
@@ -603,12 +612,12 @@
                     '<span class="num num-strong">' + money(g.amount) + '</span></div>';
             }
         });
-        if (!invoicesHtml) invoicesHtml = '<p class="fin-note">Выписанных накладных нет.</p>';
+        if (!invoicesHtml) invoicesHtml = '<p class="empty-state">Выписанных накладных нет.</p>';
         var tasksHtml = D.tasks.filter(function (t) { return t.clientId === client.id; }).map(function (t) {
             return '<div class="trow' + (t.done ? ' done' : '') + '"><span class="box">' + (t.done ? '✓' : '') + '</span>' +
                 '<span class="grow"><span class="t">' + esc(t.title) + '</span><div class="sub">срок ' + (t.due ? esc(t.due) : 'не задан') + '</div></span>' +
                 (t.done ? '' : '<span class="pill' + (dueDiff(t) > 0 ? ' danger' : '') + '">' + (t.due ? esc(String(t.due).slice(0, 5)) : '—') + '</span>') + '</div>';
-        }).join('') || '<p class="fin-note">Задач по клиенту нет.</p>';
+        }).join('') || '<p class="empty-state">Задач по клиенту нет.</p>';
         var clTabs = [['deals', 'Сделки'], ['payments', 'Оплаты'], ['invoices', 'Накладные'], ['tasks', 'Задачи']];
         var panels = { deals: overdueHtml + dealsHtml, payments: paymentsHtml, invoices: invoicesHtml, tasks: tasksHtml };
         drawer.innerHTML =
