@@ -1009,9 +1009,16 @@ def main():
                 # ругался на разные экраны.
                 try:
                     page.mouse.move(0, 0)
+                    # Открытая выпадашка — часть состояния, а не побочный фокус:
+                    # размывать его нельзя. У кастомного селекта focusout
+                    # закрывает список (shell-v2-select.js: focusout → close),
+                    # и состояние «выпадашка-магазин» молча превращалось в то же
+                    # самое, что и до открытия, — список не измерялся вовсе.
                     page.evaluate(
                         "() => { const a = document.activeElement;"
-                        " if (a && a !== document.body) a.blur(); }")
+                        " if (a && a !== document.body) {"
+                        " const open = document.querySelector('.kb-select-surface.is-open');"
+                        " if (!open || !open.contains(a)) a.blur(); } }")
                     page.wait_for_timeout(200)
                 except Exception:
                     pass
