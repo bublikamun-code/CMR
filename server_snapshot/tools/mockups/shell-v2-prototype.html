@@ -556,6 +556,13 @@ html[data-theme="dark"] .table-scroll {
    «здесь длиннее» — многоточие обязано стоять на самом обрезе. */
 td.trunc { text-overflow: ellipsis; }
 .who { display: flex; align-items: center; gap: var(--s3); }
+/* Название клиента лежит во вложенном <b>, а text-overflow рисует только
+   тот элемент, у которого собственный текст переполняется: у ячейки своего
+   текста нет, поэтому её многоточие не появлялось, и длинное название
+   резалось ровно по краю — «Белорусский государственный ко» читалось как
+   обрывок слова. Теперь многоточие рисует сам <b>: он сжимается
+   (min-width: 0) и обрезается по краю. */
+.who > b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* ============ ⌘K ПАЛИТРА ============ */
 /* Оверлей палитры — общий токен затемнения темы (--backdrop). */
@@ -962,7 +969,8 @@ html[data-theme="dark"] #view-fin { --fin-muted: #b1b8b1; color-scheme: dark; }
    экранах. Цвет остаётся приглушённым (--fin-muted), отступ — общий. */
 #view-fin .fin-table th { color: var(--fin-muted); }
 #view-fin .fin-table td { vertical-align: top; }
-#view-fin .fin-table small { display: block; color: var(--fin-muted); margin-top: var(--s1); }
+#view-fin .fin-table small { display: block; color: var(--fin-muted); margin-top: var(--s1);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #view-fin .fin-table .num { white-space: nowrap; }
 /* Ячейка долга: перенос вместо обрезки. Суммы короче 150px влезают в одну
    строку, а семизначные — переносятся и остаются видимыми, а не прячутся
@@ -980,7 +988,20 @@ html[data-theme="dark"] #view-fin { --fin-muted: #b1b8b1; color-scheme: dark; }
     color: inherit; font: inherit; line-height: inherit; text-align: start; cursor: pointer;
 }
 #view-fin .fin-date-edit-link { text-decoration: underline dotted; }
-#view-fin .fin-row-open { font-weight: 700; }
+#view-fin .fin-row-open { font-weight: 700; max-width: 100%; min-width: 0; }
+/* Название клиента в реестре — кнопка. Многоточие рисует тот элемент, у
+   которого собственный текст переполняется, а у кнопки-ссылки текст лежит
+   в <span>: без этого длинное название резалось ровно по краю ячейки и
+   читалось как обрывок слова («Строительное управление № 256 Открытого
+   акционерного общества»). Теперь многоточие рисует span, а кнопка
+   остаётся inline-flex (мишень 24px, выравнивание по середине ячейки). */
+#view-fin .fin-row-open > span {
+    min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+/* Поставщик во входящих накладных — тоже вложенный текст в ячейке. */
+#view-fin .fin-table td > b {
+    display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
 #view-fin :is(.fin-date-edit-link, .fin-row-open):hover { color: var(--accent); }
 /* Зона нажатия. Строка реестра — это таблица, а не список: увеличение
    padding растянуло бы 207 строк с высоты 77px до ~105px и реестр перестал бы
@@ -1966,7 +1987,16 @@ svg.i-sm { width: 14px; height: 14px; flex: 0 0 auto; }
         return `<button type="button" class="num fin-date-edit fin-date-edit-link" data-record="${r.id}" title="${esc(label)}" aria-label="${esc(label)}">${esc(r.date)}</button>`;
     };
     const cardOpen = (cardId, text, label) => cardId
-        ? `<button type="button" class="fin-row-open" data-card-open="${esc(cardId)}" aria-label="Открыть карточку ${esc(label)}">${esc(text)}</button>` : '';
+        ? `<button type="button" class="fin-row-open" data-card-open="${esc(cardId)}" aria-label="Открыть карточку ${esc(label)}"><span>${esc(text)}</span></button>` : '';
+    // Имя клиента в кнопке лежит в <span>: многоточие рисует элемент с
+    // собственным текстом, а у кнопки-ссылки текста своего нет. Поэтому при
+    // обновлении строки меняем текст внутри span — иначе span исчезал, и
+    // длинное имя снова резалось по краю ячейки без многоточия.
+    const setRowOpenLabel = (open, text) => {
+        const label = open.querySelector('span');
+        if (label) label.textContent = text;
+        else open.textContent = text;
+    };
     // Сумма в строке «Документов»/«Журнала»: у строк реестра это сумма ТН
     // (tnAmount кладёт boot), у строк с доски и групповых — amount, там он уже
     // равен сумме документа. Фолбэк покрывает и демо-данные прототипа.
@@ -2488,7 +2518,7 @@ svg.i-sm { width: 14px; height: 14px; flex: 0 0 auto; }
         const dateButton = row.querySelector('.fin-date-edit');
         if (dateButton) dateButton.textContent = r.date;
         const open = row.querySelector('[data-card-open]');
-        if (open) open.textContent = r.client;
+        if (open) setRowOpenLabel(open, r.client);
         const cardSmall = row.cells[0].querySelector('small');
         if (cardSmall) cardSmall.textContent = r.card;
         // Подсказка в ячейке: на узком экране длинное имя клиента обрезается,
@@ -2544,7 +2574,7 @@ svg.i-sm { width: 14px; height: 14px; flex: 0 0 auto; }
     function patchDocumentRow(row, r, kanban) {
         if (r.cardId) row.dataset.card = r.cardId;
         const open = row.querySelector('[data-card-open]');
-        if (open) open.textContent = r.client;
+        if (open) setRowOpenLabel(open, r.client);
         const firstSmall = row.cells[0].querySelector('small');
         if (firstSmall) firstSmall.textContent = row.hasAttribute('data-group') ? r.card + ': ' + r.cardsText : r.card;
         // Подсказка в ячейке — как в реестре оплат: длинное имя клиента на

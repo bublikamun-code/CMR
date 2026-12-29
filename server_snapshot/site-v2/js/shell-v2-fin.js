@@ -175,7 +175,16 @@
         return `<button type="button" class="num fin-date-edit fin-date-edit-link" data-record="${r.id}" title="${esc(label)}" aria-label="${esc(label)}">${esc(r.date)}</button>`;
     };
     const cardOpen = (cardId, text, label) => cardId
-        ? `<button type="button" class="fin-row-open" data-card-open="${esc(cardId)}" aria-label="Открыть карточку ${esc(label)}">${esc(text)}</button>` : '';
+        ? `<button type="button" class="fin-row-open" data-card-open="${esc(cardId)}" aria-label="Открыть карточку ${esc(label)}"><span>${esc(text)}</span></button>` : '';
+    // Имя клиента в кнопке лежит в <span>: многоточие рисует элемент с
+    // собственным текстом, а у кнопки-ссылки текста своего нет. Поэтому при
+    // обновлении строки меняем текст внутри span — иначе span исчезал, и
+    // длинное имя снова резалось по краю ячейки без многоточия.
+    const setRowOpenLabel = (open, text) => {
+        const label = open.querySelector('span');
+        if (label) label.textContent = text;
+        else open.textContent = text;
+    };
     // Сумма в строке «Документов»/«Журнала»: у строк реестра это сумма ТН
     // (tnAmount кладёт boot), у строк с доски и групповых — amount, там он уже
     // равен сумме документа. Фолбэк покрывает и демо-данные прототипа.
@@ -697,7 +706,7 @@
         const dateButton = row.querySelector('.fin-date-edit');
         if (dateButton) dateButton.textContent = r.date;
         const open = row.querySelector('[data-card-open]');
-        if (open) open.textContent = r.client;
+        if (open) setRowOpenLabel(open, r.client);
         const cardSmall = row.cells[0].querySelector('small');
         if (cardSmall) cardSmall.textContent = r.card;
         // Подсказка в ячейке: на узком экране длинное имя клиента обрезается,
@@ -753,7 +762,7 @@
     function patchDocumentRow(row, r, kanban) {
         if (r.cardId) row.dataset.card = r.cardId;
         const open = row.querySelector('[data-card-open]');
-        if (open) open.textContent = r.client;
+        if (open) setRowOpenLabel(open, r.client);
         const firstSmall = row.cells[0].querySelector('small');
         if (firstSmall) firstSmall.textContent = row.hasAttribute('data-group') ? r.card + ': ' + r.cardsText : r.card;
         // Подсказка в ячейке — как в реестре оплат: длинное имя клиента на
