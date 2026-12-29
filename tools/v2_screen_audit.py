@@ -399,7 +399,16 @@ AUDIT_JS = """({components, noHeight, significant, ignore}) => {
       bg: cs.backgroundColor, color: cs.color,
       pad: cs.paddingTop + ' ' + cs.paddingRight + ' ' + cs.paddingBottom + ' ' + cs.paddingLeft,
     };
-    const key = classes.slice().sort().join(' ');
+    // Состояние — не вид компонента: нажатая кнопка-иконка залита акцентом,
+    // покойная — прозрачная. Сравнивать их как два разных вида одного класса
+    // бессмысленно (это один и тот же контрол в двух состояниях). Поэтому в
+    // ключ входит и состояние: покой сравнивается с покоем, нажатое — с
+    // нажатым. Без этого «один класс — один вид» всегда ругался на кнопки
+    // с aria-pressed (11-я погрешность инструмента).
+    const stateAttr = ['aria-pressed', 'aria-selected', 'aria-expanded', 'aria-current']
+      .find((a) => el.hasAttribute(a));
+    const state = stateAttr ? ' [' + stateAttr + '=' + el.getAttribute(stateAttr) + ']' : '';
+    const key = classes.slice().sort().join(' ') + state;
     const sig = JSON.stringify(shape);
     const bucket = keyForms[key] || (keyForms[key] = {});
     if (!bucket[sig]) bucket[sig] = {n: 0, wrapped: false, empty: false};
@@ -532,6 +541,21 @@ STATES = [
     ("финансы-пусто", "#fin", [("click", ".fin-search-toggle"),
                                ("fill", "#fin-payment-search", "несуществующийклиент")]),
     ("клиенты-пусто", "#clients", [("fill", "#cl-search", "несуществующийклиент")]),
+    # Остальные поиски интерфейса: у каждого свой пустой экран. Поиск в
+    # «Финансах» открывается кнопкой (поле лежит в inert), журнал выписки
+    # лежит в свёрнутом <details> — его надо раскрыть.
+    ("финансы-документы-пусто", "#fin", [("click", '[data-fin-tab="documents"]'),
+                                          ("click", "#fin-document-search-wrap .fin-search-toggle"),
+                                          ("fill", "#fin-document-search", "несуществующийклиент")]),
+    ("финансы-входящие-пусто", "#fin", [("click", '[data-fin-tab="incoming"]'),
+                                         ("click", "#fin-incoming-search-wrap .fin-search-toggle"),
+                                         ("fill", "#fin-incoming-search", "несуществующийклиент")]),
+    ("финансы-журнал-пусто", "#fin", [("click", '[data-fin-tab="control"]'),
+                                      ("click", "#fin-journal > summary"),
+                                      ("fill", "#fin-journal-search", "несуществующийклиент")]),
+    ("поставщики-пусто", "#suppliers", [("fill", "#mgmt-supplier-search", "несуществующийклиент")]),
+    ("глобальный-поиск-пусто", "#board", [("click", "#v2-search"),
+                                           ("fill", "#v2-search", "несуществующийклиент")]),
 ]
 
 
@@ -641,6 +665,21 @@ def main():
                         page.wait_for_timeout(1400)
                     except Exception as exc:
                         notes.append(f"{action} {sel}: {str(exc)[:90]}")
+                # Вид компонента не должен зависеть от того, где стоит курсор
+                # и что в фокусе (12-я погрешность инструмента): после клика
+                # мышь остаётся над кнопкой (:hover меняет заливку на
+                # --surface-2), а заполненное поле остаётся в фокусе (рамка
+                # становится акцентной). И то и другое — состояние, а не вид
+                # компонента, и без снятия их «один класс — один вид» всегда
+                # ругался на разные экраны.
+                try:
+                    page.mouse.move(0, 0)
+                    page.evaluate(
+                        "() => { const a = document.activeElement;"
+                        " if (a && a !== document.body) a.blur(); }")
+                    page.wait_for_timeout(200)
+                except Exception:
+                    pass
                 data = page.evaluate(AUDIT_JS, {"components": COMPONENTS,
                                                  "noHeight": sorted(COMPONENTS_NO_HEIGHT),
                                                  "significant": sorted(component_classes()),
