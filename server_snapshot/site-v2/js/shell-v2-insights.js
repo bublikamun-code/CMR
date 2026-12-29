@@ -539,6 +539,12 @@
         var amountInput = document.getElementById('cl-cash-amount');
         var keptAmount = amountInput ? amountInput.value : '';
         var prevClientId = drawer.dataset.clientId;
+        // Тело карточки теперь прокручивается само (карточка липнет под
+        // шапкой и едет вместе со списком клиентов). Перестроение дровера
+        // по SSE не должно сбрасывать прокрутку: человек читал список
+        // сделок, а карточка прыгала наверх. Сохраняем и возвращаем.
+        var prevBody = drawer.querySelector('.drawer-body');
+        var keptScroll = prevBody ? prevBody.scrollTop : 0;
         drawer.dataset.clientId = selectedClient || '';
         var client = selectedClient ? D.clientById(selectedClient) : null;
         // renderDrawer только выбирает клиента; баланс загружает onDrawerChange ниже.
@@ -639,6 +645,12 @@
         if (newInput && keptAmount && drawer.dataset.clientId === prevClientId) {
             newInput.value = keptAmount;
         }
+        // Прокрутка тела — та же логика: тот же клиент → возвращаем позицию,
+        // другой клиент → карточка открывается с начала.
+        var newBody = drawer.querySelector('.drawer-body');
+        if (newBody && keptScroll && drawer.dataset.clientId === prevClientId) {
+            newBody.scrollTop = keptScroll;
+        }
     }
     function setClientTab(name) {
         var drawer = document.getElementById('cl-drawer');
@@ -655,6 +667,11 @@
         drawer.querySelectorAll('[data-cl-panel]').forEach(function (panel) {
             panel.hidden = panel.dataset.clPanel !== name;
         });
+        // Тело карточки прокручивается: на другой вкладке содержимое
+        // другое, поэтому прокрутка возвращается к началу — иначе новая
+        // вкладка открылась бы с середины и казалась пустой.
+        var body = drawer.querySelector('.drawer-body');
+        if (body) body.scrollTop = 0;
     }
 
     document.getElementById('view-day').addEventListener('click', function (e) {
@@ -1766,10 +1783,13 @@
         body.dataset.balanceLoading = clientId + '';
         var block = document.createElement('div');
         block.setAttribute('data-cl-balance-block', '1');
-        block.innerHTML = '<p class="fin-note" data-cl-balance>Баланс кассы: загружается…</p>' +
-            '<div class="row payment-row">' +
-            '<input data-cl-pay-amount class="payment-amount" inputmode="decimal" placeholder="Оплата, BYN" aria-label="Сумма оплаты в кассу клиента">' +
-            '<button type="button" class="btn btn-primary btn-sm" data-cl-pay="' + clientId + '">Принять оплату</button></div>';
+        // Полоса баланса — только цифры. Формы оплаты здесь не было бы
+        // вторым «Оплата, BYN» + «Принять» рядом с такой же формой в блоке
+        // «Баланс кассы клиента» (вкладка «Оплаты»): на экране телефона
+        // два одинаковых действия подряд — непонятно, куда нажимать.
+        // Действие остаётся в одном месте — в блоке кассы, рядом с журналом
+        // денег; а баланс виден с любой вкладки.
+        block.innerHTML = '<p class="fin-note" data-cl-balance>Баланс кассы: загружается…</p>';
         body.insertAdjacentElement('afterbegin', block);
         if (!window.V2Api || !window.V2Api.token()) {
             drawer.dataset.balanceError = clientId + '';
@@ -1808,11 +1828,6 @@
             updateCashLine(drawer, clientId, null, errorMessage);
             var el = block.querySelector('[data-cl-balance]');
             if (el) el.textContent = errorMessage;
-        });
-        block.querySelector('[data-cl-pay]').addEventListener('click', function (event) {
-            var input = block.querySelector('[data-cl-pay-amount]');
-            var amount = parseFloat(String(input && input.value || '').replace(/\s|\u00a0/g, '').replace(',', '.'));
-            payToClientCash(clientId, amount, event.currentTarget);
         });
     }
     var drawerEl = document.getElementById('cl-drawer');

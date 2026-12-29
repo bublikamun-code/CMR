@@ -16,8 +16,9 @@
    строке шапки сидели три разные высоты — 34/32/24. Исключение из правила
    «неинтерактивные метки остаются 24px»: шапка читается как строка
    контролов, и бейдж был в ней единственным элементом другого размера.
-   Правило точечное — остальные .pill (счётчики, статусы) не трогаются. */
-#v2-user .pill { min-height: 32px; }
+   Свой класс .pill-top: у .pill (счётчики, статусы) остаётся один вид —
+   24px. */
+#v2-user .pill-top { min-height: 32px; }
 .shell-heading { min-width: 0; }
 #shell-title { font-size: var(--font-h1); font-weight: 800; text-wrap: balance; }
 .shell-preview { font-size: var(--font-micro); color: var(--text); opacity: .75; min-height: 1.45em; }
@@ -120,7 +121,7 @@
     #v2-user { min-width: 0; gap: var(--s2); }
     /* gap: 0 отменяет 5px из .pill: разделитель « · » уже внутри .v2-role,
        иначе на десктопе между ником и ролью появлялся бы лишний зазор. */
-    #v2-user .pill { display: block; gap: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+    #v2-user .pill-top { display: block; gap: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
     #v2-user .v2-role { display: none; }
     #v2-logout { flex: none; }
 }

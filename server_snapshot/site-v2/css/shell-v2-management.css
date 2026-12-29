@@ -206,8 +206,9 @@
 .task-form { margin: 0; }
 .task-form-title { grid-column: 1 / -1; }
 .cal .cal-day-empty { background: transparent; }
-.payment-row { gap: var(--s2); margin: 0 0 var(--s3); }
-.payment-amount { width: 150px; height: 32px; }
+/* .payment-row и .payment-amount убраны: форму оплаты в верхней полосе
+   карточки клиента — второй раз «Оплата, BYN» + «Принять» — убрали,
+   осталась одна, в блоке «Баланс кассы клиента». */
 
 /* ============================================================
    Панель уведомлений (пункт 10): действие «Прочитать все»

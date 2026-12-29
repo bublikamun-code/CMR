@@ -84,7 +84,15 @@
 #kb-dialog > h2 { margin: var(--s3) 0 var(--s5); }
 #kb-dialog > p { padding: var(--s4); background: var(--surface-2); border-radius: var(--r-md); font-size: var(--font-h2); font-weight: 700; }
 #kb-dialog .kb-form { margin-top: var(--s6); gap: var(--s4); }
-#kb-dialog .kb-form input { min-height: 38px; }
+/* Поля форм в дровере (оплата, выписка накладной) — 38px, как поля всех
+   остальных форм. Дровер набирает свой кегль (14px) и свою line-height, и
+   содержимое поля вылезало из min-height: 40px на десктопе и 43–45px на
+   телефоне. Своя line-height 1.45 возвращает общую высоту 38px. */
+#kb-dialog .kb-form input { min-height: 38px; line-height: 1.45; }
+/* Поле даты: нативный редактор сегментов на 1px выше строки текста, поэтому
+   его отступы на полпикселя меньше — иначе дата была бы 39px против 38px у
+   соседних полей. */
+#kb-dialog .kb-form input[type="date"] { padding-top: 7.5px; padding-bottom: 7.5px; }
 #kb-dialog .kb-form-hint { font-size: var(--font-ui); color: var(--text); }
 #kb-dialog .kb-form-error:empty { display: none; }
 /* Чекбокс «Из баланса клиента» в диалоге оплаты: раньше класс наследовался
@@ -104,7 +112,12 @@
     #kb-dialog .kb-dialog-foot > div { width: 100%; }
     #kb-dialog .kb-dialog-foot .btn { flex: 1 1 auto; }
     #kb-dialog .kb-form { grid-template-columns: 1fr; }
-    #kb-dialog .kb-form input { font-size: 16px; }
+    /* На телефоне кегль полей 16px (защита от авто-зума iOS): отступы 4px,
+       чтобы поле снова было 38px, как на десктопе. Отдельно — поле даты:
+       его правило с полупиксельными отступами (десктоп) было бы здесь
+       специфичнее и оставило бы дату на 42px. */
+    #kb-dialog .kb-form input { font-size: 16px; padding-top: 4px; padding-bottom: 4px; }
+    #kb-dialog .kb-form input[type="date"] { padding-top: 4px; padding-bottom: 4px; }
 }
 @media (prefers-reduced-motion: reduce) {
     #kb-dialog[open] { animation: none; }
