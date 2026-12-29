@@ -694,9 +694,10 @@ STATES = [
     # ── Недостающие экраны (разведка 29.12.2026) ──
     # Диалог «События дня»: клик по кружку события (.cal .ev) уводит в
     # карточку сделки, а сам диалог дня открывается по кнопке с номером
-    # дня — до этого он не мерялся вообще.
-    ("диалог-день", "#tasks", [("scroll", "#shell-calendar"),
-                               ("click", "#shell-cal-grid .day[data-cal-day] .n")]),
+    # дня — до этого он не мерялся вообще. Кнопка с номером есть только у
+    # дня с событиями, поэтому шаг cal-day сам листает месяцы до такого
+    # дня (на боевой копии событие одно — задача августа).
+    ("диалог-день", "#tasks", [("cal-day", None)]),
     # Панель результатов глобального поиска: она открывается только при
     # непустом запросе, а прежнее состояние кликало по пустому полю.
     ("глобальный-поиск-результаты", "#board", [("click", "#v2-search"),
@@ -885,6 +886,27 @@ def main():
                         elif action == "reload":
                             page.reload(wait_until="domcontentloaded")
                             page.wait_for_timeout(2800)
+                        elif action == "cal-day":
+                            # День с событиями: кнопку с номером дня календарь
+                            # рисует только у дня, где есть событие, а в
+                            # текущем месяце их может не быть вовсе (на боевой
+                            # копии событие одно — задача августа). Без этого
+                            # шага состояние молча меряло бы обычный календарь.
+                            # Листаем назад до полугода и, если не нашлось, —
+                            # вперёд до четырёх месяцев.
+                            page.locator("#shell-calendar").first.scroll_into_view_if_needed(timeout=6000)
+                            picked = False
+                            for direction in ("prev", "prev", "prev", "prev", "prev", "prev",
+                                              "prev", "prev", "next", "next", "next", "next"):
+                                day = page.locator("#shell-cal-grid .day[data-cal-day] .n").first
+                                if day.count() and day.is_visible():
+                                    day.click(timeout=6000)
+                                    picked = True
+                                    break
+                                page.locator(f"#cal-{direction}").first.click(timeout=6000)
+                                page.wait_for_timeout(700)
+                            if not picked:
+                                raise RuntimeError("в календаре не нашлось дня с событиями")
                         elif action == "wait":
                             # Пауза перед действием: модуль уведомлений грузится
                             # лениво, и колокольчик без неё не срабатывает.
