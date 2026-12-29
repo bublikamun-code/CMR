@@ -82,7 +82,13 @@
 #kb-dialog .btn { min-height: 38px; white-space: normal; justify-content: center; }
 /* openIssue replaces the card markup; its form uses the same drawer shell. */
 #kb-dialog > h2 { margin: var(--s3) 0 var(--s5); }
-#kb-dialog > p { padding: var(--s4); background: var(--surface-2); border-radius: var(--r-md); font-size: var(--font-h2); font-weight: 700; }
+/* Сводка-блокнотка в дровере: «Остаток: …», «Сумма сделки: …», «Статус: …».
+   Раньше правило было `#kb-dialog > p` — оно одевало в блокнотку ЛЮБОЙ прямой
+   абзац диалога, включая обычную подсказку в групповой накладной: одна и та
+   же подсказка `.kb-detail-hint` выглядела то мелким текстом, то серым
+   жирным блоком. Теперь блокнотка — явный класс `.kb-dialog-lead`, а
+   `.kb-detail-hint` везде один: мелкая приглушённая подсказка. */
+#kb-dialog > .kb-dialog-lead { padding: var(--s4); background: var(--surface-2); border-radius: var(--r-md); font-size: var(--font-h2); font-weight: 700; }
 #kb-dialog .kb-form { margin-top: var(--s6); gap: var(--s4); }
 /* Поля форм в дровере (оплата, выписка накладной) — 38px, как поля всех
    остальных форм. Дровер набирает свой кегль (14px) и свою line-height, и

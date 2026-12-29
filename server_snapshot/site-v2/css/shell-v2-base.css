@@ -936,7 +936,13 @@ html[data-theme="dark"] #view-fin { --fin-muted: #b1b8b1; color-scheme: dark; }
 #view-fin .fin-col-incoming-amount { width: 110px; }
 #view-fin .fin-col-incoming-check { width: 90px; }
 #view-fin .fin-col-incoming-details { width: 246px; }
-#view-fin .fin-table th { color: var(--fin-muted); padding-top: 8px; }
+/* Заголовок колонки — тот же компонент .tbl th, что и в любой другой
+   таблице: тот же шрифт, тот же отступ, та же высота. Раньше здесь стояло
+   `padding-top: 8px` (добавлено заодно с приглушённым цветом), и заголовок
+   в реестре оплат был на 8px выше, чем такой же заголовок в списке
+   клиентов или в админке — один класс выглядел по-разному на разных
+   экранах. Цвет остаётся приглушённым (--fin-muted), отступ — общий. */
+#view-fin .fin-table th { color: var(--fin-muted); }
 #view-fin .fin-table td { vertical-align: top; }
 #view-fin .fin-table small { display: block; color: var(--fin-muted); margin-top: var(--s1); }
 #view-fin .fin-table .num { white-space: nowrap; }

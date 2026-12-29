@@ -6,8 +6,12 @@
    inline style — у v2 строгий CSP без unsafe-inline. */
 [data-mgmt] .tbl td.num { white-space: nowrap; }
 /* Поиск в справочниках — это <input class="search-pill">: рамка поля ввода
-   обязана набирать ≥3:1 (WCAG 1.4.11), поэтому --border-input. */
-[data-mgmt] .search-pill { min-height: 32px; background: var(--surface); color: var(--text); border: 1px solid var(--border-input); font: inherit; }
+   обязана набирать ≥3:1 (WCAG 1.4.11), поэтому --border-input.
+   Кегль — 12px, как у поиска в шапке и в «Клиентах». Раньше здесь стояло
+   `font: inherit`, и поле наследовало кегль родителя (13px): одно и то же
+   поле поиска было на кегль больше в «Поставщиках» и «Админке», чем в
+   «Клиентах» и в шапке. */
+[data-mgmt] .search-pill { min-height: 32px; background: var(--surface); color: var(--text); border: 1px solid var(--border-input); font: inherit; font-size: var(--font-ui); }
 /* Скрытие по роли (пункт 9): атрибут hidden на кнопках и ячейках таблицы
    перебивают авторские display (.btn — inline-flex), поэтому здесь свой
    guard; в собранном site-v2 он дублирует общий

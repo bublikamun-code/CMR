@@ -542,12 +542,13 @@
         return '<div class="kb-card" draggable="true" data-card="' + esc(c.id) + '">' +
             '<button type="button" class="kb-card-open" data-card-open="' + esc(c.id) + '" aria-label="Открыть сделку ' + esc(c.title) + '" aria-haspopup="dialog">' +
                 '<span class="kb-card-title" title="' + esc(c.title) + '">' + esc(c.title) + '</span>' +
-                '<span class="kb-card-meta num">' + esc(c.id) + ' · ' + esc(c.deadline) + '</span>' +
+                '<span class="kb-card-meta num"><span class="nowrap">' + esc(c.id) + '</span>' +
+                (c.deadline ? '<span class="nowrap">· ' + esc(c.deadline) + '</span>' : '') + '</span>' +
                 '<span class="kb-card-chips">' + chips + '</span>' +
-                '<span class="kb-card-foot num"><b>' + money(c.amount) + ' BYN</b>' +
-                (issuedKop > 0 ? ' · списано ' + money(issuedKop) : '') +
-                (c.docs.length ? ' · ТН: ' + c.docs.length : '') +
-                (c.groupId ? ' · групповая ТН' : '') + '</span>' +
+                '<span class="kb-card-foot num"><b class="nowrap">' + money(c.amount) + ' BYN</b>' +
+                (issuedKop > 0 ? '<span class="nowrap">· списано ' + money(issuedKop) + '</span>' : '') +
+                (c.docs.length ? '<span class="nowrap">· ТН: ' + c.docs.length + '</span>' : '') +
+                (c.groupId ? '<span class="nowrap">· групповая ТН</span>' : '') + '</span>' +
             '</button>' +
             '<button type="button" class="kb-card-del" data-card-del="' + esc(c.id) + '" aria-label="Удалить карточку ' + esc(c.title) + '" title="Удалить"></button>' +
             '</div>';
@@ -3621,9 +3622,9 @@
         var mode = '';
         var st = c.payment_status || (total > 0 && paid >= total - 1 ? 'Оплачен' : paid > 0 ? 'Частично' : 'Не оплачен');
         dialog.innerHTML = '<h2 id="kb-dialog-title">Оплата · ' + esc(c.id) + '</h2>' +
-            '<p class="kb-detail-hint">Сумма сделки: ' + money(total) + ' BYN · Покрыто: ' + money(paid) + ' BYN · Остаток: ' + money(rest) + ' BYN</p>' +
-            '<p class="kb-detail-hint">Статус (вычисляется): <b>' + esc(st) + '</b></p>' +
-            '<p class="kb-detail-hint" id="kb-pay-client" hidden></p>' +
+            '<p class="kb-dialog-lead">Сумма сделки: ' + money(total) + ' BYN · Покрыто: ' + money(paid) + ' BYN · Остаток: ' + money(rest) + ' BYN</p>' +
+            '<p class="kb-dialog-lead">Статус (вычисляется): <b>' + esc(st) + '</b></p>' +
+            '<p class="kb-dialog-lead" id="kb-pay-client" hidden></p>' +
             '<div class="kb-pay-modes">' +
             [['pay', 'Внести оплату'], ['due', 'Отсрочка'], ['advance', 'Аванс в кассу'], ['reset', 'Сбросить оплату']].map(function (pair) {
                 return '<button type="button" class="btn btn-ghost kb-pay-mode" data-mode="' + pair[0] + '">' + pair[1] + '</button>';
@@ -3890,7 +3891,7 @@
         }
         var rem = cardRemaining(c);
         var remDisplay = moneyOrDash(rem);
-        dialog.innerHTML = '<h2 id="kb-dialog-title">Выписать накладную · ' + esc(c.id) + '</h2><p>Остаток: ' + remDisplay + ' BYN</p><form id="kb-issue-form" class="kb-form"><div class="kb-field"><label for="kb-date">Дата выписки</label><input id="kb-date" type="date" required></div><div class="kb-field"><label for="kb-series">Серия</label><input id="kb-series" maxlength="30" required></div><div class="kb-field"><label for="kb-number">Номер</label><input id="kb-number" maxlength="50" required></div><div class="kb-field"><label for="kb-amount">Сумма, BYN</label><input id="kb-amount" inputmode="decimal" value="' + remDisplay + '" required></div><p class="kb-form-error" id="kb-error" role="alert"></p><p class="kb-form-hint">Частичная выписка оставляет остаток в очереди. Полная — переносит в «Списано». ТН появится в финансовых документах.</p><button class="btn btn-primary" type="submit">Подтвердить выписку</button><button class="btn btn-ghost" type="button" data-close>Отмена</button></form>';
+        dialog.innerHTML = '<h2 id="kb-dialog-title">Выписать накладную · ' + esc(c.id) + '</h2><p class="kb-dialog-lead">Остаток: ' + remDisplay + ' BYN</p><form id="kb-issue-form" class="kb-form"><div class="kb-field"><label for="kb-date">Дата выписки</label><input id="kb-date" type="date" required></div><div class="kb-field"><label for="kb-series">Серия</label><input id="kb-series" maxlength="30" required></div><div class="kb-field"><label for="kb-number">Номер</label><input id="kb-number" maxlength="50" required></div><div class="kb-field"><label for="kb-amount">Сумма, BYN</label><input id="kb-amount" inputmode="decimal" value="' + remDisplay + '" required></div><p class="kb-form-error" id="kb-error" role="alert"></p><p class="kb-form-hint">Частичная выписка оставляет остаток в очереди. Полная — переносит в «Списано». ТН появится в финансовых документах.</p><button class="btn btn-primary" type="submit">Подтвердить выписку</button><button class="btn btn-ghost" type="button" data-close>Отмена</button></form>';
         document.getElementById('kb-date').focus();
         var submitted = false;
         document.getElementById('kb-issue-form').onsubmit = function(e) {
