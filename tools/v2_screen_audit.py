@@ -90,7 +90,7 @@ SCALE_MAX = 48
 AUDIT_JS = """({components, noHeight, significant, ignore}) => {
   const noHeightSet = new Set(noHeight || []);
   const significantSet = new Set(significant || []);
-  const out = {pageOverflow: 0, overflow: [], truncated: [], contrast: [],
+  const out = {pageOverflow: 0, overflow: [], truncated: [], cut: [], contrast: [],
                small: [], rows: [], scale: [], focus: [], components: {},
                componentForms: {}, componentFormVariants: {}, classForms: {}};
   const de = document.documentElement;
@@ -146,6 +146,56 @@ AUDIT_JS = """({components, noHeight, significant, ignore}) => {
                         lost: el.scrollWidth - el.clientWidth,
                         hint: !!hasHint});
     if (out.truncated.length > 25) break;
+  }
+
+  // 2b. Обрезано БЕЗ многоточия (13-я погрешность инструмента).
+  //     Канон: у обрезанного текста многоточие стоит на самом обрезе, иначе
+  //     он читается как обрывок слова («Белорусский государственный ко»).
+  //     Проверка №2 такую обрезку пропускает: она смотрит на scrollWidth
+  //     самого элемента, а у ячейки с названием клиента текст лежит во
+  //     вложенном <b> — ячейка режет его сама, а её scrollWidth равен
+  //     clientWidth (обрезано не её содержимое, а содержимое потомка).
+  //     Границы текста меряются Range'ом: он даёт настоящие края строки,
+  //     тогда как прямоугольник flex-элемента может быть уже текста.
+  //     Многоточие рисуется только там, где текст — прямой узел
+  //     обрезающего элемента; вложенный текст обрезается без него.
+  out.cut = [];
+  const clipAncestor = (el) => {
+    let a = el;
+    while (a && a !== document.body) {
+      const cs = getComputedStyle(a);
+      if (cs.overflowX === 'hidden' || cs.overflowX === 'clip') return a;
+      if (cs.overflowX === 'auto' || cs.overflowX === 'scroll') return null; // прокрутка, не обрезка
+      a = a.parentElement;
+    }
+    return null;
+  };
+  for (const el of document.querySelectorAll('#shell-content *, #kb-board *, dialog *, [role="dialog"] *, .drawer *')) {
+    let node = null;
+    for (const n of el.childNodes) {
+      if (n.nodeType === 3 && n.textContent.trim()) { node = n; break; }
+    }
+    if (!node) continue;
+    const cs = getComputedStyle(el);
+    if (cs.display === 'none' || cs.visibility === 'hidden') continue;
+    const r = el.getBoundingClientRect();
+    if (r.width < 1 || r.height < 1) continue;
+    const clip = clipAncestor(el);
+    if (!clip) continue;
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    const tr = range.getBoundingClientRect();
+    if (tr.width < 1) continue;
+    const cr = clip.getBoundingClientRect();
+    if (tr.right <= cr.right + 1) continue;
+    const ccs = getComputedStyle(clip);
+    const ellipsisShown = (clip === el) && ccs.textOverflow === 'ellipsis';
+    if (ellipsisShown) continue;
+    out.cut.push({sel: label(el), text: node.textContent.trim().slice(0, 60),
+                  lost: Math.round(tr.right - cr.right),
+                  by: (clip === el) ? 'self' : 'ancestor',
+                  clipper: label(clip)});
+    if (out.cut.length > 25) break;
   }
 
   // 3. Контраст текста
@@ -696,7 +746,8 @@ def main():
                 page.screenshot(path=str(out_dir / f"{theme}{'' if args.width == 1440 else '-' + str(args.width)}-{name}.png"))
                 data["focus"] = focus_check(page)
                 print(f"{key:34} overflow={data['pageOverflow']:>4} "
-                      f"обрезка={len(data['truncated']):>3} контраст={len(data['contrast']):>3} "
+                      f"обрезка={len(data['truncated']):>3} безмноготочия={len(data['cut']):>3} "
+                      f"контраст={len(data['contrast']):>3} "
                       f"мелкие={len(data['small']):>3} шкала={len(data['scale']):>3} "
                       f"разнобой={len(data['rows']):>3} фокус={len(data['focus']):>3}"
                       + (f"  ! {notes[0]}" if notes else ""))
@@ -735,6 +786,12 @@ def main():
         for t in data["truncated"]:
             if not t["hint"]:
                 print(f"  {key}: {t['sel']}  «{t['text']}»  потеряно {t['lost']}px")
+
+    print("\n=== ОБРЕЗКА БЕЗ МНОГОТОЧИЯ ===")
+    for key, data in report.items():
+        for c in data.get("cut", []):
+            print(f"  {key}: {c['sel']}  «{c['text']}»  режет: {c['by']} "
+                  f"({c['clipper']})  потеряно {c['lost']}px")
 
     print("\n=== КОНТРАСТ НИЖЕ НОРМЫ ===")
     for key, data in report.items():
