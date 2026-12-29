@@ -87,6 +87,79 @@ async ([url]) => {
 }
 """
 
+# Предусловие состояния: комментарий у карточки сделки.
+#
+# Кнопка «Изменить» у комментария появляется только у комментария (в боевой
+# копии БД их 7, и ни у одной из карточек текущей выборки доски), без
+# засева это состояние недостижимо: клик ждал бы кнопку до таймаута.
+# Засев идёт через API сеанса аудита (window.V2Api несёт токен) по карточке,
+# которая ВИДНА на доске прямо сейчас: берём её из DOM (.kb-card-open), а не
+# из всех данных (KBData.cards) — на выборке доски 478 карточек из 2592,
+# засев в невидимую карточку даст состояние, которое потом не открыть.
+#
+# Выписанная ТН засевать НЕ нужно: карточки с накладными доступны через
+# очередь «На списание» (#kb-q-pending) — там у сделки есть и накладная, и
+# кнопка «Изменить» у документа.
+SEED_COMMENT_JS = """
+async () => {
+  const ids = Array.from(document.querySelectorAll('.kb-card-open'))
+    .map(e => e.getAttribute('data-card-open'));
+  for (const id of ids.slice(0, 40)) {
+    try {
+      const r = await window.V2Api.api('/activity/',
+        {method: 'POST', body: {
+          card_id: Number(id),
+          details: 'Аудит v2: комментарий для проверки правки'
+        }});
+      return {card_id: id, entry_id: r.id};
+    } catch (e) { /* следующая карточка */ }
+  }
+  return {error: 'не удалось создать комментарий'};
+}
+"""
+# Предусловие состояния «Накладная на группу»: в очереди «На списание» должно
+# быть НЕ МЕНЬШЕ ДВУХ сделок с остатком — кнопка активна только при двух и
+# более выбранных, а на боевой копии БД в очереди одна сделка (2334).
+# Переводим две сделки с доски в «На списание» выпиской ТН на ЧАСТЬ суммы:
+# выписка на всю сумму закрывает сделку («Закрыто»), и она уходит с доски
+# совсем, а выписка на часть оставляет остаток и переносит сделку в
+# очередь списания.
+SEED_INVOICE_JS = """
+async ([count]) => {
+  const ids = Array.from(document.querySelectorAll('.kb-card-open'))
+    .map(e => e.getAttribute('data-card-open'));
+  const cards = (window.KBData && window.KBData.cards) || [];
+  const byId = {};
+  cards.forEach(c => { byId[String(c.id)] = c; });
+  const stores = (window.KBData && window.KBData.stores) || [];
+  const done = [];
+  for (const id of ids.slice(0, 60)) {
+    if (done.length >= count) break;
+    const c = byId[id];
+    if (!c || c.groupId) continue;              // групповое списание — иная ветка
+    if ((c.docs || []).length) continue;        // накладные уже есть — состояние не то
+    const store = c.storeRaw
+      || ((stores.filter(s => s.id === c.store)[0] || {}).name || '');
+    if (!store) continue;                       // без магазина списание не выписывается
+    try {
+      const st = await window.V2Api.api('/payments/cards/' + id + '/writeoff-status');
+      if (Number(st.invoices_amount || 0) > 0) continue;   // уже есть выписанные ТН
+      const total = Number(st.card_amount || 0);
+      if (!(total > 0)) continue;               // нет суммы сделки — выписывать нечего
+      const amount = Math.max(0.01, Math.round(total / 10 * 100) / 100);
+      await window.V2Api.api('/payments/cards/' + id + '/issue-invoice',
+        {method: 'POST', body: {
+          invoice_number: 'AUD16-' + Date.now() + '-' + id,
+          amount: amount,
+          store_location: store
+        }});
+      done.push({card_id: id, amount: amount});
+    } catch (e) { /* следующая карточка */ }
+  }
+  return {cards: done, error: done.length ? null : 'не удалось выписать ТН'};
+}
+"""
+
 # Каталог мокапов: из него берутся имена классов, которые считаются
 # компонентами. Класс, описанный в CSS, — компонент; класс, который в CSS
 # не встречается, — служебная метка конкретной строки, и сравнивать его
@@ -919,7 +992,85 @@ STATES = [
     ("сбой-журнал-низ", "#board", [("open-card", None), ("stub-error", "/activity"),
                                    ("click", '[data-card-tab="history"]'),
                                    ("scroll-end", ".kb-detail-content")]),
+    # ── Диалоги и вложенные поверхности, открываемые из уже измеренных ──
+    # (заход 16). Инвентаризация: эти открыватели не встречались ни в одном
+    # состоянии — то есть поверхности за ними не видел ни один прогон.
+    # Правка прихода клиента («Изменение прихода #N») — админская кнопка.
+    ("клиент-приход-правка", "#clients", [("click", "#cl-rows tr[data-cl-id]"),
+                                           ("click", '#cl-drawer [data-cl-tab="payments"]'),
+                                           ("click", "button[data-cl-pay-edit]")]),
+    # Приём наличных клиента. Блок «Баланс кассы клиента» с кнопкой
+    # «Принять» лежит на вкладке «Оплаты» карточки клиента, а не на
+    # первой — без перехода кнопки в DOM нет.
+    ("клиент-касса-принять", "#clients", [("click", "#cl-rows tr[data-cl-id]"),
+                                           ("click", '#cl-drawer [data-cl-tab="payments"]'),
+                                           ("click", "#cl-cash-add")]),
+    # Правка комментария в карточке сделки — инлайн-форма с полем ввода.
+    # Комментарий заранее засевается у карточки с доски (шаг seed-comment):
+    # без комментария кнопки «Изменить» в журнале нет, а комментариев у
+    # карточек текущей выборки доски на боевой копии БД нет вовсе.
+    ("карточка-комментарий-правка", "#board", [("seed-comment", None),
+                                                ("open-card", "seeded"),
+                                                ("click", '[data-card-tab="history"]'),
+                                                ("click", "button[data-comment-edit]")]),
+    # То же состояние с прокруткой карточки вниз: лента журнала длиннее
+    # кадра, и без прокрутки её низ не измеряется.
+    ("карточка-комментарий-правка-низ", "#board", [("seed-comment", None),
+                                                     ("open-card", "seeded"),
+                                                     ("click", '[data-card-tab="history"]'),
+                                                     ("click", "button[data-comment-edit]"),
+                                                     ("scroll-end", ".kb-detail-content")]),
+    # Правка документа (накладной) в карточке сделки — форма с датой,
+    # номером и суммой. Карточки с выписанной накладной лежат не на доске,
+    # а в очереди «На списание» (#kb-q-pending): на выборке доски накладных
+    # нет ни у одной сделки.
+    ("карточка-документ-правка", "#board", [("click", "#kb-q-pending"),
+                                             ("click", ".kb-q-row"),
+                                             ("click", '[data-card-tab="invoices"]'),
+                                             ("click", "button[data-doc-edit]")]),
+    ("карточка-документ-правка-низ", "#board", [("click", "#kb-q-pending"),
+                                                 ("click", ".kb-q-row"),
+                                                 ("click", '[data-card-tab="invoices"]'),
+                                                 ("click", "button[data-doc-edit]"),
+                                                 ("scroll-end", ".kb-detail-content")]),
+    # Открытие уведомления — переход к его цели.
+    ("уведомление-открыть", "#board", [("wait", 3500), ("click", "#v2-bell"),
+                                        ("click", "button[data-notif-open]")]),
+    # То же состояние с прокруткой открывшейся сделки вниз: карточка длиннее
+    # кадра, и без прокрутки её низ не измеряется.
+    ("уведомление-открыть-низ", "#board", [("wait", 3500), ("click", "#v2-bell"),
+                                            ("click", "button[data-notif-open]"),
+                                            ("scroll-end", ".kb-detail-content")]),
+    # Отмена ТН: первое нажатие переспрашивает («Точно отменить?»), второе
+    # отменяет. Это состояние самой кнопки, а не диалог, — отдельная
+    # поверхность (shell-v2-board.js:4094).
+    ("карточка-документ-отмена", "#board", [("click", "#kb-q-pending"),
+                                            ("click", ".kb-q-row"),
+                                            ("click", '[data-card-tab="invoices"]'),
+                                            ("click", "button[data-doc-cancel]")]),
+    # Выбор сделок в очереди «На списание» меняет панель действий над
+    # списком: появляются «Накладная на группу» и «Убрать из списания (N)».
+    ("очередь-списание-выбор", "#board", [("click", "#kb-q-pending"),
+                                          ("click", "input[data-group-pick]")]),
+    # «Накладная на группу» — модалка групповой выписки. Предусловие: две
+    # сделки в очереди «На списание» с остатком (кнопка активна только при
+    # двух и более выбранных), поэтому сначала засеваем ТН на две сделки.
+    ("диалог-накладная-на-группу", "#board", [("seed-invoice", None),
+                                               ("click", "#kb-q-pending"),
+                                               ("click", "input[data-group-pick]"),
+                                               ("click-nth", "input[data-group-pick]", 1),
+                                               ("click", "#kb-group-issue")]),
 ]
+
+# Поверхности, найденные инвентаризацией захода 16 и НЕ измеряемые:
+#   * сценарии автоматизаций (кнопки «Сценарий» и «Изменить» строки
+#     сценария) — карточка #mgmt-wf-card помечена hidden (волна D от
+#     26.10: исполнителя сценариев в бэке нет), регистрация загрузчика
+#     закомментирована. Кнопок в UI нет, состояние недостижимо — значит,
+#     и мерять нечего. Код сохранён в tree намеренно (решение владельца),
+#     вернуть карточку = снять hidden и раскомментировать регистрацию.
+#   * «Принять» наличных клиента (#cl-cash-add) и «Изменение прихода»
+#     (data-cl-pay-edit) — измеряются, см. выше.
 
 # ── Ролевые состояния (заход 15) ─────────────────────────────────────────
 # Аудит всегда заходил админом, поэтому «взгляд менеджера» не мерялся ни
@@ -1180,6 +1331,10 @@ def main():
                 page.goto(args.base + route, wait_until="domcontentloaded")
                 page.wait_for_timeout(2600)
                 notes = []
+                # Значения между шагами одного состояния (id сделки, который
+                # вернул засев). Обнуляем на каждое состояние: «seeded» должен
+                # ссылаться на засев ЭТОГО состояния, а не прошлого.
+                state_vars = {}
                 for step in steps:
                     action, sel = step[0], step[1]
                     arg = step[2] if len(step) > 2 else None
@@ -1216,9 +1371,50 @@ def main():
                         elif action == "open-card":
                             # Клик по самой плитке (.kb-card) не открывает карточку:
                             # обработчик ловит [data-card-open] — кнопку «Открыть».
-                            page.locator(".kb-card-open").first.click(timeout=8000)
+                            # Аргумент — id сделки («seeded» — id, который вернул
+                            # последний шаг засева): открыть нужно именно ту
+                            # карточку, которой засеяли предусловие, а не
+                            # первую попавшуюся.
+                            if arg == "seeded":
+                                card_id = state_vars.get("card_id")
+                                if not card_id:
+                                    raise RuntimeError(
+                                        "шаг seed-comment не вернул id карточки")
+                                sel = 'button[data-card-open="%s"]' % card_id
+                            elif arg:
+                                sel = 'button[data-card-open="%s"]' % arg
+                            else:
+                                sel = ".kb-card-open"
+                            page.locator(sel).first.click(timeout=8000)
                             page.wait_for_selector("#kb-dialog[open]", timeout=10000)
                             page.wait_for_timeout(1500)
+                        elif action == "seed-comment":
+                            # Предусловие состояния: комментарий у сделки с
+                            # доски. Без него кнопки «Изменить» в журнале нет.
+                            if not args.seed:
+                                raise RuntimeError(
+                                    "нужен флаг --seed: состояние требует своего "
+                                    "комментария")
+                            res = page.evaluate(SEED_COMMENT_JS)
+                            if not res or not res.get("card_id"):
+                                raise RuntimeError(
+                                    "засев комментария не удался: %s"
+                                    % (res or {}).get("error"))
+                            state_vars["card_id"] = str(res["card_id"])
+                        elif action == "seed-invoice":
+                            # Предусловие групповой накладной: две сделки в
+                            # очереди «На списание». Выписка ТН на часть суммы
+                            # переносит сделку туда, оставляя остаток.
+                            if not args.seed:
+                                raise RuntimeError(
+                                    "нужен флаг --seed: состояние требует своих "
+                                    "накладных")
+                            res = page.evaluate(SEED_INVOICE_JS, [int(arg or 2)])
+                            if not res or not res.get("cards"):
+                                raise RuntimeError(
+                                    "засев ТН не удался: %s"
+                                    % (res or {}).get("error"))
+                            state_vars["seeded_invoices"] = res["cards"]
                         elif action == "stub-notifications":
                             # Пустая панель уведомлений: на боевых данных
                             # уведомления есть, а пустое состояние тоже нужно
