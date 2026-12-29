@@ -99,5 +99,22 @@
         requestAnimationFrame(() => requestAnimationFrame(() => root.classList.remove('theme-switching')));
         try { localStorage.setItem(THEME_KEY, dark ? 'dark' : 'light'); } catch (e) { /* сессионная тема */ }
     });
+    // Высота шапки — якорь для «липких» блоков: карточка клиента в
+    // «Клиентах» едет вместе со списком и должна встать ровно под
+    // шапкой, а не уехать под неё. Меряем на месте — шапка меняет
+    // высоту (перенос строки на узком экране, длинный ник в плашке).
+    const topbar = document.querySelector('.topbar');
+    function syncStickyTop() {
+        if (!topbar) return;
+        const h = Math.round(topbar.getBoundingClientRect().height);
+        document.documentElement.style.setProperty('--v2-sticky-top', h + 'px');
+    }
+    if (topbar) {
+        syncStickyTop();
+        window.addEventListener('resize', syncStickyTop);
+        // Шапка липкая и переезжает при смене раздела — ResizeObserver
+        // ловит её рост сам (смена темы, длинный ник, перенос строки).
+        if (window.ResizeObserver) new ResizeObserver(syncStickyTop).observe(topbar);
+    }
     render();
 })();

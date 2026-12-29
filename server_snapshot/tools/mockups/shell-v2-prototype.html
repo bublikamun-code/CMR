@@ -319,7 +319,13 @@ input, select, textarea { font: inherit; }
 .viewtab:hover { background: var(--surface); color: var(--text); }
 .viewtab.active { background: var(--text); color: var(--bg); }
 
-.content { padding: var(--s6); display: flex; flex-direction: column; gap: var(--s4); min-width: 0; overflow-x: hidden; }
+/* overflow-x: clip вместо hidden (29.12.2026): hidden по правилу «видимое
+   становится auto» превращал .content в прокручиваемый контейнер, и «липкая»
+   карточка клиента цеплялась за него, а не за окно — она не ехала вместе со
+   списком. clip обрезает так же, но контейнером прокрутки не становится.
+   Старым браузерам (без clip) остаётся hidden — там липкость просто не
+   работает, как раньше. */
+.content { padding: var(--s6); display: flex; flex-direction: column; gap: var(--s4); min-width: 0; overflow-x: hidden; overflow-x: clip; }
 .view { display: none; flex-direction: column; gap: var(--s4); min-width: 0; }
 .view.active { display: flex; }
 /* До deferred-навигации CSS выбирает кадр deep link без светлого мигания.
@@ -457,13 +463,36 @@ html[data-theme="dark"] .chip-icon { background: var(--surface-3); color: var(--
 /* Доска и инспектор — рядом, а не друг поверх друга:
    фильтры и кнопки колонок остаются видимыми. */
 .board-wrap { display: grid; grid-template-columns: minmax(0, 1fr) 430px; gap: var(--s4); align-items: start; }
+/* Карточка клиента едет вместе со списком клиентов (29.12.2026).
+   Список клиентов длиннее экрана, а карточка стояла наверху страницы:
+   выбрал клиента внизу списка — и карточку надо было искать прокруткой
+   вверх. Теперь карточка липнет ровно под шапкой (её высота —
+   --v2-sticky-top, меряет shell-v2-navigation.js) и едет вместе со
+   списком; если содержимое не влезло в экран, прокручивается сама. */
 .drawer {
-    position: static; width: auto;
+    position: sticky; top: var(--v2-sticky-top, 70px); width: auto;
+    max-height: calc(100dvh - var(--v2-sticky-top, 70px) - var(--s4));
     background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-xl);
     box-shadow: var(--sh-2); display: flex; flex-direction: column; overflow: hidden;
 }
 .drawer-head { padding: var(--s5) var(--s5) var(--s3); border-bottom: 1px solid var(--border); }
-.drawer-body { padding: var(--s5); display: flex; flex-direction: column; gap: var(--s4); }
+/* Тело карточки прокручивается: шапка (имя клиента) и подвал (действия)
+   остаются на виду, список прокручивается внутри.
+   Верхний отступ тела (20px) переехал в строку KPI: полоса вкладок,
+   которая липнет к верхней кромке тела, может закрыть только то, что
+   лежит ВНУТРИ тела, — внутренний отступ остался бы непокрытой полосой,
+   и сквозь неё проглядывал бы разрезанный ряд цифр. */
+.drawer-body { padding: 0 var(--s5) var(--s5); display: flex; flex-direction: column; gap: var(--s4); overflow-y: auto; min-height: 0; overscroll-behavior: contain; }
+#view-clients .drawer-body > .kpi { padding-top: var(--s5); }
+#view-clients .drawer-body > .fin-note:first-child { padding-top: var(--s5); }
+/* Вкладки карточки не уезжают при прокрутке тела: полоса липнет к
+   верхней кромке и закрывает то, что уходит под неё. Отрицательный
+   отступ — по боковым отступам тела, чтобы полоса была во всю ширину,
+   а подписи вкладок — по той же линейке, что и содержимое. */
+.drawer-body .tabs-line {
+    position: sticky; top: 0; z-index: 1; background: var(--surface);
+    margin: 0 calc(var(--s5) * -1); padding: 0 var(--s5);
+}
 .drawer-foot { padding: var(--s3) var(--s5); border-top: 1px solid var(--border); display: flex; align-items: center; gap: var(--s2); background: var(--surface-2); }
 .money-row { display: flex; align-items: baseline; gap: var(--s3); flex-wrap: wrap; }
 .money-sum { font-size: var(--font-display); font-weight: 800; letter-spacing: -.8px; }
@@ -548,6 +577,14 @@ td.trunc { text-overflow: ellipsis; }
     .kpi { flex-wrap: wrap; gap: var(--s4) 0; }
     .kpi-item { flex: 1 1 45%; }
     .board-wrap { grid-template-columns: 1fr; }
+    /* Ниже 1280px карточка клиента встаёт ПОД списком (одна колонка):
+       липнуть ей больше некуда, а вложенная прокрутка на телефоне —
+       вторая прокрутка внутри прокрутки. Там карточка растёт, как раньше. */
+    .drawer { position: static; max-height: none; }
+    .drawer-body { overflow-y: visible; }
+    /* Полоса вкладок на телефоне не липнет: страница и так прокручивается,
+       а липкая полоса перекрыла бы шапку карточки (имя клиента). */
+    .drawer-body .tabs-line { position: static; margin: 0; padding: 0; }
 }
 @media (max-width: 1024px) {
     .search-pill { min-width: 0; flex: 1 1 180px; }

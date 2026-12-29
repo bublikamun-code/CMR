@@ -539,6 +539,12 @@
         var amountInput = document.getElementById('cl-cash-amount');
         var keptAmount = amountInput ? amountInput.value : '';
         var prevClientId = drawer.dataset.clientId;
+        // Тело карточки теперь прокручивается само (карточка липнет под
+        // шапкой и едет вместе со списком клиентов). Перестроение дровера
+        // по SSE не должно сбрасывать прокрутку: человек читал список
+        // сделок, а карточка прыгала наверх. Сохраняем и возвращаем.
+        var prevBody = drawer.querySelector('.drawer-body');
+        var keptScroll = prevBody ? prevBody.scrollTop : 0;
         drawer.dataset.clientId = selectedClient || '';
         var client = selectedClient ? D.clientById(selectedClient) : null;
         // renderDrawer только выбирает клиента; баланс загружает onDrawerChange ниже.
@@ -639,6 +645,12 @@
         if (newInput && keptAmount && drawer.dataset.clientId === prevClientId) {
             newInput.value = keptAmount;
         }
+        // Прокрутка тела — та же логика: тот же клиент → возвращаем позицию,
+        // другой клиент → карточка открывается с начала.
+        var newBody = drawer.querySelector('.drawer-body');
+        if (newBody && keptScroll && drawer.dataset.clientId === prevClientId) {
+            newBody.scrollTop = keptScroll;
+        }
     }
     function setClientTab(name) {
         var drawer = document.getElementById('cl-drawer');
@@ -655,6 +667,11 @@
         drawer.querySelectorAll('[data-cl-panel]').forEach(function (panel) {
             panel.hidden = panel.dataset.clPanel !== name;
         });
+        // Тело карточки прокручивается: на другой вкладке содержимое
+        // другое, поэтому прокрутка возвращается к началу — иначе новая
+        // вкладка открылась бы с середины и казалась пустой.
+        var body = drawer.querySelector('.drawer-body');
+        if (body) body.scrollTop = 0;
     }
 
     document.getElementById('view-day').addEventListener('click', function (e) {
