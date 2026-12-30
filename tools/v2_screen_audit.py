@@ -245,6 +245,36 @@ AUDIT_JS = """({components, noHeight, significant, ignore, skipScale}) => {
   const de = document.documentElement;
   out.pageOverflow = de.scrollWidth - de.clientWidth;
 
+  // Мёртвый стенд: приложение упало (segfault в SQLite), страница пришла
+  // пустой. Такой замер даёт ноль дефектов и выглядит как успех — поэтому
+  // пустая страница помечается сбоем замера, а не результатом.
+  // textContent, а не innerText: в печатной среде innerText пустеет.
+  out.dead = false;
+  try {
+    const txt = (document.body && document.body.textContent || '').trim();
+    out.dead = txt.length < 20;
+  } catch (e) { out.dead = false; }
+
+  // 0. Видимые пустые состояния: какие «нет данных» на экране показаны.
+  //     Это инвентаризация пустых кадров — по ней видно, какие панели
+  //     измерены с данными, но никогда не измерены пустыми.
+  //     Классы — только те, что означают «данных нет»: .empty-state (общий
+  //     компонент), .kb-no-results (доска: заголовок + пояснение + сброс
+  //     фильтров) и .kb-empty (микро-табличка пустой колонки доски).
+  //     .fin-note сюда НЕ входит: это пояснительная подпись, а не «нет
+  //     данных» (заход 15 перевёл «нет данных» на .empty-state), а в
+  //     инвентаризацию она попадала шумом.
+  out.empties = [];
+  document.querySelectorAll('.empty-state, .kb-no-results, .kb-empty').forEach((el) => {
+    const st = getComputedStyle(el);
+    if (st.display === 'none' || st.visibility === 'hidden') return;
+    const r = el.getBoundingClientRect();
+    if (r.width < 1 || r.height < 1) return;
+    const t = (el.textContent || '').replace(/\\s+/g, ' ').trim().slice(0, 60);
+    if (!t) return;
+    if (out.empties.indexOf(t) < 0) out.empties.push(t);
+  });
+
   const label = (el) => {
     const id = el.id ? '#' + el.id : el.tagName.toLowerCase() +
       (typeof el.className === 'string' && el.className.trim()
@@ -1327,6 +1357,12 @@ def main():
     ap.add_argument("--out", default="/tmp/v2-screen-audit")
     ap.add_argument("--base", default=BASE)
     ap.add_argument("--only", help="аудировать только состояния с такой подстрокой")
+    ap.add_argument("--states",
+                    help="аудировать только перечисленные состояния (через запятую, "
+                         "точные имена). Нужен, чтобы длинный прогон делился на "
+                         "короткие: стенд падает (segfault в SQLite) через "
+                         "15–20 минут работы, а один прогон на 123 состояния "
+                         "идёт дольше")
     ap.add_argument("--width", type=int, default=1440, help="ширина окна (по умолчанию 1440)")
     ap.add_argument("--height", type=int, default=900, help="высота окна (по умолчанию 900)")
     ap.add_argument("--touch", action="store_true",
@@ -1377,12 +1413,17 @@ def main():
             "() => document.getElementById('login-overlay')?.hidden !== false", timeout=20000)
 
         themes = ("light", "dark") if args.theme == "both" else (args.theme,)
+        only_states = None
+        if args.states:
+            only_states = set(x.strip() for x in args.states.split(",") if x.strip())
         for theme in themes:
             page.evaluate("t => localStorage.setItem('kb-theme', t)", theme)
             page.reload(wait_until="domcontentloaded")
             page.wait_for_timeout(1500)
             for name, route, steps in states:
                 if args.only and args.only not in name:
+                    continue
+                if only_states is not None and name not in only_states:
                     continue
                 key = f"{theme}/{name}"
                 # Состояние доски (корзина, открытые фильтры, поиск) переживает
@@ -1674,6 +1715,15 @@ def main():
                                                  "ignore": sorted(CLASS_IGNORE),
                                                  "skipScale": skip_scale})
                 data["notes"] = notes
+                # Пустая страница — это не результат замера, а упавший стенд.
+                # Без этой отметки прогон на мёртвом стенде выглядит как
+                # «0 дефектов» и проходит гейт незаметно.
+                if data.get("dead"):
+                    notes.append("страница пуста — приложение не отдало интерфейс "
+                                 "(стенд упал?)")
+                    data.setdefault("failure", []).append(
+                        {"sel": "body", "text": "пустая страница",
+                         "cls": "dead-page", "ok": False})
                 # Недосмотренное содержимое: состояние, измеренное не полностью.
                 # Это не дефект, а честная метрика полноты охвата.
                 try:
