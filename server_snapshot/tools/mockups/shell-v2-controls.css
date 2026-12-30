@@ -161,3 +161,17 @@ body:has(#view-board.active) .content { flex: 1; min-height: 0; padding-bottom: 
    кнопок-режимов оплаты»): акцентная заливка без кольца. Здесь было
    второе правило с кольцом — оно перебивалось и висело мёртвым. */
 .kb-pay-modes { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+
+/* Экран входа — верхний слой поверх всего приложения: оверлей добавляет
+   сборщик (build_site_v2.py, HTML_TRANSFORMS), базовые стили лежат там же
+   в V2_EXTRA_CSS. Раньше этот экран не измерялся ни одним прогоном (аудит
+   логинится ДО замера), и в нём жили два отступления от канона:
+   нативный флажок «Запомнить меня» был 13×13 (канон — флажок 24px и
+   тач-таргет 24×24), а поля логина и пароля — 39px вместо 38px (поле формы).
+   Здесь правила канона; база (V2_EXTRA_CSS) переопределяется, потому что
+   shell-v2-controls.css подключается после shell-v2-base.css. */
+.login-box input[type="text"], .login-box input[type="password"] { height: 38px; }
+.login-remember input[type="checkbox"] {
+    width: 24px; height: 24px; min-width: 24px; flex: 0 0 24px;
+    margin: 0; cursor: pointer;
+}

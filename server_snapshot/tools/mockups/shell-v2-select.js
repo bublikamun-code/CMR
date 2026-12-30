@@ -282,6 +282,11 @@
         list.id = select.id === 'kb-store-select' ? 'kb-store-options' : select.id + '-options';
         list.className = 'kb-select-list';
         list.setAttribute('role', 'listbox');
+        // Подпись списка: без неё скринридер объявляет «список» без имени —
+        // непонятно, чей это список (заход 20). Имя берём у подписи поля,
+        // а если её нет — у самого триггера.
+        list.setAttribute('aria-labelledby',
+            labels.length && labels[0].id ? labels[0].id : triggerId);
         list.hidden = true;
         button.setAttribute('aria-controls', list.id);
         surface.append(button, list);

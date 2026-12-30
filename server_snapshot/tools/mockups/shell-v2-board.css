@@ -543,6 +543,7 @@
     font: inherit; font-size: var(--font-body); color: var(--text);
     background: var(--surface-2); border: 1px solid var(--border-input);
     border-radius: var(--r-md); padding: var(--s2) var(--s3); width: 100%; min-width: 0;
+    min-height: 38px;
 }
 #kb-assembly-dialog .kb-asm-error { color: var(--danger); font-size: var(--font-ui); font-weight: 600; margin: var(--s2) 0 0; min-height: 0; }
 #kb-assembly-dialog .kb-asm-error:empty { display: none; }

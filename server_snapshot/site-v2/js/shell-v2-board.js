@@ -1548,7 +1548,12 @@
                 });
             });
         }
-        input.addEventListener('focus', renderList);
+        // Раскрываем по клику и по вводу, а НЕ по фокусу. Фокус (в том числе
+        // программный input.focus() при открытии окна) открывал выпадашку
+        // справочника поверх кнопок окна — в диалоге «Сборка без клиента»
+        // список закрывал «Продолжить без клиента» (заход 20). Подпись поля
+        // и говорит «начните вводить»: открытие по фокусу ей противоречило.
+        input.addEventListener('click', renderList);
         input.addEventListener('input', renderList);
         input.addEventListener('blur', function () { setTimeout(function () { setListOpen(false); }, 150); });
         input.addEventListener('keydown', function (e) {
