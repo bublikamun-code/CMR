@@ -117,6 +117,21 @@ async () => {
   return {error: 'не удалось создать комментарий'};
 }
 """
+# Клиент без сделок — предусловие пустых вкладок карточки клиента («Сделки»,
+# «Оплаты», «Накладные», «Задачи»). В боевой копии БД таких клиентов 15 из
+# 156: у них карточка клиента показывает пустые состояния, а у клиента с
+# сделками — нет. Первый клиент списка сделками может быть, а может и нет
+# (порядок данных меняется), поэтому клиента ищем по данным, а не по месту.
+OPEN_CLIENT_EMPTY_JS = """
+() => {
+  const D = window.KBData;
+  if (!D || !D.cards || !D.clients) return {error: 'нет данных в KBData'};
+  const withDeals = new Set(D.cards.map(function (c) { return String(c.clientId); }));
+  const empty = D.clients.find(function (c) { return c && c.id && !withDeals.has(String(c.id)); });
+  if (!empty) return {error: 'в данных нет клиента без сделок'};
+  return {client_id: String(empty.id), name: empty.name || ''};
+}
+"""
 # Предусловие состояния «Накладная на группу»: в очереди «На списание» должно
 # быть НЕ МЕНЬШЕ ДВУХ сделок с остатком — кнопка активна только при двух и
 # более выбранных, а на боевой копии БД в очереди одна сделка (2334).
@@ -1097,6 +1112,25 @@ STATES = [
       ("click", "#cl-drawer [data-cl-print]")]),
     ("задача-отметить", "#tasks",
      [("click", "#tasks-list [data-task-toggle]")]),
+    # ── Пустые состояния (заход 18) ──────────────────────────────────────
+    # «У каждой панели — два кадра: с данными и пустой» (канон, заход 16).
+    # Пустые вкладки карточки клиента: нужен клиент без сделок — в боевой
+    # копии БД таких 15 из 156, и первый клиент списка сделками может иметь,
+    # а может и не иметь.
+    ("клиент-карточка-пусто", "#clients",
+     [("open-client-empty", None)]),
+    ("клиент-карточка-пусто-оплаты", "#clients",
+     [("open-client-empty", None),
+      ("click", '#cl-drawer [data-cl-tab="payments"]')]),
+    ("клиент-карточка-пусто-накладные", "#clients",
+     [("open-client-empty", None),
+      ("click", '#cl-drawer [data-cl-tab="invoices"]')]),
+    ("клиент-карточка-пусто-задачи", "#clients",
+     [("open-client-empty", None),
+      ("click", '#cl-drawer [data-cl-tab="tasks"]')]),
+    # Календарь без событий: листаем месяцы вперёд до пустого.
+    ("задачи-календарь-пусто", "#tasks",
+     [("cal-empty", None)]),
 ]
 
 # Поверхности, найденные инвентаризацией захода 16 и НЕ измеряемые:
@@ -1380,7 +1414,36 @@ def main():
                     action, sel = step[0], step[1]
                     arg = step[2] if len(step) > 2 else None
                     try:
-                        if action == "print-sheet":
+                        if action == "open-client-empty":
+                            # Клиент без сделок — предусловие пустых вкладок
+                            # карточки клиента. Ищем по данным: первый клиент
+                            # списка может быть и с сделками, и без.
+                            res = page.evaluate(OPEN_CLIENT_EMPTY_JS)
+                            if not res or not res.get("client_id"):
+                                raise RuntimeError(
+                                    "клиент без сделок не найден: %s"
+                                    % (res or {}).get("error"))
+                            page.locator('#cl-rows tr[data-cl-id="%s"]'
+                                         % res["client_id"]).first.click(timeout=8000)
+                            page.wait_for_timeout(1200)
+                            state_vars["client_id"] = res["client_id"]
+                        elif action == "cal-empty":
+                            # Месяц без событий: листаем календарь вперёд, пока
+                            # #cal-note (пустое состояние) не откроется.
+                            found = False
+                            for _ in range(24):
+                                hidden = page.evaluate(
+                                    "() => { const n = document.getElementById('cal-note');"
+                                    " return !n || n.hidden; }")
+                                if not hidden:
+                                    found = True
+                                    break
+                                page.click("#cal-next", timeout=5000)
+                                page.wait_for_timeout(350)
+                            if not found:
+                                raise RuntimeError("месяц без событий не нашёлся")
+                            page.wait_for_timeout(500)
+                        elif action == "print-sheet":
                             # Печатный лист клиента. window.print() в headless
                             # не показывает диалог, но вызывает afterprint — а
                             # обработчик после печати чистит лист (для живой
