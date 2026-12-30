@@ -132,6 +132,86 @@ OPEN_CLIENT_EMPTY_JS = """
   return {client_id: String(empty.id), name: empty.name || ''};
 }
 """
+# Предусловие состояния «Вложений нет.»: нужна сделка БЕЗ вложений. На
+# боевой копии их большинство (666 из 955), но измеряемая сделка выбирается по
+# доске, а там первая попавшаяся может быть с файлом. Ищем по данным, среди
+# тех карточек, что видны на экране прямо сейчас.
+OPEN_CARD_EMPTY_ATT_JS = """
+() => {
+  const D = window.KBData;
+  if (!D || !D.cards) return {error: 'нет данных в KBData'};
+  const byId = {};
+  D.cards.forEach(function (c) { byId[String(c.id)] = c; });
+  const ids = Array.from(document.querySelectorAll('.kb-card-open'))
+    .map(function (e) { return e.getAttribute('data-card-open'); })
+    .filter(Boolean);
+  for (const id of ids) {
+    const c = byId[id];
+    if (c && !(c.attachments || []).length) return {card_id: String(id)};
+  }
+  return {error: 'нет видимой сделки без вложений'};
+}
+"""
+# Предусловие состояния «Журнал пуст.»: нужна сделка, у которой журнал
+# (активность) пуст. На боевой копии у всех видимых сделок журнал есть, поэтому
+# если не нашлось — создаём сделку: у только что созданной активности тоже
+# нет, а карточка её — тем более без вложений.
+OPEN_CARD_EMPTY_HIST_JS = """
+async () => {
+  const D = window.KBData;
+  if (!D || !D.cards || !D.loadCardActivity) return {error: 'нет loadCardActivity'};
+  // Ищем среди ВСЕХ загруженных сделок, а не только видимых на доске: сделок
+  // без журнала на боевой копии 160, и в выборку доски они попадают не все.
+  // Сделки без журнала — старые (id до 450), поэтому сортируем по id и берём
+  // начало списка; проверяем пачками, чтобы не делать тысячу запросов подряд.
+  const ids = D.cards.map(function (c) { return String(c.id); })
+    .sort(function (a, b) { return Number(a) - Number(b); })
+    .slice(0, 500);
+  for (let i = 0; i < ids.length; i += 25) {
+    const batch = ids.slice(i, i + 25);
+    const found = await Promise.all(batch.map(async function (id) {
+      try {
+        const items = await window.KBData.loadCardActivity(Number(id));
+        return (!items || !items.length) ? id : '';
+      } catch (e) { return ''; }
+    }));
+    const hit = found.find(function (x) { return x; });
+    if (hit) return {card_id: String(hit), seeded: false};
+  }
+  // Ни у кого журнала нет, а засев тут не помогает: при создании сделки
+  // пишется запись «Создание карточки», то есть журнал не пуст.
+  return {error: 'нет сделки без журнала'};
+}
+"""
+# Предусловие состояния «Закупок с этим поставщиком пока нет»: нужен
+# поставщик, которого ни разу не выбрали в чек-листе сделки. Проверяем той же
+# ручкой, что и кнопка «Закупки» в справочнике (/suppliers/{id}/purchases).
+# На боевой копии закупки есть у всех поставщиков, поэтому если не нашлось —
+# создаём поставщика: его никто не выбирал, закупок у него нет.
+OPEN_SUPPLIER_EMPTY_BUY_JS = """
+async () => {
+  if (!window.V2Api || !window.V2Api.api) return {error: 'нет API'};
+  // id берём из DOM справочника: он точно совпадает с data-supp-buy, по
+  // которому и кликаем (в данных справочника id другого вида).
+  const btns = Array.from(document.querySelectorAll(
+    '#mgmt-supplier-rows [data-supp-buy]'));
+  if (!btns.length) return {error: 'справочник поставщиков не загружен'};
+  for (const b of btns.slice(0, 60)) {
+    const id = String(b.getAttribute('data-supp-buy') || '');
+    const m = /-(\\d+)$/.exec(id);
+    const n = m ? Number(m[1]) : Number(id);
+    if (!n) continue;
+    try {
+      const p = await window.V2Api.api('/suppliers/' + n + '/purchases');
+      if (!p || !p.count) return {supplier_id: id, seeded: false};
+    } catch (e) { /* ручка не ответила — ищем дальше */ }
+  }
+  const res = await window.V2Api.api('/suppliers', {method: 'POST', body: {
+    name: 'Аудит: поставщик без закупок', unp: '000000000'}});
+  if (!res || !res.id) return {error: 'поставщик не создан'};
+  return {supplier_id: 'sup-' + res.id, seeded: true};
+}
+"""
 # Предусловие состояния «Накладная на группу»: в очереди «На списание» должно
 # быть НЕ МЕНЬШЕ ДВУХ сделок с остатком — кнопка активна только при двух и
 # более выбранных, а на боевой копии БД в очереди одна сделка (2334).
@@ -230,6 +310,15 @@ SCALE_MAX = 48
 # поставленный в прошлом состоянии, иначе ломал бы следующий экран
 # (пустые уведомления оставались бы подменёнными до конца темы).
 STUB_PATTERNS = []
+
+# Шаги, которым нужны данные стенда (сделка, клиент, комментарий, выписка):
+# без них состояние не откроется. На пустом стенде (CRM без данных) их
+# срабатывание невозможно — и это ожидаемо, а не дефект инструмента.
+# Состояния без таких шагов обязаны отработать везде: неожиданная нота
+# шага — дефект.
+DATA_STEPS = {"open-card", "open-client-empty", "seed-comment", "seed-invoice",
+              "open-card-empty-att", "open-card-empty-history",
+              "open-supplier-empty-buy"}
 
 AUDIT_JS = """({components, noHeight, significant, ignore, skipScale}) => {
   const noHeightSet = new Set(noHeight || []);
@@ -1161,6 +1250,29 @@ STATES = [
     # Календарь без событий: листаем месяцы вперёд до пустого.
     ("задачи-календарь-пусто", "#tasks",
      [("cal-empty", None)]),
+    # Пустые кадры карточки сделки и справочника поставщиков: инвентаризация
+    # пустых состояний (заход 18) нашла эти тексты в коде, но на боевой
+    # копии они не встречались — сделка, открытая по доске, всегда была с
+    # вложением, а поставщик — с закупками.
+    ("карточка-вложения-пусто", "#board",
+     [("open-card-empty-att", None),
+      ("click", '[data-card-tab="procurement"]')]),
+    ("карточка-журнал-пусто", "#board",
+     [("open-card-empty-history", None),
+      ("click", '[data-card-tab="history"]')]),
+    # Низ этих двух дроверов на узких ширинах не влезает в кадр, а он —
+    # отдельная поверхность: без двойника «-низ» гейт считает это открытым
+    # пробелом охвата (нашлось на 430px).
+    ("карточка-вложения-пусто-низ", "#board",
+     [("open-card-empty-att", None),
+      ("click", '[data-card-tab="procurement"]'),
+      ("scroll-end", ".kb-detail-content")]),
+    ("карточка-журнал-пусто-низ", "#board",
+     [("open-card-empty-history", None),
+      ("click", '[data-card-tab="history"]'),
+      ("scroll-end", ".kb-detail-content")]),
+    ("поставщики-закупки-пусто", "#suppliers",
+     [("open-supplier-empty-buy", None)]),
 ]
 
 # Поверхности, найденные инвентаризацией захода 16 и НЕ измеряемые:
@@ -1357,6 +1469,9 @@ def main():
     ap.add_argument("--out", default="/tmp/v2-screen-audit")
     ap.add_argument("--base", default=BASE)
     ap.add_argument("--only", help="аудировать только состояния с такой подстрокой")
+    ap.add_argument("--empty-line", action="store_true",
+                    help="стенд без данных: ноты шага ожидаемы (нет клиентов, "
+                         "сделок и справочников — нажимать нечего)")
     ap.add_argument("--states",
                     help="аудировать только перечисленные состояния (через запятую, "
                          "точные имена). Нужен, чтобы длинный прогон делился на "
@@ -1443,6 +1558,11 @@ def main():
                 page.goto(args.base + route, wait_until="domcontentloaded")
                 page.wait_for_timeout(2600)
                 notes = []
+                # Состояние, которому нужны данные (сделка, клиент, комментарий).
+                # На пустом стенде таких данных нет вовсе, и шаг не срабатывает —
+                # это ожидаемо, а не дефект инструмента. Состояния без данных
+                # должны отработать везде: неожиданная нота шага — дефект.
+                needs_data = any(step[0] in DATA_STEPS for step in steps)
                 # Печатная среда включается шагом print-sheet и держится до
                 # конца состояния: следующее состояние меряется как экран.
                 page.emulate_media(media="screen")
@@ -1468,6 +1588,79 @@ def main():
                                          % res["client_id"]).first.click(timeout=8000)
                             page.wait_for_timeout(1200)
                             state_vars["client_id"] = res["client_id"]
+                        elif action == "open-card-empty-att":
+                            # Сделка без вложений — предусловие пустого
+                            # состояния «Вложений нет.». Ищем по данным,
+                            # среди карточек, видимых на экране сейчас.
+                            res = page.evaluate(OPEN_CARD_EMPTY_ATT_JS)
+                            if not res or not res.get("card_id"):
+                                raise RuntimeError(
+                                    "сделка без вложений не найдена: %s"
+                                    % (res or {}).get("error"))
+                            page.locator('.kb-card-open[data-card-open="%s"]'
+                                         % res["card_id"]).first.click(timeout=8000)
+                            page.wait_for_timeout(1200)
+                        elif action == "open-card-empty-history":
+                            # Сделка без журнала — предусловие «Журнал пуст.».
+                            res = page.evaluate(OPEN_CARD_EMPTY_HIST_JS)
+                            if not res or not res.get("card_id"):
+                                raise RuntimeError(
+                                    "сделка без журнала не найдена: %s"
+                                    % (res or {}).get("error"))
+                            if res.get("seeded"):
+                                page.reload(wait_until="domcontentloaded")
+                                page.wait_for_timeout(2800)
+                            # Открываем напрямую (KBBoard.open): такая сделка
+                            # может не попасть в выборку доски, но дровер у неё
+                            # тот же самый.
+                            page.evaluate(
+                                "(id) => { if (window.KBBoard)"
+                                " window.KBBoard.open(id); }", res["card_id"])
+                            page.wait_for_selector("#kb-dialog[open]", timeout=10000)
+                            page.wait_for_timeout(600)
+                        elif action == "open-supplier-empty-buy":
+                            # Поставщик без закупок — предусловие пустого
+                            # состояния в диалоге «Закупки». Справочник
+                            # поставщиков грузится лениво, поэтому ждём его
+                            # строки: без этого поиск идёт по пустому DOM.
+                            try:
+                                page.wait_for_selector(
+                                    '#mgmt-supplier-rows [data-supp-buy]',
+                                    timeout=15000)
+                            except Exception:
+                                pass
+                            res = page.evaluate(OPEN_SUPPLIER_EMPTY_BUY_JS)
+                            if not res or not res.get("supplier_id"):
+                                raise RuntimeError(
+                                    "поставщик без закупок не найден: %s"
+                                    % (res or {}).get("error"))
+                            if res.get("seeded"):
+                                # Поставщик создан — справочник обновляется
+                                # после перечитывания страницы. Ищем строку по
+                                # имени: id в справочнике и в ответе API могут
+                                # отличаться по форме, а имя — это то же самое.
+                                page.reload(wait_until="domcontentloaded")
+                                page.wait_for_timeout(2800)
+                                page.wait_for_selector(
+                                    '#mgmt-supplier-rows [data-supp-buy]',
+                                    timeout=15000)
+                                btn = page.locator(
+                                    '#mgmt-supplier-rows tr',
+                                    has_text='Аудит: поставщик без закупок'
+                                ).first.locator('[data-supp-buy]').first
+                            else:
+                                btn = page.locator('[data-supp-buy="%s"]'
+                                              % res["supplier_id"]).first
+                            # Справочник поставщиков — внизу длинной страницы
+                            # админки, и кнопку перекрывает липкая шапка: клик
+                            # обычный не проходит, поэтому прокручиваем к
+                            # кнопке и жмём с force (перекрытие не мешает).
+                            try:
+                                btn.scroll_into_view_if_needed(timeout=6000)
+                            except Exception:
+                                pass
+                            btn.click(timeout=8000, force=True)
+                            page.wait_for_timeout(1200)
                         elif action == "cal-empty":
                             # Месяц без событий: листаем календарь вперёд, пока
                             # #cal-note (пустое состояние) не откроется.
@@ -1686,7 +1879,10 @@ def main():
                             page.wait_for_timeout(2800)
                         page.wait_for_timeout(1400)
                     except Exception as exc:
-                        notes.append(f"{action} {sel}: {str(exc)[:90]}")
+                        # Первая строка исключения: у Playwright за ней идёт
+                        # call log в несколько строк, а в отчёте нужна суть.
+                        msg = str(exc).splitlines()[0] if str(exc) else exc.__class__.__name__
+                        notes.append(f"{action} {sel}: {msg[:90]}")
                 # Вид компонента не должен зависеть от того, где стоит курсор
                 # и что в фокусе (12-я погрешность инструмента): после клика
                 # мышь остаётся над кнопкой (:hover меняет заливку на
@@ -1715,6 +1911,10 @@ def main():
                                                  "ignore": sorted(CLASS_IGNORE),
                                                  "skipScale": skip_scale})
                 data["notes"] = notes
+                data["needsData"] = needs_data
+                # На пустой линии (CRM без данных) не отрабатывает почти
+                # ни один шаг по строке данных — и это ожидаемо.
+                data["notesExpected"] = bool(needs_data or args.empty_line)
                 # Пустая страница — это не результат замера, а упавший стенд.
                 # Без этой отметки прогон на мёртвом стенде выглядит как
                 # «0 дефектов» и проходит гейт незаметно.
