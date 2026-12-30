@@ -1576,8 +1576,16 @@
                     selectOption(activeIndex);
                 }
             } else if (e.key === 'Escape') {
-                e.preventDefault();
-                setListOpen(false);
+                // Escape закрывает открытый список, а не окно. Пока список
+                // открыт, событие съедается (первый Escape гасит выпадашку) —
+                // но если список уже закрыт, Escape должен уйти дальше и
+                // закрыть окно. Раньше preventDefault стоял безусловно, и
+                // комбобокс забирал Escape у окна: в «Сборке без клиента»
+                // Escape не закрывал окно вовсе (заход 21).
+                if (!list.hidden) {
+                    e.preventDefault();
+                    setListOpen(false);
+                }
             }
         });
     }

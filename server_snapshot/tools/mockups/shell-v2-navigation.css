@@ -29,6 +29,15 @@
 .shell-skip:focus { top: 8px; }
 .shell-skip:focus-visible { outline: 2px solid var(--muted); outline-offset: 2px; }
 .view[hidden] { display: none !important; }
+/* Заход 21: пока открыто модальное окно, фон под ним не прокручивается —
+   страница не должна уезжать из-под окна. Класс ставит boot.js (он же
+   следит за открытием <dialog> и за оверлеем входа).
+   scrollbar-gutter: stable — чтобы полоса прокрутки не исчезла вместе с
+   прокруткой: без резерва содержимое страницы стало бы шире на ширину
+   полосы и «прыгало» под затемнением. Класс v2-scroll-gutter ставится
+   только если полоса была (короткая страница — резервировать нечего). */
+html.v2-scroll-locked { overflow: hidden; }
+html.v2-scroll-locked.v2-scroll-gutter { scrollbar-gutter: stable; }
 #shell-calendar { scroll-margin-top: 84px; }
 /* Плашка второй волны данных (этап 2): разделы не приехали, но доска жива.
    Фиксирована снизу и вне потока документа — вставка в поток сдвинула бы

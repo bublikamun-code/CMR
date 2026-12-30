@@ -1469,12 +1469,54 @@
             else node.removeAttribute('inert');
         });
     }
+    // Заход 21 (аудит поведения верхнего слоя): пока открыто модальное окно,
+    // фон под ним не прокручивается. Иначе страница уезжает из-под окна —
+    // на «Клиентах» (2305 строк) это был километр страницы, который человек
+    // прокручивал, читая окно, и терял место после закрытия.
+    //
+    // Полосу прокрутки при этом надо заменить, а не убрать: при overflow:hidden
+    // она исчезает, содержимое страницы становится шире на ширину полосы и
+    // «прыгает» под затемнением. Поэтому заранее меряем полосу и на время
+    // блокировки резервируем место под неё (scrollbar-gutter: stable в
+    // shell-v2-navigation.css). Если полосы не было (короткая страница) —
+    // резервировать нечего, и страница не меняется.
+    function setBackgroundScrollLock(on) {
+        const root = document.documentElement;
+        if (!on) {
+            root.classList.remove('v2-scroll-locked');
+            root.classList.remove('v2-scroll-gutter');
+            return;
+        }
+        const sbw = window.innerWidth - root.clientWidth;
+        root.classList.add('v2-scroll-locked');
+        root.classList.toggle('v2-scroll-gutter', sbw > 0);
+    }
+    // Модальное окно — <dialog>, открытый через showModal(): только он
+    // блокирует фон. Обычный show() (не модальный) фон не гасит, и
+    // прокрутка под ним остаётся — поэтому проверяем :modal, а не [open].
+    function syncBackgroundScrollLock() {
+        const dialogs = document.querySelectorAll('dialog[open]');
+        let modal = false;
+        for (let i = 0; i < dialogs.length; i++) {
+            if (dialogs[i].matches(':modal')) { modal = true; break; }
+        }
+        const overlay = document.getElementById('login-overlay');
+        const login = Boolean(overlay) && !overlay.hidden;
+        setBackgroundScrollLock(modal || login);
+    }
+    // Атрибут open меняется без события — ловим наблюдателем. Событие close
+    // не всплывает, но ловится на документе в фазе захвата.
+    new MutationObserver(syncBackgroundScrollLock).observe(document.documentElement, {
+        attributes: true, attributeFilter: ['open'], subtree: true
+    });
+    document.addEventListener('close', syncBackgroundScrollLock, true);
     function showLogin(message) {
         setText('Требуется вход');
         const overlay = document.getElementById('login-overlay');
         if (!overlay) return;
         overlay.hidden = false;
         setAppInert(true);
+        syncBackgroundScrollLock();
         const errorEl = document.getElementById('login-error');
         if (message) errorEl.textContent = message;
         if (!loginBound) {
@@ -1508,6 +1550,7 @@
                 // Снимаем inert ДО загрузки данных: если bootApi() упадёт с
                 // 401, showLogin() поставит inert обратно.
                 setAppInert(false);
+                syncBackgroundScrollLock();
                 try {
                     // bootApi() вызовет /auth/me и перезапишет роль подтверждённой.
                     await bootApi();
