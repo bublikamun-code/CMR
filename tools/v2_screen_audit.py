@@ -117,6 +117,22 @@ async () => {
   return {error: 'не удалось создать комментарий'};
 }
 """
+# Сделка БЕЗ клиента — предусловие диалога «Сделка → Сборка без клиента»
+# (он появляется, когда сделку без клиента переводят в «Сборку»). Свою сделку
+# создаём: чужая меняла бы этап в боевой копии, а своей распоряжаемся мы.
+SEED_DEAL_NO_CLIENT_JS = """
+async () => {
+  const title = 'Аудит v2: сделка без клиента';
+  try {
+    const r = await window.V2Api.api('/kanban/cards', {method: 'POST', body: {
+      title: title, status: 'Новый запрос', total_amount: 0
+    }});
+    return {card_id: String(r.id)};
+  } catch (e) {
+    return {error: 'не удалось создать сделку: ' + (e && e.message || e)};
+  }
+}
+"""
 # Клиент без сделок — предусловие пустых вкладок карточки клиента («Сделки»,
 # «Оплаты», «Накладные», «Задачи»). В боевой копии БД таких клиентов 15 из
 # 156: у них карточка клиента показывает пустые состояния, а у клиента с
@@ -306,6 +322,17 @@ CLASS_IGNORE = {"num", "num-strong", "is-pointer-focus"}
 SCALE = (24, 32, 38, 44)
 SCALE_MAX = 48
 
+# Исключения из шкалы, утверждённые владельцем. Не дефекты, а осознанные
+# решения: «Крестик сброса в поиске „Финансов“ | 44px | 28px (поле 38px)» —
+# крестик живёт ВНУТРИ поля 38px, и 44px вылезали бы из него на 3px вверх и
+# вниз (канон, «одна высота в ряду»). Ключ — первый класс контрола.
+SCALE_EXCEPTIONS = {
+    "fin-search-clear": 28,
+}
+
+# Тач-таргет: канон владельца, минимальный размер контрола.
+TAP_MIN = 24
+
 # Подмены ответов API: живут только внутри своего состояния. Маршрут,
 # поставленный в прошлом состоянии, иначе ломал бы следующий экран
 # (пустые уведомления оставались бы подменёнными до конца темы).
@@ -318,7 +345,8 @@ STUB_PATTERNS = []
 # шага — дефект.
 DATA_STEPS = {"open-card", "open-client-empty", "seed-comment", "seed-invoice",
               "open-card-empty-att", "open-card-empty-history",
-              "open-supplier-empty-buy"}
+              "open-supplier-empty-buy", "seed-deal-no-client",
+              "open-card-by-id"}
 
 AUDIT_JS = """({components, noHeight, significant, ignore, skipScale}) => {
   const noHeightSet = new Set(noHeight || []);
@@ -846,6 +874,227 @@ FOLD_JS = """() => {
   return out;
 }"""
 
+# ВЕРХНИЙ СЛОЙ: то, что лежит поверх экрана. Прежний аудит смотрел в
+# `<dialog> *` только как в «ещё один контент» — про затемнение, стек,
+# отступы от краёв и подпись там ничего не было. А позиционированные
+# контролы (`position: absolute|fixed`) вообще выпадали из проверок высоты
+# и тач-таргета (отсев `overlay` в AUDIT_JS) — а именно в них живут
+# крестик закрытия и ссылка «к содержимому».
+#
+# Проверяем:
+#   * затемнение подложки (::backdrop) у нативного <dialog>;
+#   * перекрытие: оверлей должен быть СВЕРХУ того, что под ним;
+#   * отступ от краёв экрана у центрированных модальных окон;
+#   * подпись (aria-label / aria-labelledby) — без неё скринридер скажет
+#     «диалог» и всё;
+#   * высоты и тач-таргеты контролов ВНУТРИ оверлея. Для <dialog> берём
+#     только позиционированные (остальные меряет AUDIT_JS), для остальных
+#     слоёв — все: их AUDIT_JS не касается вовсе.
+OVERLAY_JS = """({scale, tap, scaleMax, exceptions}) => {
+  const SCALE = scale || [24, 32, 34, 38, 44];
+  const TAP_MIN = tap || 24;
+  const SCALE_MAX = scaleMax || 48;
+  const EXC = exceptions || {};
+  // Утверждённое владельцем исключение из шкалы (см. SCALE_EXCEPTIONS):
+  // такой контроль дефектом не считаем.
+  const excused = (el, h) => {
+    const cls = (el.className && typeof el.className === 'string')
+      ? el.className.trim().split(/\\s+/)[0] : '';
+    return !!(cls && EXC[cls] === h);
+  };
+  const out = {overlays: [], findings: []};
+  const vw = window.innerWidth, vh = window.innerHeight;
+  const label = (el) => {
+    const id = el.id ? '#' + el.id : el.tagName.toLowerCase() +
+      (typeof el.className === 'string' && el.className.trim()
+        ? '.' + el.className.trim().split(/\\s+/).slice(0, 2).join('.') : '');
+    return id;
+  };
+  const alphaOf = (color) => {
+    const s = String(color || '').trim();
+    // Современный синтаксис: color(srgb r g b / a) — так считает Chromium
+    // для color-mix() в ::backdrop. Без этого затемнение читалось как
+    // «неизвестно», и прозрачная подложка проскакивала бы молча.
+    const slash = s.match(/^color\\([^)]*\\/\\s*([0-9.]+)\\s*\\)$/);
+    if (slash) { const a = parseFloat(slash[1]); return isNaN(a) ? null : a; }
+    const m = s.match(/rgba?\\(([^)]+)\\)/);
+    if (!m) return null;
+    const p = m[1].split(',').map((x) => x.trim());
+    if (p.length < 4) return 1;
+    const a = parseFloat(p[3]);
+    return isNaN(a) ? null : a;
+  };
+  const visible = (el) => {
+    const st = getComputedStyle(el);
+    if (st.display === 'none' || st.visibility === 'hidden') return false;
+    if (el.hasAttribute('hidden')) return false;
+    if (parseFloat(st.opacity) < 0.02) return false;
+    const r = el.getBoundingClientRect();
+    return r.width > 1 && r.height > 1;
+  };
+  const lineCount = (el) => {
+    const r = el.getBoundingClientRect();
+    const lh = parseFloat(getComputedStyle(el).lineHeight) || 16;
+    return Math.max(1, Math.round(r.height / lh));
+  };
+  const cands = [];
+  document.querySelectorAll('dialog[open]').forEach((el) => cands.push([el, 'dialog']));
+  document.querySelectorAll('[popover]:popover-open').forEach((el) => cands.push([el, 'popover']));
+  document.querySelectorAll('.kb-select-surface.is-open').forEach((el) => cands.push([el, 'select']));
+  document.querySelectorAll('.kb-combo-list').forEach((el) => {
+    if (!el.hidden && visible(el)) cands.push([el, 'combo']);
+  });
+  document.querySelectorAll('#v2-notif-panel, #v2-search-panel, #kb-toast').forEach((el) => {
+    if (visible(el)) cands.push([el, 'panel']);
+  });
+  document.querySelectorAll('#login-overlay').forEach((el) => {
+    if (visible(el)) cands.push([el, 'panel']);
+  });
+  const seen = new Set();
+  for (const pair of cands) {
+    const el = pair[0], kind = pair[1];
+    if (seen.has(el)) continue;
+    seen.add(el);
+    const cs = getComputedStyle(el);
+    const r = el.getBoundingClientRect();
+    const info = {
+      sel: label(el), kind: kind,
+      pos: cs.position, z: cs.zIndex,
+      rect: {l: Math.round(r.left), t: Math.round(r.top),
+             w: Math.round(r.width), h: Math.round(r.height)},
+      backdrop: null, backdropAlpha: null,
+      covered: null, named: null, edge: null,
+      scale: [], small: [],
+    };
+    // Затемнение: у нативного <dialog> — ::backdrop.
+    if (kind === 'dialog') {
+      const bd = getComputedStyle(el, '::backdrop');
+      info.backdrop = bd ? bd.backgroundColor : '';
+      info.backdropAlpha = alphaOf(info.backdrop);
+      if (info.backdropAlpha === 0) {
+        out.findings.push({kind: 'no-backdrop', sel: info.sel,
+                           text: 'подложка прозрачная — диалог висит без затемнения'});
+      }
+    }
+    // Перекрытие: точка внутри оверлея должна доставать до него самого.
+    // Если сверху лежит ДРУГОЙ оверлей (окно поверх окна) — это не дефект:
+    // верхний слой перекрывает нижний закономерно. Дефект — когда сверху
+    // лежит обычный content страницы: тогда оверлей не поверх своего места.
+    if (cs.pointerEvents !== 'none') {
+      const x = Math.round(r.left + Math.min(24, r.width / 2));
+      const y = Math.round(r.top + Math.min(24, r.height / 2));
+      const top = document.elementFromPoint(x, y);
+      info.covered = !!top && (top === el || el.contains(top));
+      if (!info.covered && top) {
+        const other = cands.find((pair) => pair[0] !== el &&
+          (pair[0] === top || pair[0].contains(top)));
+        info.coveredBy = other ? label(other[0]) : label(top);
+        if (!other) {
+          out.findings.push({kind: 'covered', sel: info.sel,
+                             text: 'поверх оверлея лежит ' + label(top)});
+        }
+      }
+    }
+    // Отступ от краёв: центрированное модальное окно не прижимается к краю.
+    const centered = cs.marginLeft === 'auto' && cs.marginRight === 'auto';
+    if (kind === 'dialog' && centered) {
+      const left = Math.round(r.left), right = Math.round(vw - r.right);
+      info.edge = {left: left, right: right};
+      if (left < 12 || right < 12) {
+        out.findings.push({kind: 'edge', sel: info.sel,
+                           text: 'отступ от краёв: слева ' + left + ', справа ' + right});
+      }
+    }
+    // Подпись: без неё скринридер объявит «диалог» без имени. Требование
+    // относится к окнам (dialog, popover): тост и панели — живые области,
+    // их объявляет сам текст. У поповера имя может лежать на вложенном
+    // виджете (список селекта — role=listbox), поэтому смотрим и его.
+    let named = !!el.getAttribute('aria-label');
+    const by = el.getAttribute('aria-labelledby');
+    if (!named && by) {
+      const ref = document.getElementById(by.split(/\\s+/)[0]);
+      named = !!ref;
+    }
+    if (!named) {
+      const inner = el.querySelector('[role="listbox"], [role="menu"], [role="dialog"]');
+      if (inner) {
+        named = !!inner.getAttribute('aria-label');
+        const iby = inner.getAttribute('aria-labelledby');
+        if (!named && iby) {
+          named = !!document.getElementById(iby.split(/\\s+/)[0]);
+        }
+        if (named) info.namedBy = label(inner);
+      }
+    }
+    info.named = named;
+    if (!named && (kind === 'dialog' || kind === 'popover')) {
+      out.findings.push({kind: 'no-label', sel: info.sel,
+                         text: 'нет подписи (aria-label / aria-labelledby)'});
+    }
+    // Контролы внутри: у <dialog> — только позиционированные (остальные
+    // меряет AUDIT_JS), у прочих слоёв — все.
+    const SEL = 'button, a[href], input, select, textarea, [role="button"], ' +
+                '[tabindex]:not([tabindex="-1"])';
+    el.querySelectorAll(SEL).forEach((c) => {
+      if (!visible(c)) return;
+      const cst = getComputedStyle(c);
+      const positioned = cst.position === 'absolute' || cst.position === 'fixed';
+      if (kind === 'dialog' && !positioned) return;
+      const cr = c.getBoundingClientRect();
+      const type = (c.type || '').toLowerCase();
+      const check = type === 'checkbox' || type === 'radio';
+      const wrapped = lineCount(c) > 1;
+      const textarea = c.tagName === 'TEXTAREA';
+      const text = (c.getAttribute('aria-label') || c.textContent || '')
+        .replace(/\\s+/g, ' ').trim().slice(0, 30);
+      const item = {sel: label(c), w: Math.round(cr.width), h: Math.round(cr.height),
+                    text: text, position: cst.position};
+      if (cr.width < TAP_MIN || cr.height < TAP_MIN) {
+        info.small.push(item);
+        out.findings.push({kind: 'small', sel: label(c),
+                           text: 'мелкий тач-таргет ' + item.w + 'x' + item.h +
+                                 ' в ' + info.sel});
+      }
+      if (!wrapped && !textarea && !check && item.h <= SCALE_MAX &&
+          SCALE.indexOf(item.h) < 0 && !excused(c, item.h)) {
+        info.scale.push(item);
+        out.findings.push({kind: 'scale', sel: label(c),
+                           text: 'высота вне шкалы ' + item.h + 'px в ' + info.sel});
+      }
+    });
+    out.overlays.push(info);
+  }
+  // Позиционированные контролы ВНЕ оверлеев: их тоже нельзя пропускать.
+  // Отсев `overlay` в AUDIT_JS выкидывал их из проверок высоты и
+  // тач-таргета — а в них живут, например, ссылка «к содержимому»
+  // (навигация, канон 44px) и крестики поверх страницы.
+  const inOverlay = (el) => cands.some((pair) => pair[0] === el || pair[0].contains(el));
+  document.querySelectorAll('button, a[href], input, select, textarea, ' +
+    '[role="button"], [tabindex]:not([tabindex="-1"])').forEach((c) => {
+    const cst = getComputedStyle(c);
+    if (cst.position !== 'absolute' && cst.position !== 'fixed') return;
+    if (!visible(c)) return;
+    if (inOverlay(c)) return;
+    const cr = c.getBoundingClientRect();
+    const type = (c.type || '').toLowerCase();
+    const check = type === 'checkbox' || type === 'radio';
+    const text = (c.getAttribute('aria-label') || c.textContent || '')
+      .replace(/\\s+/g, ' ').trim().slice(0, 30);
+    const h = Math.round(cr.height);
+    if (cr.width < TAP_MIN || cr.height < TAP_MIN) {
+      out.findings.push({kind: 'small', sel: label(c),
+                         text: 'мелкий тач-таргет ' + Math.round(cr.width) + 'x' +
+                               h + ' вне оверлея'});
+    }
+    if (!check && c.tagName !== 'TEXTAREA' && h <= SCALE_MAX &&
+        SCALE.indexOf(h) < 0 && !excused(c, h)) {
+      out.findings.push({kind: 'scale', sel: label(c),
+                         text: 'высота вне шкалы ' + h + 'px вне оверлея'});
+    }
+  });
+  return out;
+}"""
+
 # Фокус: база снимается ДО первого Tab, иначе у нативного поля даты
 # (внутри одного элемента несколько таб-стопов — дни, месяцы, годы) база
 # бралась бы у уже сфокусированного элемента, и кольцо выглядело бы
@@ -931,6 +1180,23 @@ STATES = [
     # интерфейса — и у них своя шкала высот.
     ("диалог-новая-сделка", "#board", [("click", "#kb-new-card")]),
     ("диалог-виды", "#board", [("click", "#kb-filters-toggle"), ("click", "#kb-view-save")]),
+    # Верхний слой, которого в охвате не было (заход 20): тост и выпадающий
+    # список комбобокса — это слои поверх экрана, а не содержимое страницы.
+    ("тост", "#board", [("toast", "Проверка верхнего слоя")]),
+    ("выпадашка-комбобокс", "#board", [("open-card", None),
+                                      ("click", '[data-card-tab="overview"]'),
+                                      ("click", "#kb-deal-client")]),
+    # Двойник «-низ»: низ дровера под выпадашкой не измерялся (детектор
+    # ниже линии сгиба нашёл 194px недосмотренного содержимого).
+    ("выпадашка-комбобокс-низ", "#board", [("open-card", None),
+                                           ("click", '[data-card-tab="overview"]'),
+                                           ("click", "#kb-deal-client"),
+                                           ("scroll-end", ".kb-detail-content")]),
+    # Диалог «Сделка → Сборка без клиента»: появляется, когда сделку без
+    # клиента переводят в «Сборку». Своя сделка — своей сделкой и переводим.
+    ("диалог-сборка-без-клиента", "#board", [("seed-deal-no-client", None),
+                                              ("open-card-by-id", None),
+                                              ("pick-stage", "#kb-deal-stage-trigger", "Сборка")]),
     ("диалог-подтверждение", "#board", [("hover", ".kb-card"), ("click", ".kb-card-del")]),
     ("диалог-клиент-правка", "#clients", [("click", "#cl-rows button[data-cl-edit]")]),
     ("диалог-приход", "#clients", [("click", '[data-cl-tab="payments"]'),
@@ -1501,11 +1767,17 @@ def main():
                          "subadmin — администратор без прав владельца")
     ap.add_argument("--user", help="логин (по умолчанию — по роли)")
     ap.add_argument("--pass", dest="pw", help="пароль (по умолчанию — по роли)")
+    ap.add_argument("--login", action="store_true",
+                    help="дополнительно измерить экран входа: оверлей входа "
+                         "виден ДО входа, поэтому обычный прогон его не "
+                         "видит (аудит логинится до замера)")
     args = ap.parse_args()
 
     out_dir = pathlib.Path(args.out)
     out_dir.mkdir(parents=True, exist_ok=True)
     report = {}
+
+    themes = ("light", "dark") if args.theme == "both" else (args.theme,)
 
     # Роль определяет и набор состояний, и учётку. Ролевой прогон меряет
     # «взгляд другой роли»: те же экраны, но с другой видимостью разделов.
@@ -1519,6 +1791,44 @@ def main():
         ctx = browser.new_context(viewport={"width": args.width, "height": args.height},
                                   has_touch=args.touch, is_mobile=args.touch)
         page = ctx.new_page()
+        # Экран входа меряется ДО входа: оверлей входа — верхний слой, а
+        # обычный прогон логинится до замера и его не видит вовсе.
+        if args.login:
+            for theme in themes:
+                page.goto(args.base, wait_until="domcontentloaded")
+                page.wait_for_selector("#login-username", state="visible",
+                                       timeout=20000)
+                page.evaluate("t => localStorage.setItem('kb-theme', t)", theme)
+                page.reload(wait_until="domcontentloaded")
+                page.wait_for_selector("#login-username", state="visible",
+                                       timeout=20000)
+                page.wait_for_timeout(900)
+                data = page.evaluate(AUDIT_JS, {"components": COMPONENTS,
+                                                 "noHeight": sorted(COMPONENTS_NO_HEIGHT),
+                                                 "significant": sorted(component_classes()),
+                                                 "ignore": sorted(CLASS_IGNORE),
+                                                 "skipScale": False})
+                try:
+                    ov = page.evaluate(OVERLAY_JS, {"scale": list(SCALE),
+                                                     "tap": TAP_MIN,
+                                                     "scaleMax": SCALE_MAX,
+                                                     "exceptions": SCALE_EXCEPTIONS})
+                except Exception as exc:
+                    ov = {"overlays": [], "findings": [],
+                          "error": str(exc).splitlines()[0][:90]}
+                data["overlays"] = ov.get("overlays") or []
+                data["overlayFindings"] = ov.get("findings") or []
+                data["notes"] = []
+                data["needsData"] = False
+                data["notesExpected"] = False
+                data["belowFold"] = []
+                report[f"{theme}/оверлей-входа"] = data
+                page.screenshot(path=str(out_dir / (
+                    f"{theme}{'' if args.width == 1440 else '-' + str(args.width)}"
+                    "-оверлей-входа.png")))
+                print(f"{theme + '/оверлей-входа':34} "
+                      f"оверлей={len(data['overlayFindings']):>3}  "
+                      f"мелкие={len(data['small']):>3} шкала={len(data['scale']):>3}")
         page.goto(args.base, wait_until="domcontentloaded")
         page.wait_for_selector("#login-username", state="visible", timeout=20000)
         page.fill("#login-username", user)
@@ -1527,7 +1837,6 @@ def main():
         page.wait_for_function(
             "() => document.getElementById('login-overlay')?.hidden !== false", timeout=20000)
 
-        themes = ("light", "dark") if args.theme == "both" else (args.theme,)
         only_states = None
         if args.states:
             only_states = set(x.strip() for x in args.states.split(",") if x.strip())
@@ -1687,8 +1996,63 @@ def main():
                             page.evaluate("() => { window.print = function(){}; }")
                             page.emulate_media(media="print")
                             skip_scale = True
+                        elif action == "seed-deal-no-client":
+                            # Предусловие диалога «Сделка → Сборка без клиента»:
+                            # нужна сделка, у которой нет клиента. Свою
+                            # создаём — чужим чужие этапы не меняем.
+                            if args.empty_line:
+                                raise RuntimeError(
+                                    "состояние требует данных: на пустой линии "
+                                    "не измеряется")
+                            if not args.seed:
+                                raise RuntimeError(
+                                    "нужен флаг --seed: состояние требует своей "
+                                    "сделки")
+                            res = page.evaluate(SEED_DEAL_NO_CLIENT_JS)
+                            if not res or not res.get("card_id"):
+                                raise RuntimeError(
+                                    "засев сделки не удался: %s"
+                                    % (res or {}).get("error"))
+                            state_vars["card_id"] = str(res["card_id"])
+                            # Свежая сделка ещё не в данных страницы: без
+                            # перечитывания KBBoard.open её не найдёт.
+                            page.reload(wait_until="domcontentloaded")
+                            page.wait_for_timeout(2800)
+                        elif action == "open-card-by-id":
+                            # Открыть дровер сделки по id, минуя доску: свежая
+                            # сделка может не попасть в выборку доски (там
+                            # hundreds карточек), а дровер у неё тот же.
+                            card_id = state_vars.get("card_id")
+                            if not card_id:
+                                raise RuntimeError("шаг seed-deal-no-client не вернул id")
+                            page.evaluate(
+                                "(id) => { if (window.KBBoard)"
+                                " window.KBBoard.open(id); }", card_id)
+                            page.wait_for_selector("#kb-dialog[open]", timeout=10000)
+                            page.wait_for_timeout(800)
+                        elif action == "pick-stage":
+                            # Селект этапа в дровере — кастомный (KBSelect):
+                            # сначала открыть выпадашку, потом выбрать вариант
+                            # по подписи («Сборка»).
+                            page.locator(sel).first.click(timeout=6000)
+                            page.wait_for_timeout(500)
+                            page.locator(".kb-select-option",
+                                         has_text=arg).first.click(timeout=6000)
+                            page.wait_for_timeout(1800)
                         elif action == "click":
                             page.locator(sel).first.click(timeout=6000)
+                        elif action == "toast":
+                            # Тост — верхний слой поверх экрана. Показываем
+                            # ровно тот тост, что показывает приложение
+                            # (KBToast), чтобы мерить настоящий, а не
+                            # нарисованный отдельно.
+                            ok = page.evaluate(
+                                "(text) => { if (!window.KBToast) return false;"
+                                " window.KBToast.show(text); return true; }",
+                                arg or "Проверка верхнего слоя")
+                            if not ok:
+                                raise RuntimeError("KBToast недоступен")
+                            page.wait_for_timeout(400)
                         elif action == "click-nth":
                             # Клик по N-му совпадению: у .first нет выбора,
                             # когда в списке первая строка принадлежит
@@ -1901,7 +2265,15 @@ def main():
                         "() => { const a = document.activeElement;"
                         " if (a && a !== document.body) {"
                         " const open = document.querySelector('.kb-select-surface.is-open');"
-                        " if (!open || !open.contains(a)) a.blur(); } }")
+                        " if (open && open.contains(a)) return;"
+                        # Открытая выпадашка комбобокса — тоже часть
+                        # состояния: blur закрывает её (focusout → close),
+                        # и список молча исчезал бы до замера. Поле и список
+                        # лежат рядом (в одном .kb-combo), а не внутри
+                        # списка, поэтому смотрим общий контейнер.
+                        " const combo = document.querySelector('.kb-combo-list:not([hidden])');"
+                        " if (combo && combo.parentElement && combo.parentElement.contains(a)) return;"
+                        " a.blur(); } }")
                     page.wait_for_timeout(200)
                 except Exception:
                     pass
@@ -1930,6 +2302,19 @@ def main():
                     data["belowFold"] = page.evaluate(FOLD_JS)
                 except Exception:
                     data["belowFold"] = []
+                # Верхний слой: что лежит поверх экрана и какие у него свойства.
+                try:
+                    ov = page.evaluate(OVERLAY_JS, {"scale": list(SCALE),
+                                                     "tap": TAP_MIN,
+                                                     "scaleMax": SCALE_MAX,
+                                                     "exceptions": SCALE_EXCEPTIONS})
+                except Exception as exc:
+                    ov = {"overlays": [], "findings": [],
+                          "error": str(exc).splitlines()[0][:90]}
+                data["overlays"] = ov.get("overlays") or []
+                data["overlayFindings"] = ov.get("findings") or []
+                if ov.get("error"):
+                    notes.append("верхний слой: %s" % ov["error"])
                 # Скриншот снимается СРАЗУ после замера и ДО табуляции:
                 # он должен показывать ровно то, что измерено. Раньше перед
                 # скриншотом страница возвращалась наверх (scrollTo 0,0), и
@@ -1946,7 +2331,7 @@ def main():
                       f"контраст={len(data['contrast']):>3} "
                       f"мелкие={len(data['small']):>3} шкала={len(data['scale']):>3} "
                       f"разнобой={len(data['rows']):>3} фокус={len(data['focus']):>3} "
-                      f"сбой={bad_fail:>3}"
+                      f"сбой={bad_fail:>3} оверлей={len(data.get('overlayFindings') or []):>3}"
                       + (f"  ! {notes[0]}" if notes else ""))
 
         ctx.close()
@@ -2025,6 +2410,24 @@ def main():
             seen.setdefault((f["sel"], f["text"]), set()).add(key)
     for (sel, text), keys in sorted(seen.items()):
         print(f"  {sel:<40} «{text}»  {len(keys)} экранов")
+
+    # --- верхний слой: оверлеи и их свойства ---
+    print("\n=== ВЕРХНИЙ СЛОЙ (ПОВЕРХ ЭКРАНА) ===")
+    seen = {}
+    for key, data in report.items():
+        for f in data.get("overlayFindings") or []:
+            seen.setdefault((f["kind"], f["sel"], f["text"]), set()).add(key)
+    if not seen:
+        print("  нет: верхний слой без находок")
+    for (kind, sel, text), keys in sorted(seen.items()):
+        print(f"  {kind:<12} {sel:<38} {text}  ({len(keys)} экранов)")
+    print("  --- оверлеи в кадре ---")
+    seen = {}
+    for key, data in report.items():
+        for ov in data.get("overlays") or []:
+            seen.setdefault(ov["sel"], set()).add(key)
+    for sel, keys in sorted(seen.items()):
+        print(f"  {sel:<38} {len(keys)} экранов")
 
     # --- одноимённые компоненты: должны выглядеть одинаково везде ---
     # Сравнение внутри темы: цвета фона и текста у светлой и тёмной темы
